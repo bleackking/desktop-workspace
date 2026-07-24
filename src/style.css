@@ -1,0 +1,6 @@
+﻿@import './styles/tokens.css';
+@import 'antdv-next/dist/reset.css';
+
+/* 关闭组件库的波纹覆盖层，避免定制列表在点击时出现瞬态描边。 */
+.ant-wave { display:none !important; }
+

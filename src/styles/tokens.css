@@ -1,0 +1,33 @@
+﻿:root {
+  --dw-color-primary: #3574f6;
+  --dw-color-surface: #ffffff;
+  --dw-color-canvas: #f7f9fd;
+  --dw-color-border: #e1e7f0;
+  --dw-color-text: #17233a;
+  --dw-color-text-secondary: #6f7b8e;
+  --dw-radius: 8px;
+  --dw-shadow: 0 8px 22px rgb(22 48 92 / 8%);
+  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: var(--dw-color-text);
+  background: var(--dw-color-canvas);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#app { width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; }
+
+button,
+input,
+textarea { font: inherit; }
+
+button { cursor: pointer; }
+
+:focus-visible { outline: 2px solid var(--dw-color-primary); outline-offset: 2px; }
+
+
