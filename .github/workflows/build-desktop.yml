@@ -19,10 +19,10 @@ jobs:
         include:
           - name: Windows
             os: windows-latest
-            platform: win
+            command: electron:build:win
           - name: macOS
             os: macos-latest
-            platform: mac
+            command: electron:build:mac
 
     steps:
       - name: Checkout source
@@ -43,7 +43,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build package
-        run: pnpm electron:build -- --${{ matrix.platform }} --publish never
+        run: pnpm ${{ matrix.command }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
