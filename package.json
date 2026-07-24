@@ -32,7 +32,7 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "public/tray-icon.ico"
+      "icon": "build/icon.svg"
     }
   },
   "dependencies": {
