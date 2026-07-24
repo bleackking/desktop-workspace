@@ -2,6 +2,8 @@
 import { computed, onMounted } from 'vue'
 import { ConfigProvider } from 'antdv-next'
 import zhCN from 'antdv-next/locale/zh_CN'
+import dayjs from 'dayjs'
+import 'dayjs/locale/zh-cn'
 import { useApplicationStore } from './stores/application'
 import QuickCaptureSample from './app/components/QuickCaptureSample.vue'
 import StickyPreviewSample from './app/components/StickyPreviewSample.vue'
@@ -18,6 +20,7 @@ const themeConfig = {
   },
 }
 
+dayjs.locale('zh-cn')
 onMounted(() => applicationStore.refreshHealth())
 </script>
 
