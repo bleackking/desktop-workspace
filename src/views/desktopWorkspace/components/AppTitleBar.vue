@@ -14,15 +14,99 @@ async function handleWindowControl(action: WindowControlAction) {
 
 <template>
   <header class="title-bar">
-    <div class="brand"><span class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="16" height="13" rx="3" /><path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" /></svg></span><span>桌面工作台</span></div>
+    <div class="brand">
+      <span class="brand-icon"
+        ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="4" y="6" width="16" height="13" rx="3" />
+          <path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" /></svg></span
+      ><span>桌面工作台</span>
+    </div>
     <div class="window-controls" aria-label="窗口控制">
-      <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')"><MinusOutlined class="window-icon" /></button>
-      <button type="button" :aria-label="isMaximized ? '还原窗口' : '最大化'" @click="handleWindowControl('toggle-maximize')"><CopyOutlined v-if="isMaximized" class="window-icon" /><BorderOutlined v-else class="window-icon" /></button>
-      <button type="button" class="close-button" aria-label="关闭" @click="handleWindowControl('close')"><CloseOutlined class="window-icon" /></button>
+      <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')">
+        <MinusOutlined class="window-icon" />
+      </button>
+      <button
+        type="button"
+        :aria-label="isMaximized ? '还原窗口' : '最大化'"
+        @click="handleWindowControl('toggle-maximize')"
+      >
+        <CopyOutlined v-if="isMaximized" class="window-icon" /><BorderOutlined
+          v-else
+          class="window-icon"
+        />
+      </button>
+      <button
+        type="button"
+        class="close-button"
+        aria-label="关闭"
+        @click="handleWindowControl('close')"
+      >
+        <CloseOutlined class="window-icon" />
+      </button>
     </div>
   </header>
 </template>
 
-<style scoped>
-.title-bar { display:flex; align-items:center; justify-content:space-between; height:56px; padding-left:24px; border-bottom:1px solid var(--dw-color-border); background:linear-gradient(110deg,#f8fbff,#fff); user-select:none; -webkit-app-region:drag; }.brand { display:flex; align-items:center; gap:11px; color:var(--dw-color-text); font-size:18px; font-weight:650; letter-spacing:.2px; }.brand-icon { display:grid; width:28px; height:28px; place-items:center; border-radius:7px; color:#fff; background:linear-gradient(135deg,#5a8eff,#2768ef); box-shadow:0 5px 12px rgb(44 104 239 / 22%); }.brand-icon svg { width:17px; height:17px; }.window-controls { display:flex; align-self:stretch; -webkit-app-region:no-drag; }.window-controls button { display:grid; width:52px; padding:0; place-items:center; border:0; color:#1d2b42; background:transparent; }.window-controls button:hover { background:#eaf0fb; }.window-controls .close-button:hover { color:#fff; background:#e64545; }.window-icon { display:block; color:currentColor; font-size:16px; line-height:1; }
+<style scoped lang="scss">
+.title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding-left: 24px;
+  border-bottom: 1px solid var(--dw-color-border);
+  background: linear-gradient(110deg, #f8fbff, #fff);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--dw-color-text);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+}
+.brand-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 7px;
+  color: #fff;
+  background: linear-gradient(135deg, #5a8eff, #2768ef);
+  box-shadow: 0 5px 12px rgb(44 104 239 / 22%);
+}
+.brand-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  -webkit-app-region: no-drag;
+}
+.window-controls button {
+  display: grid;
+  width: 52px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  color: #1d2b42;
+  background: transparent;
+}
+.window-controls button:hover {
+  background: #eaf0fb;
+}
+.window-controls .close-button:hover {
+  color: #fff;
+  background: #e64545;
+}
+.window-icon {
+  display: block;
+  color: currentColor;
+  font-size: 16px;
+  line-height: 1;
+}
 </style>

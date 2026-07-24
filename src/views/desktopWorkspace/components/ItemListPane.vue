@@ -5,20 +5,339 @@ import { Button, Empty, Input } from 'antdv-next'
 import type { ItemSummary } from '../../../../shared/items'
 import type { ReminderAgendaEntry } from '../../../../shared/reminders'
 
-const props = defineProps<{ items: ItemSummary[]; reminders: ReminderAgendaEntry[]; selectedItemId: string; isLoading: boolean; title: string }>()
-const emit = defineEmits<{ create: []; select: [itemId: string]; complete: [item: ItemSummary]; search: [keyword: string]; completeReminder: [instanceId: string]; dismissReminder: [instanceId: string]; snoozeReminder: [instanceId: string] }>()
+const props = defineProps<{
+  items: ItemSummary[]
+  reminders: ReminderAgendaEntry[]
+  selectedItemId: string
+  isLoading: boolean
+  title: string
+}>()
+const emit = defineEmits<{
+  create: []
+  select: [itemId: string]
+  complete: [item: ItemSummary]
+  search: [keyword: string]
+  completeReminder: [instanceId: string]
+  dismissReminder: [instanceId: string]
+  snoozeReminder: [instanceId: string]
+}>()
 const searchValue = ref('')
-const resultCount = computed(() => props.title === '今天' ? `今天有 ${props.items.length} 条记录，${props.reminders.length} 个提醒` : `${props.items.length} 条记录`)
+const resultCount = computed(() =>
+  props.title === '今天'
+    ? `今天有 ${props.items.length} 条记录，${props.reminders.length} 个提醒`
+    : `${props.items.length} 条记录`,
+)
 watch(searchValue, (keyword) => emit('search', keyword.trim()))
 </script>
 
 <template>
-  <main class="list-pane"><header class="list-header"><div><p class="eyebrow">桌面工作台</p><h1>{{ title }}</h1></div><Button type="primary" shape="circle" aria-label="新建条目" @click="emit('create')">＋</Button></header><Input v-model:value="searchValue" allow-clear placeholder="搜索标题和正文" class="search-input" /><p class="result-count">{{ resultCount }}</p><section v-if="title === '今天' && reminders.length" class="reminder-agenda"><p class="agenda-title">今日提醒</p><div v-for="reminder in reminders" :key="reminder.id" class="agenda-row"><Button class="agenda-item" type="text" :auto-insert-space="false" @click="emit('select', reminder.itemId)"><span :class="['agenda-status', reminder.status]">{{ reminder.status === 'missed' ? '错过' : reminder.status === 'fired' ? '待处理' : new Date(reminder.triggerAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }}</span><span>{{ reminder.title }}</span></Button><span v-if="reminder.status === 'fired'" class="agenda-actions"><Button size="small" type="link" @click="emit('completeReminder', reminder.id)">完成</Button><Button size="small" type="link" @click="emit('snoozeReminder', reminder.id)">稍后</Button><Button size="small" type="link" danger @click="emit('dismissReminder', reminder.id)">忽略</Button></span></div></section><div v-if="isLoading" class="loading-state">正在加载本地条目…</div><div v-else-if="!items.length" class="empty-state"><Empty description="还没有匹配的条目"><template #description>记下一件事，开始你的工作台。</template></Empty></div><div v-else class="item-list"><Button v-for="item in items" :key="item.id" class="item-row" :class="{ selected: item.id === selectedItemId }" type="text" block :auto-insert-space="false" @click="emit('select', item.id)"><span v-if="item.type === 'todo'" class="todo-checkbox" :class="{ done: item.todoStatus === 'completed' }" @click.stop="emit('complete', item)">{{ item.todoStatus === 'completed' ? '✓' : '' }}</span><span v-else class="note-icon">▤</span><span class="item-content"><span class="item-title">{{ item.title || item.contentPreview || '无标题' }}</span><span v-if="item.contentPreview" class="item-preview">{{ item.contentPreview }}</span><span class="item-meta">{{ item.tags.map((tag) => `#${tag.name}`).join(' ') || (item.type === 'todo' ? '待办' : '笔记') }}</span></span><span class="row-actions"><span v-if="item.isFavorite" class="favorite">★</span><span class="updated-date">{{ new Date(item.updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) }}</span></span></Button></div></main>
+  <main class="list-pane">
+    <header class="list-header">
+      <div>
+        <p class="eyebrow">桌面工作台</p>
+        <h1>{{ title }}</h1>
+      </div>
+      <Button type="primary" shape="circle" aria-label="新建条目" @click="emit('create')"
+        >＋</Button
+      >
+    </header>
+    <Input
+      v-model:value="searchValue"
+      allow-clear
+      placeholder="搜索标题和正文"
+      class="search-input"
+    />
+    <p class="result-count">{{ resultCount }}</p>
+    <section v-if="title === '今天' && reminders.length" class="reminder-agenda">
+      <p class="agenda-title">今日提醒</p>
+      <div v-for="reminder in reminders" :key="reminder.id" class="agenda-row">
+        <Button
+          class="agenda-item"
+          type="text"
+          :auto-insert-space="false"
+          @click="emit('select', reminder.itemId)"
+          ><span :class="['agenda-status', reminder.status]">{{
+            reminder.status === 'missed'
+              ? '错过'
+              : reminder.status === 'fired'
+                ? '待处理'
+                : new Date(reminder.triggerAt).toLocaleTimeString('zh-CN', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+          }}</span
+          ><span>{{ reminder.title }}</span></Button
+        ><span v-if="reminder.status === 'fired'" class="agenda-actions"
+          ><Button size="small" type="link" @click="emit('completeReminder', reminder.id)"
+            >完成</Button
+          ><Button size="small" type="link" @click="emit('snoozeReminder', reminder.id)"
+            >稍后</Button
+          ><Button size="small" type="link" danger @click="emit('dismissReminder', reminder.id)"
+            >忽略</Button
+          ></span
+        >
+      </div>
+    </section>
+    <div v-if="isLoading" class="loading-state">正在加载本地条目…</div>
+    <div v-else-if="!items.length" class="empty-state">
+      <Empty description="还没有匹配的条目"
+        ><template #description>记下一件事，开始你的工作台。</template></Empty
+      >
+    </div>
+    <div v-else class="item-list">
+      <Button
+        v-for="item in items"
+        :key="item.id"
+        class="item-row"
+        :class="{ selected: item.id === selectedItemId }"
+        type="text"
+        block
+        :auto-insert-space="false"
+        @click="emit('select', item.id)"
+        ><span
+          v-if="item.type === 'todo'"
+          class="todo-checkbox"
+          :class="{ done: item.todoStatus === 'completed' }"
+          @click.stop="emit('complete', item)"
+          >{{ item.todoStatus === 'completed' ? '✓' : '' }}</span
+        ><span v-else class="note-icon">▤</span
+        ><span class="item-content"
+          ><span class="item-title">{{ item.title || item.contentPreview || '无标题' }}</span
+          ><span v-if="item.contentPreview" class="item-preview">{{ item.contentPreview }}</span
+          ><span class="item-meta">{{
+            item.tags.map((tag) => `#${tag.name}`).join(' ') ||
+            (item.type === 'todo' ? '待办' : '笔记')
+          }}</span></span
+        ><span class="row-actions"
+          ><span v-if="item.isFavorite" class="favorite">★</span
+          ><span class="updated-date">{{
+            new Date(item.updatedAt).toLocaleDateString('zh-CN', {
+              month: 'numeric',
+              day: 'numeric',
+            })
+          }}</span></span
+        ></Button
+      >
+    </div>
+  </main>
 </template>
 
-<style scoped>
-.list-pane { min-width:0; padding:28px 24px; border-right:1px solid var(--dw-color-border); background:#f8fafc; }.list-header { display:flex; align-items:center; justify-content:space-between; }.eyebrow { margin:0 0 4px; color:#8a96a7; font-size:13px; }.list-header h1 { margin:0; color:var(--dw-color-text); font-size:27px; }.search-input { margin-top:22px; }.result-count { margin:16px 0 9px; color:#8995a6; font-size:13px; }.reminder-agenda { display:grid; gap:6px; margin:0 0 12px; padding:10px; border:1px solid #fee1a4; border-radius:8px; background:#fffaf0; }.agenda-title { margin:0; color:#9a6700; font-size:12px; font-weight:650; }.agenda-row { display:flex; align-items:center; gap:8px; width:100%; padding:3px 0; }.agenda-item { --ant-btn-border-width:1px; --ant-btn-border-color:transparent; --ant-btn-border-color-hover:transparent; --ant-btn-border-color-active:transparent; display:grid; min-width:0; flex:1; grid-template-columns:54px minmax(0,1fr); gap:8px; padding:0; border:1px solid transparent !important; border-color:transparent !important; color:#4d5c70; box-shadow:none; text-align:left; }.agenda-item:hover,.agenda-item:active,.agenda-item:focus-visible { border-color:transparent !important; outline:none; box-shadow:none; }.agenda-actions { display:flex; gap:2px; }.agenda-status { color:#be8100; font-size:12px; }.agenda-status.missed { color:#df4f4f; }.agenda-status.fired { color:#3978f6; }.item-list { overflow:auto; max-height:calc(100vh - 205px); border:1px solid #dde5ef; border-radius:var(--dw-radius); background:#fff; }.item-row { --ant-btn-border-width:1px; --ant-btn-border-color:transparent; --ant-btn-border-color-hover:transparent; --ant-btn-border-color-active:transparent; display:flex; align-items:flex-start; width:100%; gap:13px; height:auto; padding:15px; border:1px solid transparent !important; border-bottom:1px solid #edf0f4 !important; border-radius:0; color:var(--dw-color-text); background:#fff; box-shadow:none; text-align:left; }.item-row:last-child { border-bottom-color:transparent !important; }.item-row:hover,.item-row:active,.item-row:focus-visible { --ant-btn-border-width:1px; border:1px solid transparent !important; border-bottom:1px solid #edf0f4 !important; outline:none; box-shadow:none; }.item-row:last-child:hover,.item-row:last-child:active,.item-row:last-child:focus-visible { border-bottom-color:transparent !important; }.item-row:hover,.item-row.selected { background:#f3f7ff; }.todo-checkbox { display:grid; width:20px; height:20px; flex:0 0 20px; margin-top:2px; place-items:center; border:2px solid #a7b3c3; border-radius:4px; color:#fff; font-size:13px; }.todo-checkbox.done { border-color:var(--dw-color-primary); background:var(--dw-color-primary); }.note-icon { color:#8795a8; font-size:21px; line-height:21px; }.item-content { display:grid; min-width:0; flex:1; gap:4px; }.item-title,.item-preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.item-title { font-size:16px; font-weight:650; }.item-preview { color:#748197; font-size:13px; }.item-meta { color:#9aa5b4; font-size:12px; }.row-actions { display:grid; justify-items:end; gap:8px; color:#9aa5b4; font-size:12px; }.favorite { color:#f3a900; font-size:16px; }.loading-state,.empty-state { display:grid; min-height:250px; place-items:center; color:#8995a6; } @media (max-width:1040px) { .list-pane { padding:22px 18px; }.list-header h1 { font-size:24px; }.item-row { gap:10px; padding:13px 11px; }.item-title { font-size:15px; }.row-actions { display:none; } }
+<style scoped lang="scss">
+.list-pane {
+  min-width: 0;
+  padding: 28px 24px;
+  border-right: 1px solid var(--dw-color-border);
+  background: #f8fafc;
+}
+.list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.eyebrow {
+  margin: 0 0 4px;
+  color: #8a96a7;
+  font-size: 13px;
+}
+.list-header h1 {
+  margin: 0;
+  color: var(--dw-color-text);
+  font-size: 27px;
+}
+.search-input {
+  margin-top: 22px;
+}
+.result-count {
+  margin: 16px 0 9px;
+  color: #8995a6;
+  font-size: 13px;
+}
+.reminder-agenda {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #fee1a4;
+  border-radius: 8px;
+  background: #fffaf0;
+}
+.agenda-title {
+  margin: 0;
+  color: #9a6700;
+  font-size: 12px;
+  font-weight: 650;
+}
+.agenda-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0;
+}
+.agenda-item {
+  --ant-btn-border-width: 1px;
+  --ant-btn-border-color: transparent;
+  --ant-btn-border-color-hover: transparent;
+  --ant-btn-border-color-active: transparent;
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  border: 1px solid transparent !important;
+  border-color: transparent !important;
+  color: #4d5c70;
+  box-shadow: none;
+  text-align: left;
+}
+.agenda-item:hover,
+.agenda-item:active,
+.agenda-item:focus-visible {
+  border-color: transparent !important;
+  outline: none;
+  box-shadow: none;
+}
+.agenda-actions {
+  display: flex;
+  gap: 2px;
+}
+.agenda-status {
+  color: #be8100;
+  font-size: 12px;
+}
+.agenda-status.missed {
+  color: #df4f4f;
+}
+.agenda-status.fired {
+  color: #3978f6;
+}
+.item-list {
+  overflow: auto;
+  max-height: calc(100vh - 205px);
+  border: 1px solid #dde5ef;
+  border-radius: var(--dw-radius);
+  background: #fff;
+}
+.item-row {
+  --ant-btn-border-width: 1px;
+  --ant-btn-border-color: transparent;
+  --ant-btn-border-color-hover: transparent;
+  --ant-btn-border-color-active: transparent;
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  gap: 13px;
+  height: auto;
+  padding: 15px;
+  border: 1px solid transparent !important;
+  border-bottom: 1px solid #edf0f4 !important;
+  border-radius: 0;
+  color: var(--dw-color-text);
+  background: #fff;
+  box-shadow: none;
+  text-align: left;
+}
+.item-row:last-child {
+  border-bottom-color: transparent !important;
+}
+.item-row:hover,
+.item-row:active,
+.item-row:focus-visible {
+  --ant-btn-border-width: 1px;
+  border: 1px solid transparent !important;
+  border-bottom: 1px solid #edf0f4 !important;
+  outline: none;
+  box-shadow: none;
+}
+.item-row:last-child:hover,
+.item-row:last-child:active,
+.item-row:last-child:focus-visible {
+  border-bottom-color: transparent !important;
+}
+.item-row:hover,
+.item-row.selected {
+  background: #f3f7ff;
+}
+.todo-checkbox {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  margin-top: 2px;
+  place-items: center;
+  border: 2px solid #a7b3c3;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 13px;
+}
+.todo-checkbox.done {
+  border-color: var(--dw-color-primary);
+  background: var(--dw-color-primary);
+}
+.note-icon {
+  color: #8795a8;
+  font-size: 21px;
+  line-height: 21px;
+}
+.item-content {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.item-title,
+.item-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item-title {
+  font-size: 16px;
+  font-weight: 650;
+}
+.item-preview {
+  color: #748197;
+  font-size: 13px;
+}
+.item-meta {
+  color: #9aa5b4;
+  font-size: 12px;
+}
+.row-actions {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  color: #9aa5b4;
+  font-size: 12px;
+}
+.favorite {
+  color: #f3a900;
+  font-size: 16px;
+}
+.loading-state,
+.empty-state {
+  display: grid;
+  min-height: 250px;
+  place-items: center;
+  color: #8995a6;
+}
+@media (max-width: 1040px) {
+  .list-pane {
+    padding: 22px 18px;
+  }
+  .list-header h1 {
+    font-size: 24px;
+  }
+  .item-row {
+    gap: 10px;
+    padding: 13px 11px;
+  }
+  .item-title {
+    font-size: 15px;
+  }
+  .row-actions {
+    display: none;
+  }
+}
 </style>
-
-
-
