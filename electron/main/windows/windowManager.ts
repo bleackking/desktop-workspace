@@ -1,32 +1,106 @@
 /**
  * 主窗口与辅助窗口管理。
- * 所有窗口都通过该模块创建，确保导航限制和安全参数保持一致。
+ * 所有窗口都通过该模块创建，确保导航限制、安全参数与状态恢复保持一致。
  */
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, dialog, screen, type Rectangle } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { IPC_CHANNELS } from '../../../shared/ipc'
+import type { ItemDetail } from '../../../shared/items'
+import type { ApplicationSettingsSnapshot } from '../../../shared/settings'
+import type { UpdateStickyWindowInput } from '../../../shared/stickyWindows'
 import { resolveApplicationIconPath } from '../app/icon'
+import type { ApplicationSettingsService } from '../services/applicationSettingsService'
+import type { StickyWindowService } from '../services/stickyWindowService'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const rendererEntry = path.join(__dirname, '../dist/index.html')
 
+function intersectsVisibleArea(bounds: Rectangle, workArea: Rectangle) {
+  const intersectionWidth = Math.max(
+    0,
+    Math.min(bounds.x + bounds.width, workArea.x + workArea.width) -
+      Math.max(bounds.x, workArea.x),
+  )
+  const intersectionHeight = Math.max(
+    0,
+    Math.min(bounds.y + bounds.height, workArea.y + workArea.height) -
+      Math.max(bounds.y, workArea.y),
+  )
+  return intersectionWidth >= 80 && intersectionHeight >= 60
+}
+
 export class WindowManager {
   private mainWindow: BrowserWindow | undefined
   private quickCaptureWindow: BrowserWindow | undefined
-  private stickyPreviewWindow: BrowserWindow | undefined
+  private readonly stickyWindows = new Map<string, BrowserWindow>()
+  private readonly stickySaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private mainWindowSaveTimer: ReturnType<typeof setTimeout> | undefined
   private isQuitting = false
 
+  constructor(
+    private readonly settingsService: ApplicationSettingsService,
+    private readonly stickyWindowService: StickyWindowService,
+    private readonly quitApplication: () => void,
+  ) {}
+
+  registerDisplayListeners() {
+    screen.on('display-removed', this.handleDisplayChange)
+    screen.on('display-metrics-changed', this.handleDisplayChange)
+  }
+
   createMainWindow() {
-    this.mainWindow = this.createWindow({ width: 1200, height: 760, minWidth: 960, minHeight: 640 })
+    const savedState = this.settingsService.getMainWindowState()
+    const defaultBounds = { x: 0, y: 0, width: 1200, height: 760 }
+    const restoredBounds = this.ensureVisibleBounds(
+      savedState
+        ? {
+            x: savedState.x,
+            y: savedState.y,
+            width: savedState.width,
+            height: savedState.height,
+          }
+        : defaultBounds,
+      defaultBounds,
+    )
+
+    this.mainWindow = this.createWindow({
+      ...restoredBounds,
+      minWidth: 960,
+      minHeight: 640,
+    })
     this.loadRenderer(this.mainWindow)
+    if (savedState?.isMaximized) {
+      this.mainWindow.once('ready-to-show', () => this.mainWindow?.maximize())
+    }
+    this.mainWindow.on('move', this.scheduleMainWindowStateSave)
+    this.mainWindow.on('resize', this.scheduleMainWindowStateSave)
     this.mainWindow.on('close', (event) => {
-      if (!this.isQuitting) {
-        event.preventDefault()
-        this.mainWindow?.hide()
+      this.saveMainWindowState()
+      if (this.isQuitting) return
+
+      event.preventDefault()
+      if (this.settingsService.getApplicationSettings().closeBehavior === 'quit') {
+        this.quitApplication()
+        return
+      }
+
+      this.mainWindow?.hide()
+      if (!this.settingsService.hasShownCloseToTrayHint()) {
+        this.settingsService.markCloseToTrayHintShown()
+        void dialog.showMessageBox({
+          type: 'info',
+          title: '桌面工作台仍在后台运行',
+          message: '主窗口已隐藏到系统托盘。',
+          detail: '提醒和全局快捷键会继续工作，可在设置中修改默认关闭行为。',
+          buttons: ['知道了'],
+        })
       }
     })
-    this.mainWindow.on('closed', () => { this.mainWindow = undefined })
+    this.mainWindow.on('closed', () => {
+      this.mainWindow = undefined
+    })
     return this.mainWindow
   }
 
@@ -57,24 +131,220 @@ export class WindowManager {
       return
     }
 
-    this.quickCaptureWindow = this.createWindow({ width: 600, height: 240, minWidth: 560, minHeight: 160, alwaysOnTop: true })
+    this.quickCaptureWindow = this.createWindow({
+      width: 620,
+      height: 300,
+      minWidth: 560,
+      minHeight: 180,
+      maxHeight: 440,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+    })
     this.loadRenderer(this.quickCaptureWindow, { window: 'quick-capture' })
-    this.quickCaptureWindow.on('closed', () => { this.quickCaptureWindow = undefined })
+    this.quickCaptureWindow.on('closed', () => {
+      this.quickCaptureWindow = undefined
+    })
   }
 
-  openStickyPreview() {
-    if (this.stickyPreviewWindow) {
-      this.stickyPreviewWindow.show()
-      this.stickyPreviewWindow.focus()
+  toggleQuickCapture() {
+    if (this.quickCaptureWindow?.isVisible()) {
+      this.quickCaptureWindow.hide()
+      return
+    }
+    this.openQuickCapture()
+  }
+
+  hideQuickCapture() {
+    this.quickCaptureWindow?.hide()
+  }
+
+  openSticky(itemId: string) {
+    const existingWindow = this.stickyWindows.get(itemId)
+    if (existingWindow) {
+      existingWindow.show()
+      existingWindow.focus()
       return
     }
 
-    this.stickyPreviewWindow = this.createWindow({ width: 320, height: 240, minWidth: 220, minHeight: 140, alwaysOnTop: true })
-    this.loadRenderer(this.stickyPreviewWindow, { window: 'sticky-preview' })
-    this.stickyPreviewWindow.on('closed', () => { this.stickyPreviewWindow = undefined })
+    const state = this.stickyWindowService.get(itemId)
+    const restoredBounds = this.ensureVisibleBounds(
+      {
+        x: state.x ?? 0,
+        y: state.y ?? 0,
+        width: state.width,
+        height: state.height,
+      },
+      { x: 0, y: 0, width: 320, height: 260 },
+      state.x !== null && state.y !== null,
+    )
+    const stickyWindow = this.createWindow({
+      ...restoredBounds,
+      minWidth: 220,
+      minHeight: 140,
+      alwaysOnTop: state.alwaysOnTop,
+      opacity: state.opacity,
+      skipTaskbar: false,
+    })
+    this.stickyWindows.set(itemId, stickyWindow)
+    this.loadRenderer(stickyWindow, { window: 'sticky', itemId })
+    this.saveStickyWindowState(itemId, stickyWindow, true)
+
+    stickyWindow.on('move', () => this.scheduleStickyWindowStateSave(itemId, stickyWindow))
+    stickyWindow.on('resize', () => this.scheduleStickyWindowStateSave(itemId, stickyWindow))
+    stickyWindow.on('close', () => {
+      this.saveStickyWindowState(itemId, stickyWindow, this.isQuitting)
+    })
+    stickyWindow.on('closed', () => {
+      const timer = this.stickySaveTimers.get(itemId)
+      if (timer) clearTimeout(timer)
+      this.stickySaveTimers.delete(itemId)
+      this.stickyWindows.delete(itemId)
+    })
   }
 
-  setQuitting() { this.isQuitting = true }
+  restoreStickyWindows() {
+    this.stickyWindowService.listOpen().forEach((state) => this.openSticky(state.itemId))
+  }
+
+  closeSticky(itemId: string) {
+    this.stickyWindows.get(itemId)?.close()
+  }
+
+  updateStickyState(itemId: string, input: UpdateStickyWindowInput) {
+    const stickyWindow = this.stickyWindows.get(itemId)
+    if (stickyWindow && input.alwaysOnTop !== undefined) {
+      stickyWindow.setAlwaysOnTop(input.alwaysOnTop)
+    }
+    if (stickyWindow && input.opacity !== undefined) {
+      stickyWindow.setOpacity(input.opacity)
+    }
+    return this.stickyWindowService.updateAppearance(itemId, input)
+  }
+
+  broadcastItemChanged(item: ItemDetail, excludedWebContentsId?: number) {
+    this.broadcast(IPC_CHANNELS.itemChanged, item, excludedWebContentsId)
+  }
+
+  broadcastItemRemoved(itemId: string, excludedWebContentsId?: number) {
+    this.broadcast(IPC_CHANNELS.itemRemoved, itemId, excludedWebContentsId)
+  }
+
+  broadcastSettingsChanged(snapshot: ApplicationSettingsSnapshot) {
+    this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot)
+  }
+
+  setQuitting() {
+    this.isQuitting = true
+    this.saveMainWindowState()
+    for (const [itemId, stickyWindow] of this.stickyWindows) {
+      this.saveStickyWindowState(itemId, stickyWindow, true)
+    }
+  }
+
+  dispose() {
+    screen.removeListener('display-removed', this.handleDisplayChange)
+    screen.removeListener('display-metrics-changed', this.handleDisplayChange)
+    if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer)
+    for (const timer of this.stickySaveTimers.values()) clearTimeout(timer)
+    this.stickySaveTimers.clear()
+  }
+
+  private readonly scheduleMainWindowStateSave = () => {
+    if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer)
+    this.mainWindowSaveTimer = setTimeout(() => this.saveMainWindowState(), 300)
+  }
+
+  private saveMainWindowState() {
+    const mainWindow = this.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    const bounds = mainWindow.isMaximized() ? mainWindow.getNormalBounds() : mainWindow.getBounds()
+    this.settingsService.saveMainWindowState({
+      ...bounds,
+      isMaximized: mainWindow.isMaximized(),
+    })
+  }
+
+  private scheduleStickyWindowStateSave(itemId: string, stickyWindow: BrowserWindow) {
+    const activeTimer = this.stickySaveTimers.get(itemId)
+    if (activeTimer) clearTimeout(activeTimer)
+    this.stickySaveTimers.set(
+      itemId,
+      setTimeout(() => this.saveStickyWindowState(itemId, stickyWindow, true), 250),
+    )
+  }
+
+  private saveStickyWindowState(
+    itemId: string,
+    stickyWindow: BrowserWindow,
+    isOpen: boolean,
+  ) {
+    if (stickyWindow.isDestroyed()) return
+    const bounds = stickyWindow.getBounds()
+    const display = screen.getDisplayMatching(bounds)
+    this.stickyWindowService.saveWindowState(itemId, {
+      ...bounds,
+      displayId: String(display.id),
+      alwaysOnTop: stickyWindow.isAlwaysOnTop(),
+      opacity: stickyWindow.getOpacity(),
+      isOpen,
+    })
+  }
+
+  private readonly handleDisplayChange = () => {
+    for (const [itemId, stickyWindow] of this.stickyWindows) {
+      const currentBounds = stickyWindow.getBounds()
+      const nextBounds = this.ensureVisibleBounds(currentBounds, {
+        x: 0,
+        y: 0,
+        width: 320,
+        height: 260,
+      })
+      if (
+        nextBounds.x !== currentBounds.x ||
+        nextBounds.y !== currentBounds.y ||
+        nextBounds.width !== currentBounds.width ||
+        nextBounds.height !== currentBounds.height
+      ) {
+        stickyWindow.setBounds(nextBounds)
+        this.saveStickyWindowState(itemId, stickyWindow, true)
+      }
+    }
+  }
+
+  private ensureVisibleBounds(
+    requestedBounds: Rectangle,
+    fallbackSize: Rectangle,
+    useRequestedPosition = true,
+  ): Rectangle {
+    const displays = screen.getAllDisplays()
+    if (
+      useRequestedPosition &&
+      displays.some((display) => intersectsVisibleArea(requestedBounds, display.workArea))
+    ) {
+      return requestedBounds
+    }
+
+    const workArea = screen.getPrimaryDisplay().workArea
+    const width = Math.min(fallbackSize.width, workArea.width)
+    const height = Math.min(fallbackSize.height, workArea.height)
+    return {
+      x: Math.round(workArea.x + (workArea.width - width) / 2),
+      y: Math.round(workArea.y + (workArea.height - height) / 2),
+      width,
+      height,
+    }
+  }
+
+  private broadcast(channel: string, payload: unknown, excludedWebContentsId?: number) {
+    BrowserWindow.getAllWindows().forEach((window) => {
+      if (
+        !window.isDestroyed() &&
+        window.webContents.id !== excludedWebContentsId
+      ) {
+        window.webContents.send(channel, payload)
+      }
+    })
+  }
 
   private createWindow(options: Electron.BrowserWindowConstructorOptions) {
     const window = new BrowserWindow({
@@ -109,6 +379,3 @@ export class WindowManager {
     return window.loadFile(rendererEntry, { query })
   }
 }
-
-
-

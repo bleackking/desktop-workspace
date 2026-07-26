@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 主进程与渲染进程共用的受限 IPC 契约。
  * 仅描述允许调用的业务能力，禁止向渲染进程暴露任意通道或原生对象。
  */
@@ -22,18 +22,35 @@ import type {
   ReminderParseResult,
   ReminderRule,
 } from './reminders'
+import type {
+  ApplicationSettingsSnapshot,
+  QuickCaptureDraft,
+  UpdateApplicationSettingsInput,
+} from './settings'
+import type { StickyWindowState, UpdateStickyWindowInput } from './stickyWindows'
 
 export const IPC_CHANNELS = {
   applicationHealth: 'application:health',
+  applicationSettingsGet: 'application:settings:get',
+  applicationSettingsUpdate: 'application:settings:update',
+  applicationSettingsChanged: 'application:settings:changed',
   windowControl: 'window:control',
   quickCapture: 'window:quick-capture',
-  stickyPreview: 'window:sticky-preview',
+  quickCaptureHide: 'window:quick-capture:hide',
+  quickCaptureDraftGet: 'quick-capture:draft:get',
+  quickCaptureDraftSave: 'quick-capture:draft:save',
+  stickyOpen: 'window:sticky:open',
+  stickyClose: 'window:sticky:close',
+  stickyStateGet: 'sticky:state:get',
+  stickyStateUpdate: 'sticky:state:update',
   itemList: 'items:list',
   itemGet: 'items:get',
   itemCreate: 'items:create',
   itemUpdate: 'items:update',
   itemRemove: 'items:remove',
   itemRestore: 'items:restore',
+  itemChanged: 'items:changed',
+  itemRemoved: 'items:removed',
   categoryList: 'organization:categories:list',
   categoryCreate: 'organization:categories:create',
   tagList: 'organization:tags:list',
@@ -56,7 +73,14 @@ export interface ApplicationHealth {
 }
 
 export interface DesktopWorkspaceApi {
-  app: { getHealth: () => Promise<ApplicationHealth> }
+  app: {
+    getHealth: () => Promise<ApplicationHealth>
+    getSettings: () => Promise<ApplicationSettingsSnapshot>
+    updateSettings: (
+      input: UpdateApplicationSettingsInput,
+    ) => Promise<ApplicationSettingsSnapshot>
+    onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void
+  }
   items: {
     list: (query: ItemQuery) => Promise<ItemSummary[]>
     get: (id: string) => Promise<ItemDetail | null>
@@ -64,6 +88,8 @@ export interface DesktopWorkspaceApi {
     update: (id: string, input: UpdateItemInput) => Promise<ItemDetail>
     remove: (id: string) => Promise<void>
     restore: (id: string) => Promise<ItemDetail>
+    onChanged: (listener: (item: ItemDetail) => void) => () => void
+    onRemoved: (listener: (itemId: string) => void) => () => void
   }
   organization: {
     listCategories: () => Promise<Category[]>
@@ -79,10 +105,22 @@ export interface DesktopWorkspaceApi {
     dismiss: (instanceId: string) => Promise<void>
     snooze: (instanceId: string, minutes: number) => Promise<ReminderInstance | null>
   }
+  quickCapture: {
+    getDraft: () => Promise<QuickCaptureDraft>
+    saveDraft: (draft: QuickCaptureDraft) => Promise<void>
+  }
+  sticky: {
+    getState: (itemId: string) => Promise<StickyWindowState>
+    updateState: (
+      itemId: string,
+      input: UpdateStickyWindowInput,
+    ) => Promise<StickyWindowState>
+  }
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>
     openQuickCapture: () => Promise<void>
-    openStickyPreview: () => Promise<void>
+    hideQuickCapture: () => Promise<void>
+    openSticky: (itemId: string) => Promise<void>
+    closeSticky: (itemId: string) => Promise<void>
   }
 }
-

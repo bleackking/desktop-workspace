@@ -1,12 +1,42 @@
-﻿/**
+/**
  * 条目视图状态。
  * 仅缓存当前页面所需数据和编辑草稿，SQLite 始终是持久化事实来源。
  */
 import { defineStore } from 'pinia'
-import type { Category, CreateItemInput, ItemDetail, ItemQuery, ItemSummary, Tag, UpdateItemInput } from '../../shared/items'
+import type {
+  Category,
+  CreateItemInput,
+  ItemDetail,
+  ItemQuery,
+  ItemSummary,
+  Tag,
+  UpdateItemInput,
+} from '../../shared/items'
 
 function toSummary(item: ItemDetail): ItemSummary {
-  return { ...item, contentPreview: item.content.replace(/\s+/g, ' ').trim().slice(0, 120) }
+  return {
+    ...item,
+    contentPreview: item.content.replace(/\s+/g, ' ').trim().slice(0, 120),
+  }
+}
+
+function matchesQuery(item: ItemDetail, query: ItemQuery) {
+  if (item.status !== (query.status ?? 'active')) return false
+  if (query.type && item.type !== query.type) return false
+  if (query.todoStatus && item.todoStatus !== query.todoStatus) return false
+  if (query.categoryId !== undefined && item.categoryId !== query.categoryId) return false
+  if (query.favoriteOnly && !item.isFavorite) return false
+  if (query.tagId && !item.tags.some((tag) => tag.id === query.tagId)) return false
+  if (query.search?.trim()) {
+    const keyword = query.search.trim().toLocaleLowerCase()
+    if (
+      !item.title.toLocaleLowerCase().includes(keyword) &&
+      !item.content.toLocaleLowerCase().includes(keyword)
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 export const useItemStore = defineStore('items', {
@@ -15,13 +45,14 @@ export const useItemStore = defineStore('items', {
     itemCache: {} as Record<string, ItemDetail>,
     categories: [] as Category[],
     tags: [] as Tag[],
-    selectedItemId: '' as string,
+    selectedItemId: '',
     query: {} as ItemQuery,
     isLoading: false,
     errorMessage: '',
   }),
   getters: {
-    selectedItem: (state) => state.selectedItemId ? state.itemCache[state.selectedItemId] : undefined,
+    selectedItem: (state) =>
+      state.selectedItemId ? state.itemCache[state.selectedItemId] : undefined,
   },
   actions: {
     async initialize(query: ItemQuery = {}) {
@@ -43,7 +74,12 @@ export const useItemStore = defineStore('items', {
     async load(query: ItemQuery = this.query) {
       this.query = query
       this.items = await window.desktopWorkspace.items.list(query)
-      if (this.selectedItemId && !this.items.some((item) => item.id === this.selectedItemId)) this.selectedItemId = ''
+      if (
+        this.selectedItemId &&
+        !this.items.some((item) => item.id === this.selectedItemId)
+      ) {
+        this.selectedItemId = ''
+      }
     },
     async select(id: string) {
       const item = await window.desktopWorkspace.items.get(id)
@@ -73,14 +109,21 @@ export const useItemStore = defineStore('items', {
     replaceSaved(item: ItemDetail) {
       this.itemCache[item.id] = item
       const index = this.items.findIndex((entry) => entry.id === item.id)
+      if (!matchesQuery(item, this.query)) {
+        if (index >= 0) this.items.splice(index, 1)
+        return
+      }
       if (index >= 0) this.items[index] = toSummary(item)
       else this.items.unshift(toSummary(item))
     },
-    async remove(id: string) {
-      await window.desktopWorkspace.items.remove(id)
+    applyRemoved(id: string) {
       this.items = this.items.filter((item) => item.id !== id)
       delete this.itemCache[id]
       if (this.selectedItemId === id) this.selectedItemId = ''
+    },
+    async remove(id: string) {
+      await window.desktopWorkspace.items.remove(id)
+      this.applyRemoved(id)
     },
     async refreshTags() {
       this.tags = await window.desktopWorkspace.organization.listTags()

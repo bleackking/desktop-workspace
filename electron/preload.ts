@@ -1,11 +1,24 @@
-﻿/**
+/**
  * 预加载脚本：仅暴露共享契约中声明的最小、类型化 API。
  */
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS, type DesktopWorkspaceApi, type WindowControlAction } from '../shared/ipc'
 
 const desktopWorkspaceApi: DesktopWorkspaceApi = {
-  app: { getHealth: () => ipcRenderer.invoke(IPC_CHANNELS.applicationHealth) },
+  app: {
+    getHealth: () => ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
+    getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
+    updateSettings: (input) =>
+      ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
+    onSettingsChanged: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        snapshot: Parameters<typeof listener>[0],
+      ) => listener(snapshot)
+      ipcRenderer.on(IPC_CHANNELS.applicationSettingsChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationSettingsChanged, handler)
+    },
+  },
   items: {
     list: (query) => ipcRenderer.invoke(IPC_CHANNELS.itemList, query),
     get: (id) => ipcRenderer.invoke(IPC_CHANNELS.itemGet, id),
@@ -13,6 +26,20 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     update: (id, input) => ipcRenderer.invoke(IPC_CHANNELS.itemUpdate, id, input),
     remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.itemRemove, id),
     restore: (id) => ipcRenderer.invoke(IPC_CHANNELS.itemRestore, id),
+    onChanged: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, item: Parameters<typeof listener>[0]) =>
+        listener(item)
+      ipcRenderer.on(IPC_CHANNELS.itemChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.itemChanged, handler)
+    },
+    onRemoved: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        itemId: Parameters<typeof listener>[0],
+      ) => listener(itemId)
+      ipcRenderer.on(IPC_CHANNELS.itemRemoved, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.itemRemoved, handler)
+    },
   },
   organization: {
     listCategories: () => ipcRenderer.invoke(IPC_CHANNELS.categoryList),
@@ -26,14 +53,26 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     create: (input) => ipcRenderer.invoke(IPC_CHANNELS.reminderCreate, input),
     complete: (instanceId) => ipcRenderer.invoke(IPC_CHANNELS.reminderComplete, instanceId),
     dismiss: (instanceId) => ipcRenderer.invoke(IPC_CHANNELS.reminderDismiss, instanceId),
-    snooze: (instanceId, minutes) => ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes),
+    snooze: (instanceId, minutes) =>
+      ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes),
+  },
+  quickCapture: {
+    getDraft: () => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureDraftGet),
+    saveDraft: (draft) => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureDraftSave, draft),
+  },
+  sticky: {
+    getState: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.stickyStateGet, itemId),
+    updateState: (itemId, input) =>
+      ipcRenderer.invoke(IPC_CHANNELS.stickyStateUpdate, itemId, input),
   },
   windows: {
-    control: (action: WindowControlAction) => ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
+    control: (action: WindowControlAction) =>
+      ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
     openQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
-    openStickyPreview: () => ipcRenderer.invoke(IPC_CHANNELS.stickyPreview),
+    hideQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),
+    openSticky: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),
+    closeSticky: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.stickyClose, itemId),
   },
 }
 
 contextBridge.exposeInMainWorld('desktopWorkspace', desktopWorkspaceApi)
-

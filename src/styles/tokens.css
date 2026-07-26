@@ -1,10 +1,13 @@
-﻿:root {
+:root {
   --dw-color-primary: #3574f6;
   --dw-color-surface: #ffffff;
+  --dw-color-surface-muted: #f8fafc;
   --dw-color-canvas: #f7f9fd;
   --dw-color-border: #e1e7f0;
   --dw-color-text: #17233a;
   --dw-color-text-secondary: #6f7b8e;
+  --dw-color-hover: #eef4ff;
+  --dw-color-selected: #f3f7ff;
   --dw-radius: 8px;
   --dw-shadow: 0 8px 22px rgb(22 48 92 / 8%);
   font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
@@ -16,18 +19,50 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-* { box-sizing: border-box; }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --dw-color-primary: #6f9cff;
+  --dw-color-surface: #1d2430;
+  --dw-color-surface-muted: #171e29;
+  --dw-color-canvas: #111720;
+  --dw-color-border: #313b49;
+  --dw-color-text: #edf2f8;
+  --dw-color-text-secondary: #9aa8ba;
+  --dw-color-hover: #26364e;
+  --dw-color-selected: #223552;
+  --dw-shadow: 0 10px 28px rgb(0 0 0 / 28%);
+}
+
+* {
+  box-sizing: border-box;
+}
 
 html,
 body,
-#app { width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; }
+#app {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+
+body {
+  color: var(--dw-color-text);
+  background: var(--dw-color-canvas);
+}
 
 button,
 input,
-textarea { font: inherit; }
+textarea {
+  font: inherit;
+}
 
-button { cursor: pointer; }
+button {
+  cursor: pointer;
+}
 
-:focus-visible { outline: 2px solid var(--dw-color-primary); outline-offset: 2px; }
-
-
+:focus-visible {
+  outline: 2px solid var(--dw-color-primary);
+  outline-offset: 2px;
+}

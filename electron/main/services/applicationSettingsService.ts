@@ -1,0 +1,208 @@
+/**
+ * 类型化应用设置服务。
+ * 负责设置默认值、持久化与全局快捷键注册，其他模块不直接使用设置键。
+ */
+import { globalShortcut } from 'electron'
+import type {
+  ApplicationSettings,
+  QuickCaptureDraft,
+  ShortcutRegistrationStatus,
+  UpdateApplicationSettingsInput,
+} from '../../../shared/settings'
+import { SettingRepository } from '../repositories/settingRepository'
+
+const SETTING_KEYS = {
+  application: 'application',
+  mainWindow: 'main-window',
+  quickCaptureDraft: 'quick-capture-draft',
+  closeToTrayHintShown: 'close-to-tray-hint-shown',
+} as const
+
+export interface MainWindowState {
+  x: number
+  y: number
+  width: number
+  height: number
+  isMaximized: boolean
+}
+
+const EMPTY_CAPTURE_DRAFT: QuickCaptureDraft = {
+  content: '',
+  type: 'note',
+  categoryId: null,
+  tagIds: [],
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export class ApplicationSettingsService {
+  private activeShortcut = ''
+  private shortcutStatus: ShortcutRegistrationStatus
+
+  constructor(
+    private readonly repository: SettingRepository,
+    private readonly defaultShortcut: string,
+    private readonly toggleQuickCapture: () => void,
+  ) {
+    this.shortcutStatus = {
+      accelerator: defaultShortcut,
+      registered: false,
+      errorMessage: '',
+    }
+  }
+
+  initializeShortcut() {
+    this.registerShortcut(this.getApplicationSettings().quickCaptureShortcut)
+  }
+
+  dispose() {
+    if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut)
+    this.activeShortcut = ''
+  }
+
+  getApplicationSettings(): ApplicationSettings {
+    const stored = this.repository.get(SETTING_KEYS.application)
+    const defaults: ApplicationSettings = {
+      theme: 'system',
+      quickCaptureShortcut: this.defaultShortcut,
+      closeBehavior: 'tray',
+      notificationSound: true,
+      missedReminderPolicy: 'last-24-hours',
+    }
+    if (!isRecord(stored)) return defaults
+
+    return {
+      theme:
+        stored.theme === 'system' || stored.theme === 'light' || stored.theme === 'dark'
+          ? stored.theme
+          : defaults.theme,
+      quickCaptureShortcut:
+        typeof stored.quickCaptureShortcut === 'string' &&
+        stored.quickCaptureShortcut.trim()
+          ? stored.quickCaptureShortcut
+          : defaults.quickCaptureShortcut,
+      closeBehavior:
+        stored.closeBehavior === 'tray' || stored.closeBehavior === 'quit'
+          ? stored.closeBehavior
+          : defaults.closeBehavior,
+      notificationSound:
+        typeof stored.notificationSound === 'boolean'
+          ? stored.notificationSound
+          : defaults.notificationSound,
+      missedReminderPolicy:
+        stored.missedReminderPolicy === 'last-24-hours' ||
+        stored.missedReminderPolicy === 'all' ||
+        stored.missedReminderPolicy === 'ignore'
+          ? stored.missedReminderPolicy
+          : defaults.missedReminderPolicy,
+    }
+  }
+
+  updateApplicationSettings(input: UpdateApplicationSettingsInput): ApplicationSettings {
+    const current = this.getApplicationSettings()
+    const requestedShortcut = input.quickCaptureShortcut?.trim()
+    const nextSettings = { ...current, ...input }
+
+    if (requestedShortcut) {
+      const needsRegistration =
+        requestedShortcut !== current.quickCaptureShortcut ||
+        !this.shortcutStatus.registered
+      if (needsRegistration) {
+        const shortcutUpdated = this.registerShortcut(requestedShortcut)
+        nextSettings.quickCaptureShortcut = shortcutUpdated
+          ? requestedShortcut
+          : current.quickCaptureShortcut
+      }
+    }
+
+    this.repository.set(SETTING_KEYS.application, nextSettings)
+    return nextSettings
+  }
+
+  getShortcutStatus(): ShortcutRegistrationStatus {
+    return { ...this.shortcutStatus }
+  }
+
+  getMainWindowState(): MainWindowState | null {
+    const stored = this.repository.get(SETTING_KEYS.mainWindow)
+    if (
+      !isRecord(stored) ||
+      !Number.isInteger(stored.x) ||
+      !Number.isInteger(stored.y) ||
+      !Number.isInteger(stored.width) ||
+      !Number.isInteger(stored.height) ||
+      typeof stored.isMaximized !== 'boolean'
+    ) {
+      return null
+    }
+    return stored as unknown as MainWindowState
+  }
+
+  saveMainWindowState(state: MainWindowState) {
+    this.repository.set(SETTING_KEYS.mainWindow, state)
+  }
+
+  getQuickCaptureDraft(): QuickCaptureDraft {
+    const stored = this.repository.get(SETTING_KEYS.quickCaptureDraft)
+    if (!isRecord(stored)) return { ...EMPTY_CAPTURE_DRAFT }
+    return {
+      content: typeof stored.content === 'string' ? stored.content : '',
+      type: stored.type === 'todo' ? 'todo' : 'note',
+      categoryId: typeof stored.categoryId === 'string' ? stored.categoryId : null,
+      tagIds: Array.isArray(stored.tagIds)
+        ? stored.tagIds.filter(
+            (tagId): tagId is string => typeof tagId === 'string',
+          )
+        : [],
+    }
+  }
+
+  saveQuickCaptureDraft(draft: QuickCaptureDraft) {
+    this.repository.set(SETTING_KEYS.quickCaptureDraft, draft)
+  }
+
+  hasShownCloseToTrayHint(): boolean {
+    return this.repository.get(SETTING_KEYS.closeToTrayHintShown) === true
+  }
+
+  markCloseToTrayHintShown() {
+    this.repository.set(SETTING_KEYS.closeToTrayHintShown, true)
+  }
+
+  private registerShortcut(accelerator: string): boolean {
+    if (
+      accelerator === this.activeShortcut &&
+      globalShortcut.isRegistered(accelerator)
+    ) {
+      this.shortcutStatus = { accelerator, registered: true, errorMessage: '' }
+      return true
+    }
+
+    try {
+      const registered = globalShortcut.register(accelerator, this.toggleQuickCapture)
+      if (!registered) {
+        this.shortcutStatus = {
+          accelerator,
+          registered: false,
+          errorMessage: '快捷键已被其他应用占用，请更换后重试。',
+        }
+        return false
+      }
+
+      if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut)
+      this.activeShortcut = accelerator
+      this.shortcutStatus = { accelerator, registered: true, errorMessage: '' }
+      return true
+    } catch {
+      this.shortcutStatus = {
+        accelerator,
+        registered: false,
+        errorMessage:
+          '快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。',
+      }
+      return false
+    }
+  }
+}

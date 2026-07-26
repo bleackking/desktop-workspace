@@ -1,0 +1,38 @@
+/**
+ * 桌面应用设置的共享模型。
+ * 用户可见设置统一通过 SettingService 读写，渲染进程不直接接触设置键名。
+ */
+export type ApplicationTheme = 'system' | 'light' | 'dark'
+export type MainWindowCloseBehavior = 'tray' | 'quit'
+export type MissedReminderPolicy = 'last-24-hours' | 'all' | 'ignore'
+
+export interface ApplicationSettings {
+  theme: ApplicationTheme
+  quickCaptureShortcut: string
+  closeBehavior: MainWindowCloseBehavior
+  notificationSound: boolean
+  missedReminderPolicy: MissedReminderPolicy
+}
+
+export type UpdateApplicationSettingsInput = Partial<ApplicationSettings>
+
+export interface ShortcutRegistrationStatus {
+  accelerator: string
+  registered: boolean
+  errorMessage: string
+}
+
+export interface ApplicationSettingsSnapshot {
+  settings: ApplicationSettings
+  shortcut: ShortcutRegistrationStatus
+  notificationAvailable: boolean
+  applicationVersion: string
+  databasePath: string
+}
+
+export interface QuickCaptureDraft {
+  content: string
+  type: 'note' | 'todo'
+  categoryId: string | null
+  tagIds: string[]
+}

@@ -1,16 +1,17 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * Desktop Workspace 主页面。
- * 负责协调导航查询、条目选择、当日提醒聚合与独立自动保存队列。
+ * 负责协调导航查询、条目选择、多窗口同步与独立自动保存队列。
  */
-import { computed, onMounted, ref } from 'vue'
-import type { ItemQuery, ItemSummary, UpdateItemInput } from '../../../shared/items'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '../../../shared/items'
 import type { ReminderAgendaEntry } from '../../../shared/reminders'
 import { useItemAutoSave } from '../../composables/useItemAutoSave'
 import { useItemStore } from '../../stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
 import ItemListPane from './components/ItemListPane.vue'
+import SettingsPanel from './components/SettingsPanel.vue'
 import WorkspaceSidebar, { type WorkspaceView } from './components/WorkspaceSidebar.vue'
 
 const itemStore = useItemStore()
@@ -20,10 +21,17 @@ const searchKeyword = ref('')
 const todayReminders = ref<ReminderAgendaEntry[]>([])
 const viewTitle = computed(
   () =>
-    ({ today: '今天', all: '全部条目', recent: '最近更新', favorite: '收藏', archive: '归档' })[
-      activeView.value
-    ],
+    ({
+      today: '今天',
+      all: '全部条目',
+      recent: '最近更新',
+      favorite: '收藏',
+      archive: '归档',
+      settings: '设置',
+    })[activeView.value],
 )
+let removeItemChangedListener: (() => void) | undefined
+let removeItemRemovedListener: (() => void) | undefined
 
 const autoSave = useItemAutoSave({
   getItem: (itemId) => itemStore.itemCache[itemId],
@@ -31,7 +39,9 @@ const autoSave = useItemAutoSave({
   replaceSaved: (item) => itemStore.replaceSaved(item),
 })
 const selectedSaveState = computed(() =>
-  itemStore.selectedItemId ? (autoSave.saveStates[itemStore.selectedItemId] ?? 'idle') : 'idle',
+  itemStore.selectedItemId
+    ? (autoSave.saveStates[itemStore.selectedItemId] ?? 'idle')
+    : 'idle',
 )
 
 function buildQuery(): ItemQuery {
@@ -61,13 +71,15 @@ async function refreshTodayReminders() {
 async function refreshItems() {
   await itemStore.load(buildQuery())
   await refreshTodayReminders()
-  if (!itemStore.selectedItemId && itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
+  if (!itemStore.selectedItemId && itemStore.items[0]) {
+    await itemStore.select(itemStore.items[0].id)
+  }
 }
 
 async function handleViewChange(view: WorkspaceView) {
   activeView.value = view
   activeCategoryId.value = ''
-  await refreshItems()
+  if (view !== 'settings') await refreshItems()
 }
 
 async function handleCategoryChange(categoryId: string) {
@@ -95,19 +107,21 @@ function handleUpdate(patch: UpdateItemInput) {
 
 async function handleToggleComplete(item: ItemSummary) {
   await itemStore.select(item.id)
-  if (itemStore.selectedItem)
+  if (itemStore.selectedItem) {
     autoSave.schedule(item.id, {
       todoStatus: item.todoStatus === 'completed' ? 'pending' : 'completed',
     })
+  }
 }
 
 async function handleCreateTag(name: string) {
   const tag = await window.desktopWorkspace.organization.createTag({ name })
   await itemStore.refreshTags()
-  if (itemStore.selectedItem)
+  if (itemStore.selectedItem) {
     autoSave.schedule(itemStore.selectedItem.id, {
       tagIds: [...itemStore.selectedItem.tags.map((itemTag) => itemTag.id), tag.id],
     })
+  }
 }
 
 async function handleCompleteReminder(instanceId: string) {
@@ -124,18 +138,48 @@ async function handleSnoozeReminder(instanceId: string) {
   await window.desktopWorkspace.reminders.snooze(instanceId, 10)
   await refreshTodayReminders()
 }
+
+async function handleOpenSticky() {
+  const item = itemStore.selectedItem
+  if (!item) return
+  await autoSave.flush(item.id)
+  await window.desktopWorkspace.windows.openSticky(item.id)
+}
+
 async function handleRemove() {
   const item = itemStore.selectedItem
-  if (!item || !window.confirm(`确认删除“${item.title || '无标题'}”吗？可在后续回收站恢复。`))
+  if (
+    !item ||
+    !window.confirm(`确认删除“${item.title || '无标题'}”吗？可在后续回收站恢复。`)
+  ) {
     return
+  }
   await itemStore.remove(item.id)
   await refreshItems()
 }
 
+function handleExternalItemChange(item: ItemDetail) {
+  autoSave.syncExternal(item)
+}
+
+function handleExternalItemRemove(itemId: string) {
+  itemStore.applyRemoved(itemId)
+}
+
 onMounted(async () => {
+  removeItemChangedListener =
+    window.desktopWorkspace.items.onChanged(handleExternalItemChange)
+  removeItemRemovedListener =
+    window.desktopWorkspace.items.onRemoved(handleExternalItemRemove)
   await itemStore.initialize(buildQuery())
   await refreshTodayReminders()
   if (itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
+})
+
+onBeforeUnmount(() => {
+  autoSave.dispose()
+  removeItemChangedListener?.()
+  removeItemRemovedListener?.()
 })
 </script>
 
@@ -149,30 +193,36 @@ onMounted(async () => {
         :categories="itemStore.categories"
         @change-view="handleViewChange"
         @change-category="handleCategoryChange"
-      /><ItemListPane
-        :items="itemStore.items"
-        :reminders="todayReminders"
-        :selected-item-id="itemStore.selectedItemId"
-        :is-loading="itemStore.isLoading"
-        :title="viewTitle"
-        @create="handleCreate"
-        @select="handleSelect"
-        @complete="handleToggleComplete"
-        @search="handleSearch"
-        @complete-reminder="handleCompleteReminder"
-        @dismiss-reminder="handleDismissReminder"
-        @snooze-reminder="handleSnoozeReminder"
-      /><ItemEditorPane
-        :item="itemStore.selectedItem"
-        :categories="itemStore.categories"
-        :tags="itemStore.tags"
-        :save-state="selectedSaveState"
-        @update="handleUpdate"
-        @remove="handleRemove"
-        @create-tag="handleCreateTag"
-        @retry="autoSave.retry(itemStore.selectedItemId)"
-        @reminder-created="refreshTodayReminders"
       />
+      <SettingsPanel v-if="activeView === 'settings'" />
+      <template v-else>
+        <ItemListPane
+          :items="itemStore.items"
+          :reminders="todayReminders"
+          :selected-item-id="itemStore.selectedItemId"
+          :is-loading="itemStore.isLoading"
+          :title="viewTitle"
+          @create="handleCreate"
+          @select="handleSelect"
+          @complete="handleToggleComplete"
+          @search="handleSearch"
+          @complete-reminder="handleCompleteReminder"
+          @dismiss-reminder="handleDismissReminder"
+          @snooze-reminder="handleSnoozeReminder"
+        />
+        <ItemEditorPane
+          :item="itemStore.selectedItem"
+          :categories="itemStore.categories"
+          :tags="itemStore.tags"
+          :save-state="selectedSaveState"
+          @update="handleUpdate"
+          @remove="handleRemove"
+          @open-sticky="handleOpenSticky"
+          @create-tag="handleCreateTag"
+          @retry="autoSave.retry(itemStore.selectedItemId)"
+          @reminder-created="refreshTodayReminders"
+        />
+      </template>
     </div>
   </div>
 </template>
@@ -185,12 +235,17 @@ onMounted(async () => {
   overflow: hidden;
   background: var(--dw-color-canvas);
 }
+
 .workspace-content {
   display: grid;
   min-width: 0;
   height: calc(100% - 56px);
-  grid-template-columns: clamp(200px, 20vw, 280px) minmax(300px, 0.9fr) minmax(360px, 1.2fr);
+  grid-template-columns: clamp(200px, 20vw, 280px) minmax(300px, 0.9fr) minmax(
+      360px,
+      1.2fr
+    );
 }
+
 @media (max-width: 1040px) {
   .workspace-content {
     grid-template-columns: 200px minmax(280px, 340px) minmax(0, 1fr);

@@ -1,5 +1,5 @@
-﻿<script setup lang="ts">
-/** 条目编辑器：编辑标题、正文与基础属性，并通过父层自动保存队列提交草稿。 */
+<script setup lang="ts">
+/** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
 import { computed, ref } from 'vue'
 import { Button, DatePicker, Empty, Input, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '../../../../shared/items'
@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [patch: UpdateItemInput]
   remove: []
+  openSticky: []
   createTag: [name: string]
   retry: []
   reminderCreated: []
@@ -23,23 +24,29 @@ const newTagName = ref('')
 const selectedTagIds = computed(() => props.item?.tags.map((tag) => tag.id) ?? [])
 const saveText = computed(
   () =>
-    ({ idle: '等待编辑', saving: '保存中…', saved: '已自动保存', failed: '保存失败，点击重试' })[
-      props.saveState
-    ],
+    ({
+      idle: '等待编辑',
+      saving: '保存中…',
+      saved: '已自动保存',
+      failed: '保存失败，点击重试',
+    })[props.saveState],
 )
 
 function handleTagsChange(tagIds: string[]) {
   emit('update', { tagIds })
 }
+
 function handleCreateTag() {
   const name = newTagName.value.trim()
   if (!name) return
   emit('createTag', name)
   newTagName.value = ''
 }
+
 function formatDueAt(value: string | null) {
   return value ? value.slice(0, 16) : ''
 }
+
 function handleDueAt(value: string | null) {
   emit('update', { dueAt: value ? new Date(value).toISOString() : null })
 }
@@ -55,21 +62,35 @@ function handleDueAt(value: string | null) {
           type="text"
           :auto-insert-space="false"
           @click="saveState === 'failed' && emit('retry')"
-          >{{ saveText }}</Button
         >
+          {{ saveText }}
+        </Button>
         <div class="toolbar-actions">
+          <Button type="text" aria-label="打开桌面便签" @click="emit('openSticky')">
+            便签
+          </Button>
           <Button
             type="text"
             :class="{ active: item.isFavorite }"
             aria-label="收藏"
             @click="emit('update', { isFavorite: !item.isFavorite })"
-            >★</Button
-          ><Button
+          >
+            ★
+          </Button>
+          <Button
             type="text"
             aria-label="归档"
-            @click="emit('update', { status: item.status === 'archived' ? 'active' : 'archived' })"
-            >▱</Button
-          ><Button danger type="text" aria-label="删除" @click="emit('remove')">删除</Button>
+            @click="
+              emit('update', {
+                status: item.status === 'archived' ? 'active' : 'archived',
+              })
+            "
+          >
+            ▱
+          </Button>
+          <Button danger type="text" aria-label="删除" @click="emit('remove')">
+            删除
+          </Button>
         </div>
       </header>
       <Input
@@ -81,8 +102,8 @@ function handleDueAt(value: string | null) {
         @update:value="emit('update', { title: $event })"
       />
       <div class="type-row">
-        <label>类型</label
-        ><Select
+        <label>类型</label>
+        <Select
           :value="item.type"
           :options="[
             { value: 'note', label: '笔记' },
@@ -101,18 +122,23 @@ function handleDueAt(value: string | null) {
       />
       <section class="properties">
         <div class="property">
-          <label>分类</label
-          ><Select
+          <label>分类</label>
+          <Select
             :value="item.categoryId ?? undefined"
             allow-clear
             placeholder="未分类"
-            :options="categories.map((category) => ({ value: category.id, label: category.name }))"
+            :options="
+              categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              }))
+            "
             @change="emit('update', { categoryId: ($event ?? null) as string | null })"
           />
         </div>
         <div class="property">
-          <label>标签</label
-          ><Select
+          <label>标签</label>
+          <Select
             mode="multiple"
             :value="selectedTagIds"
             :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
@@ -125,11 +151,12 @@ function handleDueAt(value: string | null) {
             v-model:value="newTagName"
             placeholder="新建标签"
             @press-enter="handleCreateTag"
-          /><Button size="small" @click="handleCreateTag">添加</Button>
+          />
+          <Button size="small" @click="handleCreateTag">添加</Button>
         </div>
         <div v-if="item.type === 'todo'" class="property">
-          <label>到期时间</label
-          ><DatePicker
+          <label>到期时间</label>
+          <DatePicker
             :value="formatDueAt(item.dueAt)"
             show-time
             value-format="YYYY-MM-DDTHH:mm"
@@ -139,8 +166,8 @@ function handleDueAt(value: string | null) {
           />
         </div>
         <div v-if="item.type === 'todo'" class="property">
-          <label>完成状态</label
-          ><Button
+          <label>完成状态</label>
+          <Button
             class="complete-button"
             :class="{ completed: item.todoStatus === 'completed' }"
             size="small"
@@ -149,17 +176,20 @@ function handleDueAt(value: string | null) {
                 todoStatus: item.todoStatus === 'completed' ? 'pending' : 'completed',
               })
             "
-            >{{ item.todoStatus === 'completed' ? '已完成' : '未完成' }}</Button
           >
+            {{ item.todoStatus === 'completed' ? '已完成' : '未完成' }}
+          </Button>
         </div>
       </section>
       <ReminderConfirmPanel :item-id="item.id" @created="emit('reminderCreated')" />
       <footer class="editor-footer">
-        <span>创建于 {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span
-        ><span>字数：{{ item.content.replace(/\s/g, '').length }}</span>
+        <span>创建于 {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
+        <span>字数：{{ item.content.replace(/\s/g, '').length }}</span>
       </footer>
     </div>
-    <div v-else class="empty-editor"><Empty description="选择一条记录开始编辑" /></div>
+    <div v-else class="empty-editor">
+      <Empty description="选择一条记录开始编辑" />
+    </div>
   </aside>
 </template>
 
@@ -168,8 +198,9 @@ function handleDueAt(value: string | null) {
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  background: #fff;
+  background: var(--dw-color-surface);
 }
+
 .editor-content {
   display: flex;
   min-height: 0;
@@ -178,8 +209,10 @@ function handleDueAt(value: string | null) {
   flex-direction: column;
   overflow-y: auto;
   padding: 28px;
+  background: var(--dw-color-surface);
   scrollbar-gutter: stable;
 }
+
 .editor-toolbar {
   position: sticky;
   top: -28px;
@@ -189,28 +222,34 @@ function handleDueAt(value: string | null) {
   justify-content: space-between;
   min-height: 35px;
   padding: 28px 0 12px;
-  background: #fff;
+  background: var(--dw-color-surface);
 }
+
 .status {
   padding: 0;
-  color: #8b97a7;
+  color: var(--dw-color-text-secondary);
   font-size: 13px;
 }
+
 .status.saving {
-  color: #3574f6;
+  color: var(--dw-color-primary);
 }
+
 .status.failed {
   color: #e65353;
   text-decoration: underline;
 }
+
 .toolbar-actions {
   display: flex;
   align-items: center;
   gap: 4px;
 }
+
 .toolbar-actions :deep(.active) {
   color: #f0a500;
 }
+
 .editor-title {
   width: 100%;
   margin-top: 40px;
@@ -220,9 +259,11 @@ function handleDueAt(value: string | null) {
   font-size: 31px;
   font-weight: 750;
 }
+
 .editor-title:focus-within {
   border-bottom-color: var(--dw-color-primary);
 }
+
 .type-row,
 .property {
   display: grid;
@@ -230,81 +271,98 @@ function handleDueAt(value: string | null) {
   align-items: center;
   gap: 12px;
 }
+
 .type-row {
   margin-top: 22px;
 }
+
 .type-row label,
 .property label {
-  color: #7c899a;
+  color: var(--dw-color-text-secondary);
   font-size: 14px;
 }
+
 .editor-textarea {
   width: 100%;
   flex: 1;
   margin: 24px 0;
-  color: #2b374b;
+  color: var(--dw-color-text);
   font-size: 16px;
   line-height: 1.7;
 }
+
 .editor-textarea :deep(textarea) {
   min-height: 230px;
   resize: vertical;
 }
+
 .properties {
   display: grid;
   gap: 15px;
   padding-top: 18px;
-  border-top: 1px solid #e8edf3;
+  border-top: 1px solid var(--dw-color-border);
 }
+
 .new-tag {
   display: flex;
   margin-left: 100px;
   gap: 8px;
 }
+
 .new-tag :deep(.ant-input),
 .property :deep(.ant-input) {
   min-width: 0;
 }
+
 .property :deep(.ant-picker) {
   width: 100%;
 }
+
 .complete-button.completed {
-  color: #3978f6;
-  background: #edf4ff;
+  color: var(--dw-color-primary);
+  background: var(--dw-color-hover);
 }
+
 .editor-footer {
   display: flex;
   flex: 0 0 auto;
   justify-content: space-between;
   margin: 20px 0 4px;
-  color: #98a3b3;
+  color: var(--dw-color-text-secondary);
   font-size: 12px;
 }
+
 .empty-editor {
   display: grid;
   height: 100%;
   place-items: center;
 }
+
 @media (max-width: 1040px) {
   .editor-content {
     padding: 22px 18px;
   }
+
   .editor-toolbar {
     top: -22px;
     padding: 22px 0 10px;
   }
+
   .editor-title {
     margin-top: 28px;
     font-size: 26px;
   }
+
   .type-row,
   .property {
     grid-template-columns: 70px minmax(0, 1fr);
     gap: 8px;
   }
+
   .new-tag {
     margin-left: 78px;
   }
+
   .editor-textarea {
     margin: 18px 0;
   }

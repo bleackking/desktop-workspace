@@ -2,15 +2,26 @@ let electron = require("electron");
 //#region shared/ipc.ts
 var IPC_CHANNELS = {
 	applicationHealth: "application:health",
+	applicationSettingsGet: "application:settings:get",
+	applicationSettingsUpdate: "application:settings:update",
+	applicationSettingsChanged: "application:settings:changed",
 	windowControl: "window:control",
 	quickCapture: "window:quick-capture",
-	stickyPreview: "window:sticky-preview",
+	quickCaptureHide: "window:quick-capture:hide",
+	quickCaptureDraftGet: "quick-capture:draft:get",
+	quickCaptureDraftSave: "quick-capture:draft:save",
+	stickyOpen: "window:sticky:open",
+	stickyClose: "window:sticky:close",
+	stickyStateGet: "sticky:state:get",
+	stickyStateUpdate: "sticky:state:update",
 	itemList: "items:list",
 	itemGet: "items:get",
 	itemCreate: "items:create",
 	itemUpdate: "items:update",
 	itemRemove: "items:remove",
 	itemRestore: "items:restore",
+	itemChanged: "items:changed",
+	itemRemoved: "items:removed",
 	categoryList: "organization:categories:list",
 	categoryCreate: "organization:categories:create",
 	tagList: "organization:tags:list",
@@ -28,14 +39,33 @@ var IPC_CHANNELS = {
 * 预加载脚本：仅暴露共享契约中声明的最小、类型化 API。
 */
 electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
-	app: { getHealth: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationHealth) },
+	app: {
+		getHealth: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
+		getSettings: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
+		updateSettings: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
+		onSettingsChanged: (listener) => {
+			const handler = (_event, snapshot) => listener(snapshot);
+			electron.ipcRenderer.on(IPC_CHANNELS.applicationSettingsChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationSettingsChanged, handler);
+		}
+	},
 	items: {
 		list: (query) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemList, query),
 		get: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemGet, id),
 		create: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemCreate, input),
 		update: (id, input) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemUpdate, id, input),
 		remove: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemRemove, id),
-		restore: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemRestore, id)
+		restore: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemRestore, id),
+		onChanged: (listener) => {
+			const handler = (_event, item) => listener(item);
+			electron.ipcRenderer.on(IPC_CHANNELS.itemChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.itemChanged, handler);
+		},
+		onRemoved: (listener) => {
+			const handler = (_event, itemId) => listener(itemId);
+			electron.ipcRenderer.on(IPC_CHANNELS.itemRemoved, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.itemRemoved, handler);
+		}
 	},
 	organization: {
 		listCategories: () => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryList),
@@ -51,10 +81,20 @@ electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
 		dismiss: (instanceId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderDismiss, instanceId),
 		snooze: (instanceId, minutes) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes)
 	},
+	quickCapture: {
+		getDraft: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCaptureDraftGet),
+		saveDraft: (draft) => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCaptureDraftSave, draft)
+	},
+	sticky: {
+		getState: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyStateGet, itemId),
+		updateState: (itemId, input) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyStateUpdate, itemId, input)
+	},
 	windows: {
 		control: (action) => electron.ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
 		openQuickCapture: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
-		openStickyPreview: () => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyPreview)
+		hideQuickCapture: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),
+		openSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),
+		closeSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyClose, itemId)
 	}
 });
 //#endregion

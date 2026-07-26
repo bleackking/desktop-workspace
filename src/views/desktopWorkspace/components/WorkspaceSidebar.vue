@@ -1,6 +1,5 @@
-﻿<script setup lang="ts">
-/** 侧边导航：提供今天、全部、最近、收藏、归档与分类过滤入口。 */
-import { Button } from 'antdv-next'
+<script setup lang="ts">
+/** 侧边导航：提供条目查询、分类过滤与设置入口。 */
 import {
   AppstoreOutlined,
   CalendarOutlined,
@@ -9,23 +8,35 @@ import {
   SettingOutlined,
   StarOutlined,
 } from '@antdv-next/icons'
+import { Button } from 'antdv-next'
 import type { Component } from 'vue'
 import type { Category } from '../../../../shared/items'
 
-export type WorkspaceView = 'today' | 'all' | 'recent' | 'favorite' | 'archive'
+export type WorkspaceView =
+  | 'today'
+  | 'all'
+  | 'recent'
+  | 'favorite'
+  | 'archive'
+  | 'settings'
 
-defineProps<{ activeView: WorkspaceView; activeCategoryId: string; categories: Category[] }>()
+defineProps<{
+  activeView: WorkspaceView
+  activeCategoryId: string
+  categories: Category[]
+}>()
 const emit = defineEmits<{
   changeView: [view: WorkspaceView]
   changeCategory: [categoryId: string]
 }>()
-const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] = [
-  { id: 'today', label: '今天', icon: CalendarOutlined },
-  { id: 'all', label: '全部', icon: AppstoreOutlined },
-  { id: 'recent', label: '最近', icon: ClockCircleOutlined },
-  { id: 'favorite', label: '收藏', icon: StarOutlined },
-  { id: 'archive', label: '归档', icon: InboxOutlined },
-]
+const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; icon: Component }[] =
+  [
+    { id: 'today', label: '今天', icon: CalendarOutlined },
+    { id: 'all', label: '全部', icon: AppstoreOutlined },
+    { id: 'recent', label: '最近', icon: ClockCircleOutlined },
+    { id: 'favorite', label: '收藏', icon: StarOutlined },
+    { id: 'archive', label: '归档', icon: InboxOutlined },
+  ]
 </script>
 
 <template>
@@ -39,8 +50,10 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
         type="text"
         :auto-insert-space="false"
         @click="emit('changeView', item.id)"
-        ><component :is="item.icon" class="navigation-icon" /><span>{{ item.label }}</span></Button
       >
+        <component :is="item.icon" class="navigation-icon" />
+        <span>{{ item.label }}</span>
+      </Button>
     </nav>
     <section class="category-panel">
       <div class="category-heading">分类</div>
@@ -52,12 +65,21 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
         type="text"
         :auto-insert-space="false"
         @click="emit('changeCategory', category.id)"
-        ><i :style="{ background: category.color }"></i><span>{{ category.name }}</span></Button
       >
+        <i :style="{ background: category.color }"></i>
+        <span>{{ category.name }}</span>
+      </Button>
     </section>
-    <Button class="settings-button" type="text" :auto-insert-space="false"
-      ><SettingOutlined /><span>设置</span></Button
+    <Button
+      class="settings-button"
+      :class="{ active: activeView === 'settings' }"
+      type="text"
+      :auto-insert-space="false"
+      @click="emit('changeView', 'settings')"
     >
+      <SettingOutlined />
+      <span>设置</span>
+    </Button>
   </aside>
 </template>
 
@@ -68,12 +90,14 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   flex-direction: column;
   padding: 21px 18px 30px;
   border-right: 1px solid var(--dw-color-border);
-  background: linear-gradient(150deg, #f7faff, #fff 70%);
+  background: linear-gradient(150deg, var(--dw-color-canvas), var(--dw-color-surface) 70%);
 }
+
 .navigation {
   display: grid;
   gap: 8px;
 }
+
 .navigation-item,
 .category-item,
 .settings-button {
@@ -86,11 +110,12 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   width: 100%;
   border: 1px solid transparent !important;
   border-color: transparent !important;
-  color: #26354b;
+  color: var(--dw-color-text);
   background: transparent;
   box-shadow: none;
   text-align: left;
 }
+
 .navigation-item:hover,
 .navigation-item:active,
 .navigation-item:focus-visible,
@@ -104,6 +129,7 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   outline: none;
   box-shadow: none;
 }
+
 .navigation-item {
   position: relative;
   justify-content: flex-start;
@@ -114,22 +140,27 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   font-size: 18px;
   font-weight: 600;
 }
+
 .navigation-icon {
   width: 22px;
-  color: #758399;
+  color: var(--dw-color-text-secondary);
   font-size: 20px;
   text-align: center;
 }
+
 .navigation-item:hover,
 .category-item:hover,
 .settings-button:hover,
-.category-item.active {
-  background: #eef4ff;
+.category-item.active,
+.settings-button.active {
+  background: var(--dw-color-hover);
 }
+
 .navigation-item.active {
   color: var(--dw-color-primary);
-  background: linear-gradient(105deg, #e8f0ff, #f7faff);
+  background: var(--dw-color-selected);
 }
+
 .navigation-item.active::after {
   position: absolute;
   top: 7px;
@@ -140,15 +171,18 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   border-radius: 5px 0 0 5px;
   background: var(--dw-color-primary);
 }
+
 .category-panel {
   margin-top: 40px;
   padding: 0 14px;
 }
+
 .category-heading {
   margin-bottom: 13px;
-  color: #7a879a;
+  color: var(--dw-color-text-secondary);
   font-size: 16px;
 }
+
 .category-item {
   justify-content: flex-start;
   gap: 14px;
@@ -157,11 +191,13 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   border-radius: 8px;
   font-size: 17px;
 }
+
 .category-item i {
   width: 12px;
   height: 12px;
   border-radius: 50%;
 }
+
 .settings-button {
   justify-content: flex-start;
   gap: 17px;
@@ -171,22 +207,31 @@ const navigationItems: { id: WorkspaceView; label: string; icon: Component }[] =
   border-radius: 8px;
   font-size: 17px;
 }
+
+.settings-button.active {
+  color: var(--dw-color-primary);
+}
+
 @media (max-width: 1040px) {
   .sidebar {
     padding: 18px 12px 24px;
   }
+
   .navigation-item {
     gap: 12px;
     padding: 0 14px;
     font-size: 16px;
   }
+
   .category-panel {
     margin-top: 26px;
     padding: 0 8px;
   }
+
   .category-item {
     font-size: 15px;
   }
+
   .settings-button {
     padding: 0 10px;
     font-size: 15px;

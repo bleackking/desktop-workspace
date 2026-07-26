@@ -1,0 +1,408 @@
+<script setup lang="ts">
+/**
+ * 应用设置页。
+ * 所有设置即时写入类型化 SettingService，并展示快捷键与通知能力状态。
+ */
+import { computed, ref, watch } from 'vue'
+import { Alert, Button, Input, Select, Switch } from 'antdv-next'
+import type {
+  ApplicationTheme,
+  MainWindowCloseBehavior,
+  MissedReminderPolicy,
+  UpdateApplicationSettingsInput,
+} from '../../../../shared/settings'
+import { useApplicationStore } from '../../../stores/application'
+
+type SettingsGroup = 'general' | 'notifications' | 'about'
+
+const applicationStore = useApplicationStore()
+const activeGroup = ref<SettingsGroup>('general')
+const shortcutInput = ref('')
+const isSavingShortcut = ref(false)
+const snapshot = computed(() => applicationStore.settingsSnapshot)
+const settings = computed(() => snapshot.value?.settings)
+const shortcutStatusText = computed(() => {
+  const status = snapshot.value?.shortcut
+  if (!status) return '正在检测快捷键…'
+  return status.registered ? `已注册：${status.accelerator}` : status.errorMessage
+})
+
+watch(
+  () => settings.value?.quickCaptureShortcut,
+  (shortcut) => {
+    if (shortcut && !shortcutInput.value) shortcutInput.value = shortcut
+  },
+  { immediate: true },
+)
+
+async function updateSetting(input: UpdateApplicationSettingsInput) {
+  try {
+    await applicationStore.updateSettings(input)
+  } catch {
+    // Store 已保存统一错误文案，设置项保留当前输入供用户重试。
+  }
+}
+
+async function handleShortcutSave() {
+  const accelerator = shortcutInput.value.trim()
+  if (!accelerator) return
+  isSavingShortcut.value = true
+  try {
+    await updateSetting({ quickCaptureShortcut: accelerator })
+  } finally {
+    isSavingShortcut.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="settings-panel">
+    <aside class="settings-groups">
+      <p>设置</p>
+      <Button
+        type="text"
+        :class="{ active: activeGroup === 'general' }"
+        @click="activeGroup = 'general'"
+      >
+        常规与外观
+      </Button>
+      <Button
+        type="text"
+        :class="{ active: activeGroup === 'notifications' }"
+        @click="activeGroup = 'notifications'"
+      >
+        通知与提醒
+      </Button>
+      <Button
+        type="text"
+        :class="{ active: activeGroup === 'about' }"
+        @click="activeGroup = 'about'"
+      >
+        状态与关于
+      </Button>
+    </aside>
+
+    <section class="settings-content">
+      <template v-if="activeGroup === 'general'">
+        <header>
+          <h1>常规与外观</h1>
+          <p>修改后立即保存，并同步到当前打开的所有窗口。</p>
+        </header>
+
+        <div class="setting-card">
+          <div>
+            <strong>主题</strong>
+            <span>选择浅色、深色，或自动跟随系统外观。</span>
+          </div>
+          <Select
+            :value="settings?.theme"
+            :options="[
+              { value: 'system', label: '跟随系统' },
+              { value: 'light', label: '浅色' },
+              { value: 'dark', label: '深色' },
+            ]"
+            @change="updateSetting({ theme: $event as ApplicationTheme })"
+          />
+        </div>
+
+        <div class="setting-card">
+          <div>
+            <strong>关闭主窗口时</strong>
+            <span>隐藏到托盘可让提醒和快速记录继续运行。</span>
+          </div>
+          <Select
+            :value="settings?.closeBehavior"
+            :options="[
+              { value: 'tray', label: '隐藏到系统托盘' },
+              { value: 'quit', label: '退出应用' },
+            ]"
+            @change="
+              updateSetting({ closeBehavior: $event as MainWindowCloseBehavior })
+            "
+          />
+        </div>
+
+        <div class="setting-card shortcut-card">
+          <div>
+            <strong>快速记录快捷键</strong>
+            <span>使用 Electron accelerator 格式，例如 Control+Alt+Space。</span>
+          </div>
+          <div class="shortcut-editor">
+            <Input
+              v-model:value="shortcutInput"
+              placeholder="Control+Alt+Space"
+              @press-enter="handleShortcutSave"
+            />
+            <Button type="primary" :loading="isSavingShortcut" @click="handleShortcutSave">
+              应用
+            </Button>
+          </div>
+          <p :class="['status-line', { error: !snapshot?.shortcut.registered }]">
+            {{ shortcutStatusText }}
+          </p>
+        </div>
+      </template>
+
+      <template v-else-if="activeGroup === 'notifications'">
+        <header>
+          <h1>通知与提醒</h1>
+          <p>控制系统通知声音，以及应用离线期间的错过提醒处理方式。</p>
+        </header>
+
+        <Alert
+          v-if="snapshot && !snapshot.notificationAvailable"
+          type="warning"
+          show-icon
+          message="当前系统通知不可用"
+          description="提醒仍会保留在“今天”页面，请检查操作系统通知权限。"
+        />
+        <Alert
+          v-else
+          type="success"
+          show-icon
+          message="系统通知可用"
+          description="到期提醒会通过系统通知展示，并可在应用内继续处理。"
+        />
+
+        <div class="setting-card">
+          <div>
+            <strong>通知声音</strong>
+            <span>关闭后仍显示通知，但不会播放提示音。</span>
+          </div>
+          <Switch
+            :checked="settings?.notificationSound"
+            @change="updateSetting({ notificationSound: Boolean($event) })"
+          />
+        </div>
+
+        <div class="setting-card">
+          <div>
+            <strong>错过提醒策略</strong>
+            <span>应用再次启动时，决定如何处理已经到期的提醒。</span>
+          </div>
+          <Select
+            :value="settings?.missedReminderPolicy"
+            :options="[
+              { value: 'last-24-hours', label: '保留最近 24 小时' },
+              { value: 'all', label: '保留全部' },
+              { value: 'ignore', label: '自动忽略' },
+            ]"
+            @change="
+              updateSetting({ missedReminderPolicy: $event as MissedReminderPolicy })
+            "
+          />
+        </div>
+      </template>
+
+      <template v-else>
+        <header>
+          <h1>状态与关于</h1>
+          <p>用于确认桌面能力和本地数据是否正常工作。</p>
+        </header>
+
+        <div class="status-grid">
+          <div>
+            <span>应用版本</span>
+            <strong>{{ snapshot?.applicationVersion || '—' }}</strong>
+          </div>
+          <div>
+            <span>数据库版本</span>
+            <strong>{{ applicationStore.health?.schemaVersion ?? '—' }}</strong>
+          </div>
+          <div>
+            <span>全局快捷键</span>
+            <strong>{{ snapshot?.shortcut.registered ? '正常' : '需要处理' }}</strong>
+          </div>
+          <div>
+            <span>通知能力</span>
+            <strong>{{ snapshot?.notificationAvailable ? '可用' : '不可用' }}</strong>
+          </div>
+        </div>
+
+        <div class="data-path">
+          <strong>本地数据库目录</strong>
+          <code>{{ snapshot?.databasePath || '正在读取…' }}</code>
+          <span>备份与恢复功能将在 Milestone 4 接入。</span>
+        </div>
+      </template>
+
+      <Alert
+        v-if="applicationStore.settingsError"
+        type="error"
+        show-icon
+        :message="applicationStore.settingsError"
+      />
+    </section>
+  </main>
+</template>
+
+<style scoped lang="scss">
+.settings-panel {
+  display: grid;
+  min-width: 0;
+  height: 100%;
+  grid-column: span 2;
+  grid-template-columns: 190px minmax(0, 1fr);
+  background: var(--dw-color-surface);
+}
+
+.settings-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 30px 16px;
+  border-right: 1px solid var(--dw-color-border);
+  background: var(--dw-color-surface-muted);
+}
+
+.settings-groups p {
+  margin: 0 12px 16px;
+  color: var(--dw-color-text-secondary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.settings-groups :deep(.ant-btn) {
+  justify-content: flex-start;
+  height: 42px;
+  padding: 0 12px;
+  color: var(--dw-color-text-secondary);
+  text-align: left;
+}
+
+.settings-groups :deep(.ant-btn.active) {
+  color: var(--dw-color-primary);
+  background: var(--dw-color-hover);
+}
+
+.settings-content {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 42px clamp(32px, 6vw, 80px);
+}
+
+.settings-content header {
+  margin-bottom: 28px;
+}
+
+.settings-content h1 {
+  margin: 0 0 8px;
+  color: var(--dw-color-text);
+  font-size: 28px;
+}
+
+.settings-content header p,
+.setting-card span,
+.data-path span {
+  color: var(--dw-color-text-secondary);
+}
+
+.settings-content header p {
+  margin: 0;
+}
+
+.setting-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 260px);
+  align-items: center;
+  gap: 24px;
+  margin-top: 14px;
+  padding: 20px 22px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface);
+}
+
+.setting-card > div:first-child {
+  display: grid;
+  gap: 5px;
+}
+
+.setting-card strong {
+  color: var(--dw-color-text);
+  font-size: 15px;
+}
+
+.setting-card span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.shortcut-card {
+  align-items: start;
+}
+
+.shortcut-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.status-line {
+  grid-column: 2;
+  margin: -14px 0 0;
+  color: #3a8f63;
+  font-size: 12px;
+}
+
+.status-line.error {
+  color: #d94b4b;
+}
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.status-grid > div {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface-muted);
+}
+
+.status-grid span {
+  color: var(--dw-color-text-secondary);
+  font-size: 12px;
+}
+
+.status-grid strong {
+  color: var(--dw-color-text);
+  font-size: 20px;
+}
+
+.data-path {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 22px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+}
+
+.data-path code {
+  overflow-wrap: anywhere;
+  color: var(--dw-color-primary);
+}
+
+.settings-content :deep(.ant-alert) {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 1040px) {
+  .settings-panel {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+
+  .settings-content {
+    padding: 30px 26px;
+  }
+
+  .setting-card {
+    grid-template-columns: minmax(0, 1fr) 200px;
+  }
+}
+</style>

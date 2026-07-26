@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage } from "electron";
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from "electron";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -10,7 +10,7 @@ var DATABASE_MIGRATIONS = [
 		version: 1,
 		description: "创建应用迁移记录表",
 		migrate(database) {
-			database.exec(`CREATE TABLE IF NOT EXISTS app_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL);`);
+			database.exec("CREATE TABLE IF NOT EXISTS app_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL);");
 		}
 	},
 	{
@@ -30,6 +30,36 @@ var DATABASE_MIGRATIONS = [
 		description: "创建提醒规则与提醒实例表",
 		migrate(database) {
 			database.exec(`CREATE TABLE reminder_rules (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('once', 'recurring')), timezone TEXT NOT NULL, scheduled_at TEXT, recurrence_json TEXT, status TEXT NOT NULL CHECK(status IN ('active', 'paused', 'cancelled', 'completed')), source_text TEXT, parse_snapshot TEXT, next_trigger_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE reminder_instances (id TEXT PRIMARY KEY, rule_id TEXT NOT NULL REFERENCES reminder_rules(id) ON DELETE CASCADE, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, trigger_at TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('scheduled', 'fired', 'completed', 'dismissed', 'snoozed', 'cancelled', 'missed')), fired_at TEXT, handled_at TEXT, snoozed_from_id TEXT, notification_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX idx_reminder_instances_schedule ON reminder_instances(status, trigger_at); CREATE INDEX idx_reminder_rules_item ON reminder_rules(item_id);`);
+		}
+	},
+	{
+		version: 4,
+		description: "创建应用设置与桌面便签状态表",
+		migrate(database) {
+			database.exec(`
+        CREATE TABLE settings (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE sticky_window_states (
+          id TEXT PRIMARY KEY,
+          item_id TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+          x INTEGER,
+          y INTEGER,
+          width INTEGER NOT NULL,
+          height INTEGER NOT NULL,
+          display_id TEXT,
+          always_on_top INTEGER NOT NULL DEFAULT 1,
+          opacity REAL NOT NULL DEFAULT 1 CHECK(opacity >= 0.8 AND opacity <= 1),
+          theme TEXT NOT NULL DEFAULT 'yellow'
+            CHECK(theme IN ('yellow', 'blue', 'green', 'pink', 'white')),
+          is_minimal INTEGER NOT NULL DEFAULT 0,
+          is_open INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_sticky_window_states_open ON sticky_window_states(is_open);
+      `);
 		}
 	}
 ];
@@ -4084,15 +4114,26 @@ function superRefine(fn, params) {
 //#region shared/ipc.ts
 var IPC_CHANNELS = {
 	applicationHealth: "application:health",
+	applicationSettingsGet: "application:settings:get",
+	applicationSettingsUpdate: "application:settings:update",
+	applicationSettingsChanged: "application:settings:changed",
 	windowControl: "window:control",
 	quickCapture: "window:quick-capture",
-	stickyPreview: "window:sticky-preview",
+	quickCaptureHide: "window:quick-capture:hide",
+	quickCaptureDraftGet: "quick-capture:draft:get",
+	quickCaptureDraftSave: "quick-capture:draft:save",
+	stickyOpen: "window:sticky:open",
+	stickyClose: "window:sticky:close",
+	stickyStateGet: "sticky:state:get",
+	stickyStateUpdate: "sticky:state:update",
 	itemList: "items:list",
 	itemGet: "items:get",
 	itemCreate: "items:create",
 	itemUpdate: "items:update",
 	itemRemove: "items:remove",
 	itemRestore: "items:restore",
+	itemChanged: "items:changed",
+	itemRemoved: "items:removed",
 	categoryList: "organization:categories:list",
 	categoryCreate: "organization:categories:create",
 	tagList: "organization:tags:list",
@@ -4174,6 +4215,39 @@ var createReminderSchema = object({
 	title: string().max(300).optional()
 }).strict();
 var snoozeReminderSchema = number().int().min(1).max(1440);
+var applicationSettingsSchema = object({
+	theme: _enum([
+		"system",
+		"light",
+		"dark"
+	]).optional(),
+	quickCaptureShortcut: string().trim().min(3).max(100).optional(),
+	closeBehavior: _enum(["tray", "quit"]).optional(),
+	notificationSound: boolean().optional(),
+	missedReminderPolicy: _enum([
+		"last-24-hours",
+		"all",
+		"ignore"
+	]).optional()
+}).strict();
+var quickCaptureDraftSchema = object({
+	content: string().max(2e5),
+	type: itemTypeSchema,
+	categoryId: idSchema.nullable(),
+	tagIds: array(idSchema).max(50)
+}).strict();
+var stickyStateUpdateSchema = object({
+	alwaysOnTop: boolean().optional(),
+	opacity: number().min(.8).max(1).optional(),
+	theme: _enum([
+		"yellow",
+		"blue",
+		"green",
+		"pink",
+		"white"
+	]).optional(),
+	isMinimal: boolean().optional()
+}).strict();
 function registerIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.applicationHealth, () => {
 		const databaseHealth = options.database.getHealth();
@@ -4181,18 +4255,55 @@ function registerIpcHandlers(options) {
 			database: "ready",
 			databasePath: databaseHealth.path,
 			schemaVersion: databaseHealth.schemaVersion,
-			shortcutRegistered: options.isShortcutRegistered()
+			shortcutRegistered: options.settingsService.getShortcutStatus().registered
 		};
+	});
+	ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot());
+	ipcMain.handle(IPC_CHANNELS.applicationSettingsUpdate, (_event, input) => {
+		options.settingsService.updateApplicationSettings(applicationSettingsSchema.parse(input));
+		const snapshot = options.getSettingsSnapshot();
+		options.windowManager.broadcastSettingsChanged(snapshot);
+		return snapshot;
 	});
 	ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action) => options.windowManager.controlMainWindow(windowControlSchema.parse(action)));
 	ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture());
-	ipcMain.handle(IPC_CHANNELS.stickyPreview, () => options.windowManager.openStickyPreview());
+	ipcMain.handle(IPC_CHANNELS.quickCaptureHide, () => options.windowManager.hideQuickCapture());
+	ipcMain.handle(IPC_CHANNELS.quickCaptureDraftGet, () => options.settingsService.getQuickCaptureDraft());
+	ipcMain.handle(IPC_CHANNELS.quickCaptureDraftSave, (_event, draft) => {
+		options.settingsService.saveQuickCaptureDraft(quickCaptureDraftSchema.parse(draft));
+	});
+	ipcMain.handle(IPC_CHANNELS.stickyOpen, (_event, itemId) => {
+		const id = idSchema.parse(itemId);
+		const item = options.itemService.get(id);
+		if (!item || item.status === "deleted") throw new Error("无法为已删除或不存在的条目打开便签。");
+		options.windowManager.openSticky(id);
+	});
+	ipcMain.handle(IPC_CHANNELS.stickyClose, (_event, itemId) => options.windowManager.closeSticky(idSchema.parse(itemId)));
+	ipcMain.handle(IPC_CHANNELS.stickyStateGet, (_event, itemId) => options.stickyWindowService.get(idSchema.parse(itemId)));
+	ipcMain.handle(IPC_CHANNELS.stickyStateUpdate, (_event, itemId, input) => options.windowManager.updateStickyState(idSchema.parse(itemId), stickyStateUpdateSchema.parse(input)));
 	ipcMain.handle(IPC_CHANNELS.itemList, (_event, query) => options.itemService.list(itemQuerySchema.parse(query)));
 	ipcMain.handle(IPC_CHANNELS.itemGet, (_event, id) => options.itemService.get(idSchema.parse(id)));
-	ipcMain.handle(IPC_CHANNELS.itemCreate, (_event, input) => options.itemService.create(createItemSchema.parse(input)));
-	ipcMain.handle(IPC_CHANNELS.itemUpdate, (_event, id, input) => options.itemService.update(idSchema.parse(id), updateItemSchema.parse(input)));
-	ipcMain.handle(IPC_CHANNELS.itemRemove, (_event, id) => options.itemService.remove(idSchema.parse(id)));
-	ipcMain.handle(IPC_CHANNELS.itemRestore, (_event, id) => options.itemService.restore(idSchema.parse(id)));
+	ipcMain.handle(IPC_CHANNELS.itemCreate, (event, input) => {
+		const item = options.itemService.create(createItemSchema.parse(input));
+		options.windowManager.broadcastItemChanged(item, event.sender.id);
+		return item;
+	});
+	ipcMain.handle(IPC_CHANNELS.itemUpdate, (event, id, input) => {
+		const item = options.itemService.update(idSchema.parse(id), updateItemSchema.parse(input));
+		options.windowManager.broadcastItemChanged(item, event.sender.id);
+		return item;
+	});
+	ipcMain.handle(IPC_CHANNELS.itemRemove, (event, id) => {
+		const itemId = idSchema.parse(id);
+		options.itemService.remove(itemId);
+		options.windowManager.closeSticky(itemId);
+		options.windowManager.broadcastItemRemoved(itemId, event.sender.id);
+	});
+	ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id) => {
+		const item = options.itemService.restore(idSchema.parse(id));
+		options.windowManager.broadcastItemChanged(item, event.sender.id);
+		return item;
+	});
 	ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories());
 	ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input) => options.itemService.createCategory(createCategorySchema.parse(input)));
 	ipcMain.handle(IPC_CHANNELS.tagList, () => options.itemService.listTags());
@@ -4218,11 +4329,13 @@ function registerIpcHandlers(options) {
 * 系统提醒通知适配器。
 * 操作按钮在不支持的平台会自动降级，用户仍可在应用内处理提醒。
 */
-function createReminderNotifier(reminderService, getScheduler, windowManager) {
+function createReminderNotifier(reminderService, getScheduler, windowManager, settingsService) {
 	return (title, instanceId) => {
+		if (!Notification.isSupported()) return;
 		const notification = new Notification({
 			title: "桌面工作台提醒",
 			body: title,
+			silent: !settingsService.getApplicationSettings().notificationSound,
 			actions: [
 				{
 					type: "button",
@@ -4484,16 +4597,18 @@ var ReminderRepository = class {
 	}
 	listAgenda(query) {
 		return this.database.prepare(`
-      SELECT reminder_instances.id, reminder_instances.item_id, reminder_instances.trigger_at, reminder_instances.status,
-        items.title, items.content
-      FROM reminder_instances
-      INNER JOIN items ON items.id = reminder_instances.item_id
-      WHERE (reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
-        AND reminder_instances.status IN ('scheduled', 'fired'))
-        OR reminder_instances.status = 'missed'
-      ORDER BY reminder_instances.trigger_at ASC
-      LIMIT 100
-    `).all(query.startAt, query.endAt).map((row) => ({
+        SELECT reminder_instances.id, reminder_instances.item_id,
+          reminder_instances.trigger_at, reminder_instances.status,
+          items.title, items.content
+        FROM reminder_instances
+        INNER JOIN items ON items.id = reminder_instances.item_id
+        WHERE (
+          reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
+          AND reminder_instances.status IN ('scheduled', 'fired')
+        ) OR reminder_instances.status = 'missed'
+        ORDER BY reminder_instances.trigger_at ASC
+        LIMIT 100
+      `).all(query.startAt, query.endAt).map((row) => ({
 			id: String(row.id),
 			itemId: String(row.item_id),
 			title: String(row.title || row.content || "提醒事项"),
@@ -4506,8 +4621,13 @@ var ReminderRepository = class {
 		return row ? this.toInstance(row) : null;
 	}
 	claimDue(now) {
-		const rows = this.database.prepare(`SELECT r.*, i.title, i.content FROM reminder_instances r INNER JOIN items i ON i.id = r.item_id WHERE r.status = 'scheduled' AND r.trigger_at <= ?`).all(now);
-		const claim = this.database.prepare(`UPDATE reminder_instances SET status = 'fired', fired_at = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'`);
+		const rows = this.database.prepare(`SELECT r.*, i.title, i.content
+         FROM reminder_instances r
+         INNER JOIN items i ON i.id = r.item_id
+         WHERE r.status = 'scheduled' AND r.trigger_at <= ?`).all(now);
+		const claim = this.database.prepare(`UPDATE reminder_instances
+       SET status = 'fired', fired_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'scheduled'`);
 		return rows.flatMap((row) => {
 			if (!claim.run(now, now, row.id).changes) return [];
 			return [{
@@ -4518,17 +4638,31 @@ var ReminderRepository = class {
 			}];
 		});
 	}
-	recoverMissed(now) {
+	recoverMissed(now, policy) {
 		const rows = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' AND trigger_at < ?`).all(now);
-		const update = this.database.prepare(`UPDATE reminder_instances SET status = 'missed', updated_at = ? WHERE id = ? AND status = 'scheduled'`);
-		return rows.flatMap((row) => update.run(now, row.id).changes ? [{
-			...this.toInstance(row),
-			status: "missed"
-		}] : []);
+		const cutoff = Date.parse(now) - 1440 * 60 * 1e3;
+		const markMissed = this.database.prepare(`UPDATE reminder_instances
+       SET status = 'missed', updated_at = ?
+       WHERE id = ? AND status = 'scheduled'`);
+		const dismiss = this.database.prepare(`UPDATE reminder_instances
+       SET status = 'dismissed', handled_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'scheduled'`);
+		return this.database.transaction(() => rows.flatMap((row) => {
+			if (!(policy === "all" || policy === "last-24-hours" && Date.parse(String(row.trigger_at)) >= cutoff)) {
+				dismiss.run(now, now, row.id);
+				return [];
+			}
+			return markMissed.run(now, row.id).changes ? [{
+				...this.toInstance(row),
+				status: "missed"
+			}] : [];
+		}))();
 	}
 	handle(instanceId, status) {
 		const now = (/* @__PURE__ */ new Date()).toISOString();
-		this.database.prepare(`UPDATE reminder_instances SET status = ?, handled_at = ?, updated_at = ? WHERE id = ? AND status = 'fired'`).run(status, now, now, instanceId);
+		this.database.prepare(`UPDATE reminder_instances
+         SET status = ?, handled_at = ?, updated_at = ?
+         WHERE id = ? AND status = 'fired'`).run(status, now, now, instanceId);
 	}
 	snooze(instanceId, durationMinutes) {
 		const source = this.database.prepare(`SELECT * FROM reminder_instances WHERE id = ? AND status = 'fired'`).get(instanceId);
@@ -4537,8 +4671,13 @@ var ReminderRepository = class {
 		const triggerAt = new Date(Date.now() + durationMinutes * 60 * 1e3).toISOString();
 		const id = randomUUID();
 		this.database.transaction(() => {
-			this.database.prepare(`UPDATE reminder_instances SET status = 'snoozed', handled_at = ?, updated_at = ? WHERE id = ? AND status = 'fired'`).run(now, now, instanceId);
-			this.database.prepare(`INSERT INTO reminder_instances (id,rule_id,item_id,trigger_at,status,snoozed_from_id,notification_key,created_at,updated_at) VALUES (?,?,?,?,'scheduled',?,?,?,?)`).run(id, source.rule_id, source.item_id, triggerAt, instanceId, randomUUID(), now, now);
+			this.database.prepare(`UPDATE reminder_instances
+           SET status = 'snoozed', handled_at = ?, updated_at = ?
+           WHERE id = ? AND status = 'fired'`).run(now, now, instanceId);
+			this.database.prepare(`INSERT INTO reminder_instances (
+            id,rule_id,item_id,trigger_at,status,snoozed_from_id,
+            notification_key,created_at,updated_at
+          ) VALUES (?,?,?,?,'scheduled',?,?,?,?)`).run(id, source.rule_id, source.item_id, triggerAt, instanceId, randomUUID(), now, now);
 		})();
 		return this.getInstance(id);
 	}
@@ -4580,17 +4719,119 @@ var ReminderRepository = class {
 	}
 };
 //#endregion
+//#region electron/main/repositories/settingRepository.ts
+var SettingRepository = class {
+	database;
+	constructor(database) {
+		this.database = database;
+	}
+	get(key) {
+		const row = this.database.prepare("SELECT value_json FROM settings WHERE key = ?").get(key);
+		if (!row) return void 0;
+		try {
+			return JSON.parse(row.value_json);
+		} catch {
+			return;
+		}
+	}
+	set(key, value) {
+		this.database.prepare(`
+        INSERT INTO settings (key, value_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          value_json = excluded.value_json,
+          updated_at = excluded.updated_at
+      `).run(key, JSON.stringify(value), (/* @__PURE__ */ new Date()).toISOString());
+	}
+};
+//#endregion
+//#region electron/main/repositories/stickyWindowRepository.ts
+/**
+* 桌面便签窗口状态数据访问层。
+* 同一条目使用唯一状态记录，确保应用内最多恢复一个便签实例。
+*/
+var StickyWindowRepository = class {
+	database;
+	constructor(database) {
+		this.database = database;
+	}
+	getByItemId(itemId) {
+		const row = this.database.prepare("SELECT * FROM sticky_window_states WHERE item_id = ?").get(itemId);
+		return row ? this.toState(row) : null;
+	}
+	listOpen() {
+		return this.database.prepare("SELECT * FROM sticky_window_states WHERE is_open = 1 ORDER BY updated_at ASC").all().map((row) => this.toState(row));
+	}
+	save(state) {
+		const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+		this.database.prepare(`
+        INSERT INTO sticky_window_states (
+          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+          theme, is_minimal, is_open, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(item_id) DO UPDATE SET
+          x = excluded.x,
+          y = excluded.y,
+          width = excluded.width,
+          height = excluded.height,
+          display_id = excluded.display_id,
+          always_on_top = excluded.always_on_top,
+          opacity = excluded.opacity,
+          theme = excluded.theme,
+          is_minimal = excluded.is_minimal,
+          is_open = excluded.is_open,
+          updated_at = excluded.updated_at
+      `).run(state.id, state.itemId, state.x, state.y, state.width, state.height, state.displayId, state.alwaysOnTop ? 1 : 0, state.opacity, state.theme, state.isMinimal ? 1 : 0, state.isOpen ? 1 : 0, updatedAt);
+		return this.getByItemId(state.itemId);
+	}
+	createDefault(itemId) {
+		return this.save({
+			id: randomUUID(),
+			itemId,
+			x: null,
+			y: null,
+			width: 320,
+			height: 260,
+			displayId: null,
+			alwaysOnTop: true,
+			opacity: 1,
+			theme: "yellow",
+			isMinimal: false,
+			isOpen: false
+		});
+	}
+	toState(row) {
+		return {
+			id: row.id,
+			itemId: row.item_id,
+			x: row.x,
+			y: row.y,
+			width: row.width,
+			height: row.height,
+			displayId: row.display_id,
+			alwaysOnTop: Boolean(row.always_on_top),
+			opacity: row.opacity,
+			theme: row.theme,
+			isMinimal: Boolean(row.is_minimal),
+			isOpen: Boolean(row.is_open),
+			updatedAt: row.updated_at
+		};
+	}
+};
+//#endregion
 //#region electron/main/reminders/reminderScheduler.ts
 var ReminderScheduler = class {
 	service;
 	notify;
+	getMissedReminderPolicy;
 	timer;
-	constructor(service, notify) {
+	constructor(service, notify, getMissedReminderPolicy) {
 		this.service = service;
 		this.notify = notify;
+		this.getMissedReminderPolicy = getMissedReminderPolicy;
 	}
 	start() {
-		this.service.recoverMissed((/* @__PURE__ */ new Date()).toISOString());
+		this.service.recoverMissed((/* @__PURE__ */ new Date()).toISOString(), this.getMissedReminderPolicy());
 		this.scheduleNext();
 	}
 	stop() {
@@ -4609,6 +4850,147 @@ var ReminderScheduler = class {
 	fireDue() {
 		for (const reminder of this.service.claimDue((/* @__PURE__ */ new Date()).toISOString())) this.notify(reminder.title, reminder.id);
 		this.scheduleNext();
+	}
+};
+//#endregion
+//#region electron/main/services/applicationSettingsService.ts
+/**
+* 类型化应用设置服务。
+* 负责设置默认值、持久化与全局快捷键注册，其他模块不直接使用设置键。
+*/
+var SETTING_KEYS = {
+	application: "application",
+	mainWindow: "main-window",
+	quickCaptureDraft: "quick-capture-draft",
+	closeToTrayHintShown: "close-to-tray-hint-shown"
+};
+var EMPTY_CAPTURE_DRAFT = {
+	content: "",
+	type: "note",
+	categoryId: null,
+	tagIds: []
+};
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+var ApplicationSettingsService = class {
+	repository;
+	defaultShortcut;
+	toggleQuickCapture;
+	activeShortcut = "";
+	shortcutStatus;
+	constructor(repository, defaultShortcut, toggleQuickCapture) {
+		this.repository = repository;
+		this.defaultShortcut = defaultShortcut;
+		this.toggleQuickCapture = toggleQuickCapture;
+		this.shortcutStatus = {
+			accelerator: defaultShortcut,
+			registered: false,
+			errorMessage: ""
+		};
+	}
+	initializeShortcut() {
+		this.registerShortcut(this.getApplicationSettings().quickCaptureShortcut);
+	}
+	dispose() {
+		if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
+		this.activeShortcut = "";
+	}
+	getApplicationSettings() {
+		const stored = this.repository.get(SETTING_KEYS.application);
+		const defaults = {
+			theme: "system",
+			quickCaptureShortcut: this.defaultShortcut,
+			closeBehavior: "tray",
+			notificationSound: true,
+			missedReminderPolicy: "last-24-hours"
+		};
+		if (!isRecord(stored)) return defaults;
+		return {
+			theme: stored.theme === "system" || stored.theme === "light" || stored.theme === "dark" ? stored.theme : defaults.theme,
+			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
+			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
+			notificationSound: typeof stored.notificationSound === "boolean" ? stored.notificationSound : defaults.notificationSound,
+			missedReminderPolicy: stored.missedReminderPolicy === "last-24-hours" || stored.missedReminderPolicy === "all" || stored.missedReminderPolicy === "ignore" ? stored.missedReminderPolicy : defaults.missedReminderPolicy
+		};
+	}
+	updateApplicationSettings(input) {
+		const current = this.getApplicationSettings();
+		const requestedShortcut = input.quickCaptureShortcut?.trim();
+		const nextSettings = {
+			...current,
+			...input
+		};
+		if (requestedShortcut) {
+			if (requestedShortcut !== current.quickCaptureShortcut || !this.shortcutStatus.registered) nextSettings.quickCaptureShortcut = this.registerShortcut(requestedShortcut) ? requestedShortcut : current.quickCaptureShortcut;
+		}
+		this.repository.set(SETTING_KEYS.application, nextSettings);
+		return nextSettings;
+	}
+	getShortcutStatus() {
+		return { ...this.shortcutStatus };
+	}
+	getMainWindowState() {
+		const stored = this.repository.get(SETTING_KEYS.mainWindow);
+		if (!isRecord(stored) || !Number.isInteger(stored.x) || !Number.isInteger(stored.y) || !Number.isInteger(stored.width) || !Number.isInteger(stored.height) || typeof stored.isMaximized !== "boolean") return null;
+		return stored;
+	}
+	saveMainWindowState(state) {
+		this.repository.set(SETTING_KEYS.mainWindow, state);
+	}
+	getQuickCaptureDraft() {
+		const stored = this.repository.get(SETTING_KEYS.quickCaptureDraft);
+		if (!isRecord(stored)) return { ...EMPTY_CAPTURE_DRAFT };
+		return {
+			content: typeof stored.content === "string" ? stored.content : "",
+			type: stored.type === "todo" ? "todo" : "note",
+			categoryId: typeof stored.categoryId === "string" ? stored.categoryId : null,
+			tagIds: Array.isArray(stored.tagIds) ? stored.tagIds.filter((tagId) => typeof tagId === "string") : []
+		};
+	}
+	saveQuickCaptureDraft(draft) {
+		this.repository.set(SETTING_KEYS.quickCaptureDraft, draft);
+	}
+	hasShownCloseToTrayHint() {
+		return this.repository.get(SETTING_KEYS.closeToTrayHintShown) === true;
+	}
+	markCloseToTrayHintShown() {
+		this.repository.set(SETTING_KEYS.closeToTrayHintShown, true);
+	}
+	registerShortcut(accelerator) {
+		if (accelerator === this.activeShortcut && globalShortcut.isRegistered(accelerator)) {
+			this.shortcutStatus = {
+				accelerator,
+				registered: true,
+				errorMessage: ""
+			};
+			return true;
+		}
+		try {
+			if (!globalShortcut.register(accelerator, this.toggleQuickCapture)) {
+				this.shortcutStatus = {
+					accelerator,
+					registered: false,
+					errorMessage: "快捷键已被其他应用占用，请更换后重试。"
+				};
+				return false;
+			}
+			if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
+			this.activeShortcut = accelerator;
+			this.shortcutStatus = {
+				accelerator,
+				registered: true,
+				errorMessage: ""
+			};
+			return true;
+		} catch {
+			this.shortcutStatus = {
+				accelerator,
+				registered: false,
+				errorMessage: "快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。"
+			};
+			return false;
+		}
 	}
 };
 //#endregion
@@ -5745,8 +6127,8 @@ var ReminderService = class {
 	claimDue(now) {
 		return this.repository.claimDue(now);
 	}
-	recoverMissed(now) {
-		return this.repository.recoverMissed(now);
+	recoverMissed(now, policy) {
+		return this.repository.recoverMissed(now, policy);
 	}
 	getNextScheduled() {
 		return this.repository.getNextScheduled();
@@ -5759,6 +6141,34 @@ var ReminderService = class {
 	}
 	snooze(instanceId, minutes) {
 		return this.repository.snooze(instanceId, minutes);
+	}
+};
+//#endregion
+//#region electron/main/services/stickyWindowService.ts
+var StickyWindowService = class {
+	repository;
+	constructor(repository) {
+		this.repository = repository;
+	}
+	get(itemId) {
+		return this.repository.getByItemId(itemId) ?? this.repository.createDefault(itemId);
+	}
+	listOpen() {
+		return this.repository.listOpen();
+	}
+	updateAppearance(itemId, input) {
+		const current = this.get(itemId);
+		return this.repository.save({
+			...current,
+			...input
+		});
+	}
+	saveWindowState(itemId, input) {
+		const current = this.get(itemId);
+		return this.repository.save({
+			...current,
+			...input
+		});
 	}
 };
 //#endregion
@@ -5776,66 +6186,79 @@ function resolveApplicationIconPath() {
 	return path.join(__dirname$1, "../public/tray-icon.ico");
 }
 //#endregion
-//#region electron/main/app/tray.ts
-/**
-* 系统托盘入口。
-* 托盘只负责平台动作分发，业务规则仍由各领域服务负责。
-*/
-function createTray(windowManager, quitApplication) {
-	const tray = new Tray(nativeImage.createFromPath(resolveApplicationIconPath()));
-	tray.setToolTip("Desktop Workspace");
-	tray.setContextMenu(Menu.buildFromTemplate([
-		{
-			label: "显示工作台",
-			click: () => windowManager.showMainWindow()
-		},
-		{
-			label: "快速记录",
-			click: () => windowManager.openQuickCapture()
-		},
-		{
-			label: "今日事项",
-			click: () => windowManager.showMainWindow()
-		},
-		{
-			label: "便签技术样例",
-			click: () => windowManager.openStickyPreview()
-		},
-		{ type: "separator" },
-		{
-			label: "退出",
-			click: quitApplication
-		}
-	]));
-	tray.on("click", () => windowManager.showMainWindow());
-	return tray;
-}
-//#endregion
 //#region electron/main/windows/windowManager.ts
 /**
 * 主窗口与辅助窗口管理。
-* 所有窗口都通过该模块创建，确保导航限制和安全参数保持一致。
+* 所有窗口都通过该模块创建，确保导航限制、安全参数与状态恢复保持一致。
 */
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
 var rendererEntry = path.join(__dirname, "../dist/index.html");
+function intersectsVisibleArea(bounds, workArea) {
+	const intersectionWidth = Math.max(0, Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x));
+	const intersectionHeight = Math.max(0, Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y));
+	return intersectionWidth >= 80 && intersectionHeight >= 60;
+}
 var WindowManager = class {
+	settingsService;
+	stickyWindowService;
+	quitApplication;
 	mainWindow;
 	quickCaptureWindow;
-	stickyPreviewWindow;
+	stickyWindows = /* @__PURE__ */ new Map();
+	stickySaveTimers = /* @__PURE__ */ new Map();
+	mainWindowSaveTimer;
 	isQuitting = false;
+	constructor(settingsService, stickyWindowService, quitApplication) {
+		this.settingsService = settingsService;
+		this.stickyWindowService = stickyWindowService;
+		this.quitApplication = quitApplication;
+	}
+	registerDisplayListeners() {
+		screen.on("display-removed", this.handleDisplayChange);
+		screen.on("display-metrics-changed", this.handleDisplayChange);
+	}
 	createMainWindow() {
-		this.mainWindow = this.createWindow({
+		const savedState = this.settingsService.getMainWindowState();
+		const defaultBounds = {
+			x: 0,
+			y: 0,
 			width: 1200,
-			height: 760,
+			height: 760
+		};
+		const restoredBounds = this.ensureVisibleBounds(savedState ? {
+			x: savedState.x,
+			y: savedState.y,
+			width: savedState.width,
+			height: savedState.height
+		} : defaultBounds, defaultBounds);
+		this.mainWindow = this.createWindow({
+			...restoredBounds,
 			minWidth: 960,
 			minHeight: 640
 		});
 		this.loadRenderer(this.mainWindow);
+		if (savedState?.isMaximized) this.mainWindow.once("ready-to-show", () => this.mainWindow?.maximize());
+		this.mainWindow.on("move", this.scheduleMainWindowStateSave);
+		this.mainWindow.on("resize", this.scheduleMainWindowStateSave);
 		this.mainWindow.on("close", (event) => {
-			if (!this.isQuitting) {
-				event.preventDefault();
-				this.mainWindow?.hide();
+			this.saveMainWindowState();
+			if (this.isQuitting) return;
+			event.preventDefault();
+			if (this.settingsService.getApplicationSettings().closeBehavior === "quit") {
+				this.quitApplication();
+				return;
+			}
+			this.mainWindow?.hide();
+			if (!this.settingsService.hasShownCloseToTrayHint()) {
+				this.settingsService.markCloseToTrayHintShown();
+				dialog.showMessageBox({
+					type: "info",
+					title: "桌面工作台仍在后台运行",
+					message: "主窗口已隐藏到系统托盘。",
+					detail: "提醒和全局快捷键会继续工作，可在设置中修改默认关闭行为。",
+					buttons: ["知道了"]
+				});
 			}
 		});
 		this.mainWindow.on("closed", () => {
@@ -5868,37 +6291,169 @@ var WindowManager = class {
 			return;
 		}
 		this.quickCaptureWindow = this.createWindow({
-			width: 600,
-			height: 240,
+			width: 620,
+			height: 300,
 			minWidth: 560,
-			minHeight: 160,
-			alwaysOnTop: true
+			minHeight: 180,
+			maxHeight: 440,
+			alwaysOnTop: true,
+			skipTaskbar: true
 		});
 		this.loadRenderer(this.quickCaptureWindow, { window: "quick-capture" });
 		this.quickCaptureWindow.on("closed", () => {
 			this.quickCaptureWindow = void 0;
 		});
 	}
-	openStickyPreview() {
-		if (this.stickyPreviewWindow) {
-			this.stickyPreviewWindow.show();
-			this.stickyPreviewWindow.focus();
+	toggleQuickCapture() {
+		if (this.quickCaptureWindow?.isVisible()) {
+			this.quickCaptureWindow.hide();
 			return;
 		}
-		this.stickyPreviewWindow = this.createWindow({
+		this.openQuickCapture();
+	}
+	hideQuickCapture() {
+		this.quickCaptureWindow?.hide();
+	}
+	openSticky(itemId) {
+		const existingWindow = this.stickyWindows.get(itemId);
+		if (existingWindow) {
+			existingWindow.show();
+			existingWindow.focus();
+			return;
+		}
+		const state = this.stickyWindowService.get(itemId);
+		const restoredBounds = this.ensureVisibleBounds({
+			x: state.x ?? 0,
+			y: state.y ?? 0,
+			width: state.width,
+			height: state.height
+		}, {
+			x: 0,
+			y: 0,
 			width: 320,
-			height: 240,
+			height: 260
+		}, state.x !== null && state.y !== null);
+		const stickyWindow = this.createWindow({
+			...restoredBounds,
 			minWidth: 220,
 			minHeight: 140,
-			alwaysOnTop: true
+			alwaysOnTop: state.alwaysOnTop,
+			opacity: state.opacity,
+			skipTaskbar: false
 		});
-		this.loadRenderer(this.stickyPreviewWindow, { window: "sticky-preview" });
-		this.stickyPreviewWindow.on("closed", () => {
-			this.stickyPreviewWindow = void 0;
+		this.stickyWindows.set(itemId, stickyWindow);
+		this.loadRenderer(stickyWindow, {
+			window: "sticky",
+			itemId
 		});
+		this.saveStickyWindowState(itemId, stickyWindow, true);
+		stickyWindow.on("move", () => this.scheduleStickyWindowStateSave(itemId, stickyWindow));
+		stickyWindow.on("resize", () => this.scheduleStickyWindowStateSave(itemId, stickyWindow));
+		stickyWindow.on("close", () => {
+			this.saveStickyWindowState(itemId, stickyWindow, this.isQuitting);
+		});
+		stickyWindow.on("closed", () => {
+			const timer = this.stickySaveTimers.get(itemId);
+			if (timer) clearTimeout(timer);
+			this.stickySaveTimers.delete(itemId);
+			this.stickyWindows.delete(itemId);
+		});
+	}
+	restoreStickyWindows() {
+		this.stickyWindowService.listOpen().forEach((state) => this.openSticky(state.itemId));
+	}
+	closeSticky(itemId) {
+		this.stickyWindows.get(itemId)?.close();
+	}
+	updateStickyState(itemId, input) {
+		const stickyWindow = this.stickyWindows.get(itemId);
+		if (stickyWindow && input.alwaysOnTop !== void 0) stickyWindow.setAlwaysOnTop(input.alwaysOnTop);
+		if (stickyWindow && input.opacity !== void 0) stickyWindow.setOpacity(input.opacity);
+		return this.stickyWindowService.updateAppearance(itemId, input);
+	}
+	broadcastItemChanged(item, excludedWebContentsId) {
+		this.broadcast(IPC_CHANNELS.itemChanged, item, excludedWebContentsId);
+	}
+	broadcastItemRemoved(itemId, excludedWebContentsId) {
+		this.broadcast(IPC_CHANNELS.itemRemoved, itemId, excludedWebContentsId);
+	}
+	broadcastSettingsChanged(snapshot) {
+		this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot);
 	}
 	setQuitting() {
 		this.isQuitting = true;
+		this.saveMainWindowState();
+		for (const [itemId, stickyWindow] of this.stickyWindows) this.saveStickyWindowState(itemId, stickyWindow, true);
+	}
+	dispose() {
+		screen.removeListener("display-removed", this.handleDisplayChange);
+		screen.removeListener("display-metrics-changed", this.handleDisplayChange);
+		if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer);
+		for (const timer of this.stickySaveTimers.values()) clearTimeout(timer);
+		this.stickySaveTimers.clear();
+	}
+	scheduleMainWindowStateSave = () => {
+		if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer);
+		this.mainWindowSaveTimer = setTimeout(() => this.saveMainWindowState(), 300);
+	};
+	saveMainWindowState() {
+		const mainWindow = this.mainWindow;
+		if (!mainWindow || mainWindow.isDestroyed()) return;
+		const bounds = mainWindow.isMaximized() ? mainWindow.getNormalBounds() : mainWindow.getBounds();
+		this.settingsService.saveMainWindowState({
+			...bounds,
+			isMaximized: mainWindow.isMaximized()
+		});
+	}
+	scheduleStickyWindowStateSave(itemId, stickyWindow) {
+		const activeTimer = this.stickySaveTimers.get(itemId);
+		if (activeTimer) clearTimeout(activeTimer);
+		this.stickySaveTimers.set(itemId, setTimeout(() => this.saveStickyWindowState(itemId, stickyWindow, true), 250));
+	}
+	saveStickyWindowState(itemId, stickyWindow, isOpen) {
+		if (stickyWindow.isDestroyed()) return;
+		const bounds = stickyWindow.getBounds();
+		const display = screen.getDisplayMatching(bounds);
+		this.stickyWindowService.saveWindowState(itemId, {
+			...bounds,
+			displayId: String(display.id),
+			alwaysOnTop: stickyWindow.isAlwaysOnTop(),
+			opacity: stickyWindow.getOpacity(),
+			isOpen
+		});
+	}
+	handleDisplayChange = () => {
+		for (const [itemId, stickyWindow] of this.stickyWindows) {
+			const currentBounds = stickyWindow.getBounds();
+			const nextBounds = this.ensureVisibleBounds(currentBounds, {
+				x: 0,
+				y: 0,
+				width: 320,
+				height: 260
+			});
+			if (nextBounds.x !== currentBounds.x || nextBounds.y !== currentBounds.y || nextBounds.width !== currentBounds.width || nextBounds.height !== currentBounds.height) {
+				stickyWindow.setBounds(nextBounds);
+				this.saveStickyWindowState(itemId, stickyWindow, true);
+			}
+		}
+	};
+	ensureVisibleBounds(requestedBounds, fallbackSize, useRequestedPosition = true) {
+		const displays = screen.getAllDisplays();
+		if (useRequestedPosition && displays.some((display) => intersectsVisibleArea(requestedBounds, display.workArea))) return requestedBounds;
+		const workArea = screen.getPrimaryDisplay().workArea;
+		const width = Math.min(fallbackSize.width, workArea.width);
+		const height = Math.min(fallbackSize.height, workArea.height);
+		return {
+			x: Math.round(workArea.x + (workArea.width - width) / 2),
+			y: Math.round(workArea.y + (workArea.height - height) / 2),
+			width,
+			height
+		};
+	}
+	broadcast(channel, payload, excludedWebContentsId) {
+		BrowserWindow.getAllWindows().forEach((window) => {
+			if (!window.isDestroyed() && window.webContents.id !== excludedWebContentsId) window.webContents.send(channel, payload);
+		});
 	}
 	createWindow(options) {
 		const window = new BrowserWindow({
@@ -5932,12 +6487,44 @@ var WindowManager = class {
 	}
 };
 //#endregion
+//#region electron/main/app/tray.ts
+/**
+* 系统托盘入口。
+* 托盘只负责平台动作分发，业务规则仍由各领域服务负责。
+*/
+function createTray(windowManager, quitApplication) {
+	const tray = new Tray(nativeImage.createFromPath(resolveApplicationIconPath()));
+	tray.setToolTip("桌面工作台");
+	tray.setContextMenu(Menu.buildFromTemplate([
+		{
+			label: "显示工作台",
+			click: () => windowManager.showMainWindow()
+		},
+		{
+			label: "快速记录",
+			click: () => windowManager.openQuickCapture()
+		},
+		{
+			label: "今日事项",
+			click: () => windowManager.showMainWindow()
+		},
+		{ type: "separator" },
+		{
+			label: "退出",
+			click: quitApplication
+		}
+	]));
+	tray.on("click", () => windowManager.showMainWindow());
+	return tray;
+}
+//#endregion
 //#region electron/main/app/startDesktopApplication.ts
 /**
 * Electron 应用启动编排。
 * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
 */
-var QUICK_CAPTURE_SHORTCUT = process.platform === "darwin" ? "Command+Option+Space" : "Control+Alt+Space";
+var DEFAULT_QUICK_CAPTURE_SHORTCUT = process.platform === "darwin" ? "Command+Option+Space" : "Control+Alt+Space";
+var WINDOWS_APP_USER_MODEL_ID = "com.desktop.workspace";
 /** 保持托盘实例的强引用，避免被垃圾回收后从系统通知区域消失。 */
 var tray;
 function startDesktopApplication() {
@@ -5945,12 +6532,13 @@ function startDesktopApplication() {
 		app.quit();
 		return;
 	}
+	if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
 	const database = new SqliteDatabase();
-	const windowManager = new WindowManager();
 	let reminderScheduler;
-	let isShortcutRegistered = false;
+	let settingsService;
+	let windowManager;
 	let isQuitting = false;
-	app.on("second-instance", () => windowManager.showMainWindow());
+	app.on("second-instance", () => windowManager?.showMainWindow());
 	app.whenReady().then(() => {
 		try {
 			database.initialize(app.getPath("userData"));
@@ -5963,33 +6551,60 @@ function startDesktopApplication() {
 		const connection = database.getConnection();
 		const itemService = new ItemService(new ItemRepository(connection));
 		const reminderService = new ReminderService(new ReminderRepository(connection));
-		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager));
-		isShortcutRegistered = globalShortcut.register(QUICK_CAPTURE_SHORTCUT, () => windowManager.openQuickCapture());
+		const stickyWindowService = new StickyWindowService(new StickyWindowRepository(connection));
+		settingsService = new ApplicationSettingsService(new SettingRepository(connection), DEFAULT_QUICK_CAPTURE_SHORTCUT, () => windowManager?.toggleQuickCapture());
+		windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit());
+		windowManager.registerDisplayListeners();
+		settingsService.initializeShortcut();
+		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours");
+		const getSettingsSnapshot = () => ({
+			settings: settingsService?.getApplicationSettings() ?? {
+				theme: "system",
+				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+				closeBehavior: "tray",
+				notificationSound: true,
+				missedReminderPolicy: "last-24-hours"
+			},
+			shortcut: settingsService?.getShortcutStatus() ?? {
+				accelerator: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+				registered: false,
+				errorMessage: "全局快捷键尚未初始化。"
+			},
+			notificationAvailable: Notification.isSupported(),
+			applicationVersion: app.getVersion(),
+			databasePath: database.getHealth().path
+		});
 		registerIpcHandlers({
 			database,
 			itemService,
 			reminderService,
 			reminderScheduler,
+			settingsService,
+			stickyWindowService,
 			windowManager,
-			isShortcutRegistered: () => isShortcutRegistered
+			getSettingsSnapshot
 		});
 		reminderScheduler.start();
 		tray = createTray(windowManager, () => app.quit());
 		windowManager.createMainWindow();
+		windowManager.restoreStickyWindows();
 	});
 	app.on("before-quit", () => {
 		isQuitting = true;
-		windowManager.setQuitting();
+		windowManager?.setQuitting();
 		reminderScheduler?.stop();
+	});
+	app.on("will-quit", () => {
 		tray?.destroy();
 		tray = void 0;
-		globalShortcut.unregisterAll();
+		settingsService?.dispose();
+		windowManager?.dispose();
 		database.close();
 	});
 	app.on("window-all-closed", (event) => {
 		if (!isQuitting) event.preventDefault();
 	});
-	app.on("activate", () => windowManager.showMainWindow());
+	app.on("activate", () => windowManager?.showMainWindow());
 }
 //#endregion
 //#region electron/main.ts
