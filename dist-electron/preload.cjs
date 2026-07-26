@@ -14,6 +14,9 @@ var IPC_CHANNELS = {
 	dataDirectoryOpen: "data-safety:directory:data:open",
 	backupDirectoryOpen: "data-safety:directory:backup:open",
 	diagnosticExport: "data-safety:diagnostics:export",
+	markdownExportAll: "data-safety:markdown:export-all",
+	markdownExportItem: "data-safety:markdown:export-item",
+	externalOpen: "application:external:open",
 	windowControl: "window:control",
 	windowCloseRequested: "window:close-requested",
 	windowCloseDecision: "window:close-decision",
@@ -42,7 +45,9 @@ var IPC_CHANNELS = {
 	reminderCreate: "reminders:create",
 	reminderComplete: "reminders:complete",
 	reminderDismiss: "reminders:dismiss",
-	reminderSnooze: "reminders:snooze"
+	reminderSnooze: "reminders:snooze",
+	reminderRulesList: "reminders:rules:list",
+	reminderRecurringAction: "reminders:recurring:action"
 };
 //#endregion
 //#region electron/preload.ts
@@ -74,7 +79,8 @@ var desktopWorkspaceApi = {
 			const handler = (_event, action) => listener(action);
 			electron.ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler);
-		}
+		},
+		openExternal: (url) => electron.ipcRenderer.invoke(IPC_CHANNELS.externalOpen, url)
 	},
 	dataSafety: {
 		getStatus: () => electron.ipcRenderer.invoke(IPC_CHANNELS.dataSafetyStatus),
@@ -83,7 +89,9 @@ var desktopWorkspaceApi = {
 		restore: (selectionId) => electron.ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
 		openDataDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryOpen),
 		openBackupDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.backupDirectoryOpen),
-		exportDiagnostics: () => electron.ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport)
+		exportDiagnostics: () => electron.ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport),
+		exportAllMarkdown: () => electron.ipcRenderer.invoke(IPC_CHANNELS.markdownExportAll),
+		exportItemMarkdown: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.markdownExportItem, itemId)
 	},
 	items: {
 		list: (query) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemList, query),
@@ -115,7 +123,9 @@ var desktopWorkspaceApi = {
 		create: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderCreate, input),
 		complete: (instanceId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderComplete, instanceId),
 		dismiss: (instanceId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderDismiss, instanceId),
-		snooze: (instanceId, minutes) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes)
+		snooze: (instanceId, minutes) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes),
+		listRules: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderRulesList, itemId),
+		updateRecurring: (ruleId, action) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderRecurringAction, ruleId, action)
 	},
 	quickCapture: {
 		getDraft: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCaptureDraftGet),

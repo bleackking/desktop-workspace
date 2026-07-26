@@ -4,6 +4,728 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constants.js
+/**
+* @constant
+* @name daysInYear
+* @summary Days in 1 year.
+*
+* @description
+* How many days in a year.
+*
+* One years equals 365.2425 days according to the formula:
+*
+* > Leap year occurs every 4 years, except for years that are divisible by 100 and not divisible by 400.
+* > 1 mean year = (365+1/4-1/100+1/400) days = 365.2425 days
+*/
+var daysInYear = 365.2425;
+-(Math.pow(10, 8) * 24 * 60 * 60 * 1e3);
+/**
+* @constant
+* @name millisecondsInWeek
+* @summary Milliseconds in 1 week.
+*/
+var millisecondsInWeek = 6048e5;
+/**
+* @constant
+* @name millisecondsInDay
+* @summary Milliseconds in 1 day.
+*/
+var millisecondsInDay = 864e5;
+/**
+* @constant
+* @name millisecondsInMinute
+* @summary Milliseconds in 1 minute
+*/
+var millisecondsInMinute = 6e4;
+/**
+* @constant
+* @name secondsInDay
+* @summary Seconds in 1 day.
+*/
+var secondsInDay = 3600 * 24;
+secondsInDay * 7;
+secondsInDay * daysInYear / 12 * 3;
+/**
+* @constant
+* @name constructFromSymbol
+* @summary Symbol enabling Date extensions to inherit properties from the reference date.
+*
+* The symbol is used to enable the `constructFrom` function to construct a date
+* using a reference date and a value. It allows to transfer extra properties
+* from the reference date to the new date. It's useful for extensions like
+* [`TZDate`](https://github.com/date-fns/tz) that accept a time zone as
+* a constructor argument.
+*/
+var constructFromSymbol = Symbol.for("constructDateFrom");
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constructFrom.js
+/**
+* @name constructFrom
+* @category Generic Helpers
+* @summary Constructs a date using the reference date and the value
+*
+* @description
+* The function constructs a new date using the constructor from the reference
+* date and the given value. It helps to build generic functions that accept
+* date extensions.
+*
+* It defaults to `Date` if the passed reference date is a number or a string.
+*
+* Starting from v3.7.0, it allows to construct a date using `[Symbol.for("constructDateFrom")]`
+* enabling to transfer extra properties from the reference date to the new date.
+* It's useful for extensions like [`TZDate`](https://github.com/date-fns/tz)
+* that accept a time zone as a constructor argument.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+*
+* @param date - The reference date to take constructor from
+* @param value - The value to create the date
+*
+* @returns Date initialized using the given date and value
+*
+* @example
+* import { constructFrom } from "./constructFrom/date-fns";
+*
+* // A function that clones a date preserving the original type
+* function cloneDate<DateType extends Date>(date: DateType): DateType {
+*   return constructFrom(
+*     date, // Use constructor from the given date
+*     date.getTime() // Use the date value to create a new date
+*   );
+* }
+*/
+function constructFrom(date, value) {
+	if (typeof date === "function") return date(value);
+	if (date && typeof date === "object" && constructFromSymbol in date) return date[constructFromSymbol](value);
+	if (date instanceof Date) return new date.constructor(value);
+	return new Date(value);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/toDate.js
+/**
+* @name toDate
+* @category Common Helpers
+* @summary Convert the given argument to an instance of Date.
+*
+* @description
+* Convert the given argument to an instance of Date.
+*
+* If the argument is an instance of Date, the function returns its clone.
+*
+* If the argument is a number, it is treated as a timestamp.
+*
+* If the argument is none of the above, the function returns Invalid Date.
+*
+* Starting from v3.7.0, it clones a date using `[Symbol.for("constructDateFrom")]`
+* enabling to transfer extra properties from the reference date to the new date.
+* It's useful for extensions like [`TZDate`](https://github.com/date-fns/tz)
+* that accept a time zone as a constructor argument.
+*
+* **Note**: *all* Date arguments passed to any *date-fns* function is processed by `toDate`.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param argument - The value to convert
+*
+* @returns The parsed date in the local time zone
+*
+* @example
+* // Clone the date:
+* const result = toDate(new Date(2014, 1, 11, 11, 30, 30))
+* //=> Tue Feb 11 2014 11:30:30
+*
+* @example
+* // Convert the timestamp to date:
+* const result = toDate(1392098430000)
+* //=> Tue Feb 11 2014 11:30:30
+*/
+function toDate$1(argument, context) {
+	return constructFrom(context || argument, argument);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/addDays.js
+/**
+* The {@link addDays} function options.
+*/
+/**
+* @name addDays
+* @category Day Helpers
+* @summary Add the specified number of days to the given date.
+*
+* @description
+* Add the specified number of days to the given date.
+*
+* **You don't need date-fns\***:
+*
+* Temporal has a built-in `add` method on all its classes:
+*
+* - [`Temporal.Instant.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/Instant/add)
+* - [`Temporal.PlainDate.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDate/add)
+* - [`Temporal.PlainDateTime.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDateTime/add)
+* - [`Temporal.PlainTime.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainTime/add)
+* - [`Temporal.PlainYearMonth.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainYearMonth/add)
+* - [`Temporal.ZonedDateTime.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/ZonedDateTime/add)
+*
+* \* **Not really**, see: https://date-fns.org/you-dont-need-date-fns
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The date to be changed
+* @param amount - The amount of days to be added.
+* @param options - An object with options
+*
+* @returns The new date with the days added
+*
+* @example
+* // Add 10 days to 1 September 2014:
+* const result = addDays(new Date(2014, 8, 1), 10)
+* //=> Thu Sep 11 2014 00:00:00
+*
+* @example
+* // Using Temporal:
+* // Add 10 days to 1 September 2014:
+* Temporal.PlainDate.from("2014-09-01").add({ days: 10 }).toString();
+* //=> "2014-09-11"
+*/
+function addDays(date, amount, options) {
+	const _date = toDate$1(date, options?.in);
+	if (isNaN(amount)) return constructFrom(options?.in || date, NaN);
+	if (!amount) return _date;
+	_date.setDate(_date.getDate() + amount);
+	return _date;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/addMonths.js
+/**
+* The {@link addMonths} function options.
+*/
+/**
+* @name addMonths
+* @category Month Helpers
+* @summary Add the specified number of months to the given date.
+*
+* @description
+* Add the specified number of months to the given date.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The date to be changed
+* @param amount - The amount of months to be added.
+* @param options - The options object
+*
+* @returns The new date with the months added
+*
+* @example
+* // Add 5 months to 1 September 2014:
+* const result = addMonths(new Date(2014, 8, 1), 5)
+* //=> Sun Feb 01 2015 00:00:00
+*
+* // Add one month to 30 January 2023:
+* const result = addMonths(new Date(2023, 0, 30), 1)
+* //=> Tue Feb 28 2023 00:00:00
+*/
+function addMonths(date, amount, options) {
+	const _date = toDate$1(date, options?.in);
+	if (isNaN(amount)) return constructFrom(options?.in || date, NaN);
+	if (!amount) return _date;
+	const dayOfMonth = _date.getDate();
+	const endOfDesiredMonth = constructFrom(options?.in || date, _date.getTime());
+	endOfDesiredMonth.setMonth(_date.getMonth() + amount + 1, 0);
+	if (dayOfMonth >= endOfDesiredMonth.getDate()) return endOfDesiredMonth;
+	else {
+		_date.setFullYear(endOfDesiredMonth.getFullYear(), endOfDesiredMonth.getMonth(), dayOfMonth);
+		return _date;
+	}
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/_lib/defaultOptions.js
+var defaultOptions = {};
+function getDefaultOptions() {
+	return defaultOptions;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/startOfWeek.js
+/**
+* The {@link startOfWeek} function options.
+*/
+/**
+* @name startOfWeek
+* @category Week Helpers
+* @summary Return the start of a week for the given date.
+*
+* @description
+* Return the start of a week for the given date.
+* The result will be in the local timezone.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The original date
+* @param options - An object with options
+*
+* @returns The start of a week
+*
+* @example
+* // The start of a week for 2 September 2014 11:55:00:
+* const result = startOfWeek(new Date(2014, 8, 2, 11, 55, 0))
+* //=> Sun Aug 31 2014 00:00:00
+*
+* @example
+* // If the week starts on Monday, the start of the week for 2 September 2014 11:55:00:
+* const result = startOfWeek(new Date(2014, 8, 2, 11, 55, 0), { weekStartsOn: 1 })
+* //=> Mon Sep 01 2014 00:00:00
+*/
+function startOfWeek(date, options) {
+	const defaultOptions = getDefaultOptions();
+	const weekStartsOn = options?.weekStartsOn ?? options?.locale?.options?.weekStartsOn ?? defaultOptions.weekStartsOn ?? defaultOptions.locale?.options?.weekStartsOn ?? 0;
+	const _date = toDate$1(date, options?.in);
+	const day = _date.getDay();
+	const diff = (day < weekStartsOn ? 7 : 0) + day - weekStartsOn;
+	_date.setDate(_date.getDate() - diff);
+	_date.setHours(0, 0, 0, 0);
+	return _date;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/_lib/getTimezoneOffsetInMilliseconds.js
+/**
+* Google Chrome as of 67.0.3396.87 introduced timezones with offset that includes seconds.
+* They usually appear for dates that denote time before the timezones were introduced
+* (e.g. for 'Europe/Prague' timezone the offset is GMT+00:57:44 before 1 October 1891
+* and GMT+01:00:00 after that date)
+*
+* Date#getTimezoneOffset returns the offset in minutes and would return 57 for the example above,
+* which would lead to incorrect calculations.
+*
+* This function returns the timezone offset in milliseconds that takes seconds in account.
+*/
+function getTimezoneOffsetInMilliseconds$1(date) {
+	const _date = toDate$1(date);
+	const utcDate = new Date(Date.UTC(_date.getFullYear(), _date.getMonth(), _date.getDate(), _date.getHours(), _date.getMinutes(), _date.getSeconds(), _date.getMilliseconds()));
+	utcDate.setUTCFullYear(_date.getFullYear());
+	return +date - +utcDate;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/_lib/normalizeDates.js
+function normalizeDates(context, ...dates) {
+	const normalize = constructFrom.bind(null, context || dates.find((date) => typeof date === "object"));
+	return dates.map(normalize);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/startOfDay.js
+/**
+* The {@link startOfDay} function options.
+*/
+/**
+* @name startOfDay
+* @category Day Helpers
+* @summary Return the start of a day for the given date.
+*
+* @description
+* Return the start of a day for the given date.
+* The result will be in the local timezone.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The original date
+* @param options - The options
+*
+* @returns The start of a day
+*
+* @example
+* // The start of a day for 2 September 2014 11:55:00:
+* const result = startOfDay(new Date(2014, 8, 2, 11, 55, 0))
+* //=> Tue Sep 02 2014 00:00:00
+*/
+function startOfDay(date, options) {
+	const _date = toDate$1(date, options?.in);
+	_date.setHours(0, 0, 0, 0);
+	return _date;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/differenceInCalendarDays.js
+/**
+* The {@link differenceInCalendarDays} function options.
+*/
+/**
+* @name differenceInCalendarDays
+* @category Day Helpers
+* @summary Get the number of calendar days between the given dates.
+*
+* @description
+* Get the number of calendar days between the given dates. This means that the times are removed
+* from the dates and then the difference in days is calculated.
+*
+* @param laterDate - The later date
+* @param earlierDate - The earlier date
+* @param options - The options object
+*
+* @returns The number of calendar days
+*
+* @example
+* // How many calendar days are between
+* // 2 July 2011 23:00:00 and 2 July 2012 00:00:00?
+* const result = differenceInCalendarDays(
+*   new Date(2012, 6, 2, 0, 0),
+*   new Date(2011, 6, 2, 23, 0)
+* )
+* //=> 366
+* // How many calendar days are between
+* // 2 July 2011 23:59:00 and 3 July 2011 00:01:00?
+* const result = differenceInCalendarDays(
+*   new Date(2011, 6, 3, 0, 1),
+*   new Date(2011, 6, 2, 23, 59)
+* )
+* //=> 1
+*/
+function differenceInCalendarDays(laterDate, earlierDate, options) {
+	const [laterDate_, earlierDate_] = normalizeDates(options?.in, laterDate, earlierDate);
+	const laterStartOfDay = startOfDay(laterDate_);
+	const earlierStartOfDay = startOfDay(earlierDate_);
+	const laterTimestamp = +laterStartOfDay - getTimezoneOffsetInMilliseconds$1(laterStartOfDay);
+	const earlierTimestamp = +earlierStartOfDay - getTimezoneOffsetInMilliseconds$1(earlierStartOfDay);
+	return Math.round((laterTimestamp - earlierTimestamp) / millisecondsInDay);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/addMinutes.js
+/**
+* The {@link addMinutes} function options.
+*/
+/**
+* @name addMinutes
+* @category Minute Helpers
+* @summary Add the specified number of minutes to the given date.
+*
+* @description
+* Add the specified number of minutes to the given date.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The date to be changed
+* @param amount - The amount of minutes to be added.
+* @param options - An object with options
+*
+* @returns The new date with the minutes added
+*
+* @example
+* // Add 30 minutes to 10 July 2014 12:00:00:
+* const result = addMinutes(new Date(2014, 6, 10, 12, 0), 30)
+* //=> Thu Jul 10 2014 12:30:00
+*/
+function addMinutes(date, amount, options) {
+	const _date = toDate$1(date, options?.in);
+	_date.setTime(_date.getTime() + amount * millisecondsInMinute);
+	return _date;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/addWeeks.js
+/**
+* The {@link addWeeks} function options.
+*/
+/**
+* @name addWeeks
+* @category Week Helpers
+* @summary Add the specified number of weeks to the given date.
+*
+* @description
+* Add the specified number of weeks to the given date.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The date to be changed
+* @param amount - The amount of weeks to be added.
+* @param options - An object with options
+*
+* @returns The new date with the weeks added
+*
+* @example
+* // Add 4 weeks to 1 September 2014:
+* const result = addWeeks(new Date(2014, 8, 1), 4)
+* //=> Mon Sep 29 2014 00:00:00
+*/
+function addWeeks(date, amount, options) {
+	return addDays(date, amount * 7, options);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/isSameDay.js
+/**
+* The {@link isSameDay} function options.
+*/
+/**
+* @name isSameDay
+* @category Day Helpers
+* @summary Are the given dates in the same day (and year and month)?
+*
+* @description
+* Are the given dates in the same day (and year and month)?
+*
+* @param laterDate - The first date to check
+* @param earlierDate - The second date to check
+* @param options - An object with options
+*
+* @returns The dates are in the same day (and year and month)
+*
+* @example
+* // Are 4 September 06:00:00 and 4 September 18:00:00 in the same day?
+* const result = isSameDay(new Date(2014, 8, 4, 6, 0), new Date(2014, 8, 4, 18, 0))
+* //=> true
+*
+* @example
+* // Are 4 September and 4 October in the same day?
+* const result = isSameDay(new Date(2014, 8, 4), new Date(2014, 9, 4))
+* //=> false
+*
+* @example
+* // Are 4 September, 2014 and 4 September, 2015 in the same day?
+* const result = isSameDay(new Date(2014, 8, 4), new Date(2015, 8, 4))
+* //=> false
+*/
+function isSameDay(laterDate, earlierDate, options) {
+	const [dateLeft_, dateRight_] = normalizeDates(options?.in, laterDate, earlierDate);
+	return +startOfDay(dateLeft_) === +startOfDay(dateRight_);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/isDate.js
+/**
+* @name isDate
+* @category Common Helpers
+* @summary Is the given value a date?
+*
+* @description
+* Returns true if the given value is an instance of Date. The function works for dates transferred across iframes.
+*
+* @param value - The value to check
+*
+* @returns True if the given value is a date
+*
+* @example
+* // For a valid date:
+* const result = isDate(new Date())
+* //=> true
+*
+* @example
+* // For an invalid date:
+* const result = isDate(new Date(NaN))
+* //=> true
+*
+* @example
+* // For some value:
+* const result = isDate('2014-02-31')
+* //=> false
+*
+* @example
+* // For an object:
+* const result = isDate({})
+* //=> false
+*/
+function isDate(value) {
+	return value instanceof Date || typeof value === "object" && Object.prototype.toString.call(value) === "[object Date]";
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/isValid.js
+/**
+* @name isValid
+* @category Common Helpers
+* @summary Is the given date valid?
+*
+* @description
+* Returns false if argument is Invalid Date and true otherwise.
+* Argument is converted to Date using `toDate`. See [toDate](https://date-fns.org/docs/toDate)
+* Invalid Date is a Date, whose time value is NaN.
+*
+* Time value of Date: http://es5.github.io/#x15.9.1.1
+*
+* @param date - The date to check
+*
+* @returns The date is valid
+*
+* @example
+* // For the valid date:
+* const result = isValid(new Date(2014, 1, 31))
+* //=> true
+*
+* @example
+* // For the value, convertible into a date:
+* const result = isValid(1393804800000)
+* //=> true
+*
+* @example
+* // For the invalid date:
+* const result = isValid(new Date(''))
+* //=> false
+*/
+function isValid(date) {
+	return !(!isDate(date) && typeof date !== "number" || isNaN(+toDate$1(date)));
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/differenceInCalendarMonths.js
+/**
+* The {@link differenceInCalendarMonths} function options.
+*/
+/**
+* @name differenceInCalendarMonths
+* @category Month Helpers
+* @summary Get the number of calendar months between the given dates.
+*
+* @description
+* Get the number of calendar months between the given dates.
+*
+* @param laterDate - The later date
+* @param earlierDate - The earlier date
+* @param options - An object with options
+*
+* @returns The number of calendar months
+*
+* @example
+* // How many calendar months are between 31 January 2014 and 1 September 2014?
+* const result = differenceInCalendarMonths(
+*   new Date(2014, 8, 1),
+*   new Date(2014, 0, 31)
+* )
+* //=> 8
+*/
+function differenceInCalendarMonths(laterDate, earlierDate, options) {
+	const [laterDate_, earlierDate_] = normalizeDates(options?.in, laterDate, earlierDate);
+	const yearsDiff = laterDate_.getFullYear() - earlierDate_.getFullYear();
+	const monthsDiff = laterDate_.getMonth() - earlierDate_.getMonth();
+	return yearsDiff * 12 + monthsDiff;
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/differenceInCalendarWeeks.js
+/**
+* The {@link differenceInCalendarWeeks} function options.
+*/
+/**
+* @name differenceInCalendarWeeks
+* @category Week Helpers
+* @summary Get the number of calendar weeks between the given dates.
+*
+* @description
+* Get the number of calendar weeks between the given dates.
+*
+* @param laterDate - The later date
+* @param earlierDate - The earlier date
+* @param options - An object with options.
+*
+* @returns The number of calendar weeks
+*
+* @example
+* // How many calendar weeks are between 5 July 2014 and 20 July 2014?
+* const result = differenceInCalendarWeeks(
+*   new Date(2014, 6, 20),
+*   new Date(2014, 6, 5)
+* )
+* //=> 3
+*
+* @example
+* // If the week starts on Monday,
+* // how many calendar weeks are between 5 July 2014 and 20 July 2014?
+* const result = differenceInCalendarWeeks(
+*   new Date(2014, 6, 20),
+*   new Date(2014, 6, 5),
+*   { weekStartsOn: 1 }
+* )
+* //=> 2
+*/
+function differenceInCalendarWeeks(laterDate, earlierDate, options) {
+	const [laterDate_, earlierDate_] = normalizeDates(options?.in, laterDate, earlierDate);
+	const laterStartOfWeek = startOfWeek(laterDate_, options);
+	const earlierStartOfWeek = startOfWeek(earlierDate_, options);
+	const laterTimestamp = +laterStartOfWeek - getTimezoneOffsetInMilliseconds$1(laterStartOfWeek);
+	const earlierTimestamp = +earlierStartOfWeek - getTimezoneOffsetInMilliseconds$1(earlierStartOfWeek);
+	return Math.round((laterTimestamp - earlierTimestamp) / millisecondsInWeek);
+}
+//#endregion
+//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/endOfMonth.js
+/**
+* The {@link endOfMonth} function options.
+*/
+/**
+* @name endOfMonth
+* @category Month Helpers
+* @summary Return the end of a month for the given date.
+*
+* @description
+* Return the end of a month for the given date.
+* The result will be in the local timezone.
+*
+* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
+* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
+*
+* @param date - The original date
+* @param options - An object with options
+*
+* @returns The end of a month
+*
+* @example
+* // The end of a month for 2 September 2014 11:55:00:
+* const result = endOfMonth(new Date(2014, 8, 2, 11, 55, 0))
+* //=> Tue Sep 30 2014 23:59:59.999
+*/
+function endOfMonth(date, options) {
+	const _date = toDate$1(date, options?.in);
+	const month = _date.getMonth();
+	_date.setFullYear(_date.getFullYear(), month + 1, 0);
+	_date.setHours(23, 59, 59, 999);
+	return _date;
+}
+//#endregion
+//#region electron/main/backups/automaticBackupScheduler.ts
+/**
+* 自动备份调度器。
+* 用户明确启用并配置频率与保留份数后，按最近一次自动备份时间决定是否生成新快照。
+*/
+var BACKUP_CHECK_INTERVAL_MS = 1800 * 1e3;
+var AutomaticBackupScheduler = class {
+	dataSafetyService;
+	settingsService;
+	logger;
+	timer;
+	constructor(dataSafetyService, settingsService, logger) {
+		this.dataSafetyService = dataSafetyService;
+		this.settingsService = settingsService;
+		this.logger = logger;
+	}
+	start() {
+		if (this.timer) return;
+		this.runIfDue();
+		this.timer = setInterval(() => this.runIfDue(), BACKUP_CHECK_INTERVAL_MS);
+	}
+	refresh() {
+		this.runIfDue();
+	}
+	stop() {
+		if (this.timer) clearInterval(this.timer);
+		this.timer = void 0;
+	}
+	runIfDue() {
+		const settings = this.settingsService.getApplicationSettings();
+		const frequency = settings.automaticBackupFrequency;
+		const retention = settings.automaticBackupRetention;
+		if (!settings.automaticBackupEnabled || !frequency || !retention) return;
+		const latestAt = this.dataSafetyService.getStatus().recentAutomaticBackupAt;
+		if (latestAt && !this.isDue(new Date(latestAt), frequency)) return;
+		try {
+			this.dataSafetyService.createAutomaticBackup(retention);
+		} catch (error) {
+			this.logger.error("backup.automatic.failed", error, {
+				frequency,
+				retention
+			});
+		}
+	}
+	isDue(latestAt, frequency, now = /* @__PURE__ */ new Date()) {
+		const nextAt = frequency === "daily" ? addDays(latestAt, 1) : frequency === "weekly" ? addWeeks(latestAt, 1) : addMonths(latestAt, 1);
+		return now.getTime() >= nextAt.getTime();
+	}
+};
+//#endregion
 //#region node_modules/.pnpm/zod@4.4.3/node_modules/zod/v4/core/core.js
 var _a$1;
 function $constructor(name, initializer, params) {
@@ -4053,6 +4775,7 @@ function superRefine(fn, params) {
 var BACKUP_FORMAT = "desktop-workspace-backup";
 var BACKUP_FORMAT_VERSION = 1;
 var MAX_BACKUP_BYTES = 100 * 1024 * 1024;
+var AUTOMATIC_BACKUP_PREFIX = "automatic-backup-";
 var nullableIsoDateSchema = string().datetime().nullable();
 var booleanIntegerSchema = union([literal(0), literal(1)]);
 var categoryRowSchema = object({
@@ -4227,7 +4950,8 @@ var DataSafetyService = class {
 			databasePath: this.databasePath,
 			backupDirectory: this.backupDirectory,
 			logDirectory: this.logger.directory,
-			recentBackupAt: this.getRecentBackupAt()
+			recentBackupAt: this.getRecentBackupAt(),
+			recentAutomaticBackupAt: this.getRecentBackupAt(AUTOMATIC_BACKUP_PREFIX)
 		};
 	}
 	exportBackup(targetPath) {
@@ -4238,6 +4962,64 @@ var DataSafetyService = class {
 			itemCount: document.data.items.length,
 			reminderCount: document.data.reminderRules.length
 		});
+	}
+	createAutomaticBackup(retentionCount) {
+		const document = this.createBackupDocument();
+		const timestamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+		const targetPath = path.join(this.backupDirectory, `${AUTOMATIC_BACKUP_PREFIX}${timestamp}.json`);
+		writeFileSync(targetPath, JSON.stringify(document, null, 2), "utf8");
+		this.rotateAutomaticBackups(retentionCount);
+		this.logger.info("backup.automatic.completed", {
+			retentionCount,
+			schemaVersion: document.schemaVersion,
+			itemCount: document.data.items.length
+		});
+		return targetPath;
+	}
+	exportMarkdown(targetDirectory, itemId) {
+		mkdirSync(targetDirectory, { recursive: true });
+		const rows = this.database.prepare(`
+        SELECT items.*, categories.name AS category_name
+        FROM items
+        LEFT JOIN categories ON categories.id = items.category_id
+        WHERE items.status <> 'deleted'
+          AND (? IS NULL OR items.id = ?)
+        ORDER BY items.updated_at DESC
+      `).all(itemId ?? null, itemId ?? null);
+		if (itemId && !rows.length) throw new DataSafetyError("MARKDOWN_EXPORT_FAILED", "要导出的条目不存在或已删除。");
+		const tagStatement = this.database.prepare(`
+      SELECT tags.name
+      FROM tags
+      INNER JOIN item_tags ON item_tags.tag_id = tags.id
+      WHERE item_tags.item_id = ?
+      ORDER BY tags.name COLLATE NOCASE
+    `);
+		for (const row of rows) {
+			const tags = tagStatement.all(String(row.id)).map((tag) => String(tag.name));
+			const title = String(row.title || "");
+			const content = String(row.content || "");
+			const fallbackTitle = content.split(/\r?\n/).find((line) => line.trim())?.trim();
+			const displayTitle = title || fallbackTitle || "未命名条目";
+			const frontmatter = [
+				"---",
+				`title: ${JSON.stringify(displayTitle)}`,
+				`type: ${String(row.type)}`,
+				`status: ${String(row.status)}`,
+				`category: ${JSON.stringify(row.category_name ?? null)}`,
+				`tags: ${JSON.stringify(tags)}`,
+				`createdAt: ${JSON.stringify(row.created_at)}`,
+				`updatedAt: ${JSON.stringify(row.updated_at)}`,
+				"---",
+				""
+			].join("\n");
+			const fileName = `${sanitizeMarkdownFileName(displayTitle)}-${String(row.id).slice(0, 8)}.md`;
+			writeFileSync(path.join(targetDirectory, fileName), `${frontmatter}${content}${content.endsWith("\n") ? "" : "\n"}`, "utf8");
+		}
+		this.logger.info("markdown.exported", {
+			exportedCount: rows.length,
+			scope: itemId ? "single" : "all"
+		});
+		return { exportedCount: rows.length };
 	}
 	selectRestoreFile(filePath) {
 		if (!existsSync(filePath) || statSync(filePath).size > MAX_BACKUP_BYTES) throw new DataSafetyError("BACKUP_INVALID", "备份文件不存在或超过 100 MB，请重新选择。");
@@ -4337,9 +5119,15 @@ var DataSafetyService = class {
 			stickyWindows: document.data.stickyWindowStates.length
 		};
 	}
-	getRecentBackupAt() {
+	getRecentBackupAt(prefix) {
 		if (!existsSync(this.backupDirectory)) return null;
-		return readdirSync(this.backupDirectory).filter((fileName) => fileName.endsWith(".json")).map((fileName) => statSync(path.join(this.backupDirectory, fileName)).mtime).sort((left, right) => right.getTime() - left.getTime())[0]?.toISOString() ?? null;
+		return readdirSync(this.backupDirectory).filter((fileName) => fileName.endsWith(".json") && (!prefix || fileName.startsWith(prefix))).map((fileName) => statSync(path.join(this.backupDirectory, fileName)).mtime).sort((left, right) => right.getTime() - left.getTime())[0]?.toISOString() ?? null;
+	}
+	rotateAutomaticBackups(retentionCount) {
+		readdirSync(this.backupDirectory).filter((fileName) => fileName.startsWith(AUTOMATIC_BACKUP_PREFIX) && fileName.endsWith(".json")).map((fileName) => ({
+			fileName,
+			modifiedAt: statSync(path.join(this.backupDirectory, fileName)).mtimeMs
+		})).sort((left, right) => right.modifiedAt - left.modifiedAt).slice(Math.max(1, retentionCount)).forEach(({ fileName }) => unlinkSync(path.join(this.backupDirectory, fileName)));
 	}
 	restoreCategories(document) {
 		const insert = this.database.prepare(`
@@ -4425,6 +5213,12 @@ var DataSafetyService = class {
 		document.data.stickyWindowStates.forEach((row) => insert.run(row));
 	}
 };
+function sanitizeMarkdownFileName(value) {
+	const sanitized = value.replace(/[<>:"/\\|?*\u0000-\u001F]/g, " ").replace(/\s+/g, " ").replace(/[. ]+$/g, "").trim().slice(0, 80);
+	const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+	if (!sanitized) return "未命名条目";
+	return reserved.test(sanitized) ? `_${sanitized}` : sanitized;
+}
 //#endregion
 //#region electron/main/database/migrations.ts
 var DATABASE_MIGRATIONS = [
@@ -4481,6 +5275,37 @@ var DATABASE_MIGRATIONS = [
           updated_at TEXT NOT NULL
         );
         CREATE INDEX idx_sticky_window_states_open ON sticky_window_states(is_open);
+      `);
+		}
+	},
+	{
+		version: 5,
+		description: "为条目启用 FTS5 全文检索",
+		migrate(database) {
+			database.exec(`
+        CREATE VIRTUAL TABLE items_fts USING fts5(
+          title,
+          content,
+          content='items',
+          content_rowid='rowid',
+          tokenize='trigram'
+        );
+        CREATE TRIGGER items_fts_insert AFTER INSERT ON items BEGIN
+          INSERT INTO items_fts(rowid, title, content)
+          VALUES (new.rowid, new.title, new.content);
+        END;
+        CREATE TRIGGER items_fts_delete AFTER DELETE ON items BEGIN
+          INSERT INTO items_fts(items_fts, rowid, title, content)
+          VALUES ('delete', old.rowid, old.title, old.content);
+        END;
+        CREATE TRIGGER items_fts_update AFTER UPDATE OF title, content ON items BEGIN
+          INSERT INTO items_fts(items_fts, rowid, title, content)
+          VALUES ('delete', old.rowid, old.title, old.content);
+          INSERT INTO items_fts(rowid, title, content)
+          VALUES (new.rowid, new.title, new.content);
+        END;
+        INSERT INTO items_fts(rowid, title, content)
+        SELECT rowid, title, content FROM items;
       `);
 		}
 	}
@@ -4581,6 +5406,9 @@ var IPC_CHANNELS = {
 	dataDirectoryOpen: "data-safety:directory:data:open",
 	backupDirectoryOpen: "data-safety:directory:backup:open",
 	diagnosticExport: "data-safety:diagnostics:export",
+	markdownExportAll: "data-safety:markdown:export-all",
+	markdownExportItem: "data-safety:markdown:export-item",
+	externalOpen: "application:external:open",
 	windowControl: "window:control",
 	windowCloseRequested: "window:close-requested",
 	windowCloseDecision: "window:close-decision",
@@ -4609,7 +5437,9 @@ var IPC_CHANNELS = {
 	reminderCreate: "reminders:create",
 	reminderComplete: "reminders:complete",
 	reminderDismiss: "reminders:dismiss",
-	reminderSnooze: "reminders:snooze"
+	reminderSnooze: "reminders:snooze",
+	reminderRulesList: "reminders:rules:list",
+	reminderRecurringAction: "reminders:recurring:action"
 };
 //#endregion
 //#region electron/main/ipc/registerDataSafetyIpcHandlers.ts
@@ -4618,6 +5448,7 @@ var IPC_CHANNELS = {
 * 文件选择、目录打开和日志导出均由主进程执行，渲染进程只接收结构化结果。
 */
 var selectionIdSchema = string().uuid();
+var itemIdSchema = string().uuid();
 function getParentWindow(event) {
 	return BrowserWindow.fromWebContents(event.sender) ?? void 0;
 }
@@ -4643,6 +5474,35 @@ function createErrorResult(error, fallbackMessage) {
 }
 function registerDataSafetyIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () => options.dataSafetyService.getStatus());
+	const handleMarkdownExport = async (event, itemId) => {
+		try {
+			const result = await showOpenDialog(event, {
+				title: itemId ? "导出当前 Markdown 条目" : "批量导出 Markdown 条目",
+				buttonLabel: "选择导出目录",
+				properties: ["openDirectory", "createDirectory"]
+			});
+			const targetDirectory = result.filePaths[0];
+			if (result.canceled || !targetDirectory) return {
+				status: "cancelled",
+				message: "已取消 Markdown 导出。"
+			};
+			const exported = options.dataSafetyService.exportMarkdown(targetDirectory, itemId);
+			return {
+				status: "success",
+				message: itemId ? "当前条目已导出为 Markdown。" : `已导出 ${exported.exportedCount} 个 Markdown 文件。`,
+				data: exported
+			};
+		} catch (error) {
+			options.logger.error("markdown.export.failed", error);
+			return {
+				status: "error",
+				code: "MARKDOWN_EXPORT_FAILED",
+				message: "Markdown 导出失败，请检查目标目录后重试。"
+			};
+		}
+	};
+	ipcMain.handle(IPC_CHANNELS.markdownExportAll, (event) => handleMarkdownExport(event));
+	ipcMain.handle(IPC_CHANNELS.markdownExportItem, (event, itemId) => handleMarkdownExport(event, itemIdSchema.parse(itemId)));
 	ipcMain.handle(IPC_CHANNELS.backupExport, async (event) => {
 		try {
 			const result = await showSaveDialog(event, {
@@ -4836,8 +5696,31 @@ var createReminderSchema = object({
 	scheduledAt: string().datetime(),
 	timezone: string().trim().min(1).max(100),
 	sourceText: string().max(500).optional(),
-	title: string().max(300).optional()
+	title: string().max(300).optional(),
+	recurrence: object({
+		frequency: _enum([
+			"daily",
+			"weekly",
+			"monthly"
+		]),
+		interval: number().int().min(1).max(365),
+		byWeekday: array(number().int().min(0).max(6)).max(7).optional(),
+		byMonthDay: array(number().int().min(1).max(31)).max(31).optional(),
+		isLastDayOfMonth: boolean().optional(),
+		hour: number().int().min(0).max(23),
+		minute: number().int().min(0).max(59),
+		startAt: string().datetime()
+	}).strict().optional()
 }).strict();
+var recurringReminderActionSchema = _enum([
+	"pause",
+	"resume",
+	"cancel"
+]);
+var externalUrlSchema = string().url().refine((value) => {
+	const protocol = new URL(value).protocol;
+	return protocol === "https:" || protocol === "http:" || protocol === "mailto:";
+});
 var snoozeReminderSchema = number().int().min(1).max(1440);
 var applicationSettingsSchema = object({
 	theme: _enum([
@@ -4853,7 +5736,14 @@ var applicationSettingsSchema = object({
 		"last-24-hours",
 		"all",
 		"ignore"
-	]).optional()
+	]).optional(),
+	automaticBackupEnabled: boolean().optional(),
+	automaticBackupFrequency: _enum([
+		"daily",
+		"weekly",
+		"monthly"
+	]).nullable().optional(),
+	automaticBackupRetention: number().int().min(1).max(100).nullable().optional()
 }).strict();
 var quickCaptureDraftSchema = object({
 	content: string().max(2e5),
@@ -4884,8 +5774,10 @@ function registerIpcHandlers(options) {
 		};
 	});
 	ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot());
+	ipcMain.handle(IPC_CHANNELS.externalOpen, (_event, url) => shell.openExternal(externalUrlSchema.parse(url)));
 	ipcMain.handle(IPC_CHANNELS.applicationSettingsUpdate, (_event, input) => {
 		options.settingsService.updateApplicationSettings(applicationSettingsSchema.parse(input));
+		options.automaticBackupScheduler.refresh();
 		const snapshot = options.getSettingsSnapshot();
 		options.windowManager.broadcastSettingsChanged(snapshot);
 		return snapshot;
@@ -4953,6 +5845,12 @@ function registerIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId) => options.reminderService.complete(idSchema.parse(instanceId)));
 	ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId) => options.reminderService.dismiss(idSchema.parse(instanceId)));
+	ipcMain.handle(IPC_CHANNELS.reminderRulesList, (_event, itemId) => options.reminderService.listRules(idSchema.parse(itemId)));
+	ipcMain.handle(IPC_CHANNELS.reminderRecurringAction, (_event, ruleId, action) => {
+		const rule = options.reminderService.updateRecurring(idSchema.parse(ruleId), recurringReminderActionSchema.parse(action));
+		options.reminderScheduler.rescan();
+		return rule;
+	});
 	ipcMain.handle(IPC_CHANNELS.reminderSnooze, (_event, instanceId, minutes) => {
 		const reminder = options.reminderService.snooze(idSchema.parse(instanceId), snoozeReminderSchema.parse(minutes));
 		options.reminderScheduler.rescan();
@@ -5092,6 +5990,8 @@ function createReminderNotifier(reminderService, getScheduler, windowManager, se
 * 条目数据访问层。
 * 所有写操作在主进程事务中完成，渲染进程无法接触 SQL 或数据库连接。
 */
+var HIGHLIGHT_START = "";
+var HIGHLIGHT_END = "";
 var ItemRepository = class {
 	database;
 	constructor(database) {
@@ -5100,6 +6000,8 @@ var ItemRepository = class {
 	list(query = {}) {
 		const clauses = ["i.status <> 'deleted'"];
 		const parameters = [];
+		const searchKeyword = query.search?.trim() ?? "";
+		const useFullTextSearch = supportsTrigramQuery(searchKeyword);
 		if (query.status) {
 			clauses.push("i.status = ?");
 			parameters.push(query.status);
@@ -5122,18 +6024,28 @@ var ItemRepository = class {
 			clauses.push("EXISTS (SELECT 1 FROM item_tags filter_item_tag WHERE filter_item_tag.item_id = i.id AND filter_item_tag.tag_id = ?)");
 			parameters.push(query.tagId);
 		}
-		if (query.search?.trim()) {
+		if (searchKeyword && !useFullTextSearch) {
 			clauses.push("(LOWER(i.title) LIKE LOWER(?) OR LOWER(i.content) LIKE LOWER(?))");
-			const keyword = `%${query.search.trim()}%`;
+			const keyword = `%${searchKeyword}%`;
 			parameters.push(keyword, keyword);
 		}
 		const limit = Math.min(Math.max(query.limit ?? 100, 1), 500);
+		const fullTextProjection = useFullTextSearch ? `,
+          highlight(items_fts, 0, '${HIGHLIGHT_START}', '${HIGHLIGHT_END}') AS highlighted_title,
+          snippet(items_fts, 1, '${HIGHLIGHT_START}', '${HIGHLIGHT_END}', '?', 32) AS highlighted_content,
+          bm25(items_fts, 8.0, 1.0) AS search_rank` : "";
+		const fullTextJoin = useFullTextSearch ? "INNER JOIN items_fts ON items_fts.rowid = i.rowid" : "";
+		if (useFullTextSearch) {
+			clauses.push("items_fts MATCH ?");
+			parameters.push(createFtsQuery(searchKeyword));
+		}
 		return this.database.prepare(`
-      SELECT i.* FROM items i
+      SELECT i.* ${fullTextProjection} FROM items i
+      ${fullTextJoin}
       WHERE ${clauses.join(" AND ")}
-      ORDER BY i.updated_at DESC
+      ORDER BY ${useFullTextSearch ? "search_rank ASC," : ""} i.updated_at DESC
       LIMIT ?
-    `).all(...parameters, limit).map((row) => this.toSummary(row));
+    `).all(...parameters, limit).map((row) => this.toSummary(row, searchKeyword));
 	}
 	get(id) {
 		const row = this.database.prepare("SELECT * FROM items WHERE id = ?").get(id);
@@ -5274,13 +6186,19 @@ var ItemRepository = class {
 			tags: this.getItemTags(row.id)
 		};
 	}
-	toSummary(row) {
+	toSummary(row, searchKeyword = "") {
 		const detail = this.toDetail(row);
-		const contentPreview = detail.content.replace(/\s+/g, " ").trim().slice(0, 120);
-		return {
+		const highlightedContent = row.highlighted_content?.replace(/\s+/g, " ").trim();
+		const contentPreview = highlightedContent ? stripHighlightMarkers(highlightedContent) : detail.content.replace(/\s+/g, " ").trim().slice(0, 120);
+		const summary = {
 			...detail,
 			contentPreview
 		};
+		if (searchKeyword) summary.searchHighlight = {
+			title: row.highlighted_title ? parseHighlightSegments(row.highlighted_title) : createHighlightSegments(detail.title, searchKeyword),
+			contentPreview: highlightedContent ? parseHighlightSegments(highlightedContent) : createHighlightSegments(contentPreview, searchKeyword)
+		};
+		return summary;
 	}
 	getItemTags(itemId) {
 		return this.database.prepare(`
@@ -5298,781 +6216,66 @@ var ItemRepository = class {
 		});
 	}
 };
-//#endregion
-//#region electron/main/repositories/reminderRepository.ts
-/**
-* 提醒数据访问层。
-* 实例状态更新使用条件更新，确保重复扫描或重启不会重复发送同一通知。
-*/
-var ReminderRepository = class {
-	database;
-	constructor(database) {
-		this.database = database;
-	}
-	createOnce(input) {
-		const now = (/* @__PURE__ */ new Date()).toISOString();
-		const ruleId = randomUUID();
-		const instanceId = randomUUID();
-		const notificationKey = randomUUID();
-		this.database.transaction(() => {
-			this.database.prepare(`INSERT INTO reminder_rules (id,item_id,kind,timezone,scheduled_at,status,source_text,next_trigger_at,created_at,updated_at) VALUES (?,?, 'once', ?, ?, 'active', ?, ?, ?, ?)`).run(ruleId, input.itemId, input.timezone, input.scheduledAt, input.sourceText ?? null, input.scheduledAt, now, now);
-			this.database.prepare(`INSERT INTO reminder_instances (id,rule_id,item_id,trigger_at,status,notification_key,created_at,updated_at) VALUES (?,?,?,?,'scheduled',?,?,?)`).run(instanceId, ruleId, input.itemId, input.scheduledAt, notificationKey, now, now);
-		})();
-		return this.getRule(ruleId);
-	}
-	listAgenda(query) {
-		return this.database.prepare(`
-        SELECT reminder_instances.id, reminder_instances.item_id,
-          reminder_instances.trigger_at, reminder_instances.status,
-          items.title, items.content
-        FROM reminder_instances
-        INNER JOIN items ON items.id = reminder_instances.item_id
-        WHERE (
-          reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
-          AND reminder_instances.status IN ('scheduled', 'fired')
-        ) OR reminder_instances.status = 'missed'
-        ORDER BY reminder_instances.trigger_at ASC
-        LIMIT 100
-      `).all(query.startAt, query.endAt).map((row) => ({
-			id: String(row.id),
-			itemId: String(row.item_id),
-			title: String(row.title || row.content || "提醒事项"),
-			triggerAt: String(row.trigger_at),
-			status: row.status
-		}));
-	}
-	getNextScheduled() {
-		const row = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' ORDER BY trigger_at ASC LIMIT 1`).get();
-		return row ? this.toInstance(row) : null;
-	}
-	claimDue(now) {
-		const rows = this.database.prepare(`SELECT r.*, i.title, i.content
-         FROM reminder_instances r
-         INNER JOIN items i ON i.id = r.item_id
-         WHERE r.status = 'scheduled' AND r.trigger_at <= ?`).all(now);
-		const claim = this.database.prepare(`UPDATE reminder_instances
-       SET status = 'fired', fired_at = ?, updated_at = ?
-       WHERE id = ? AND status = 'scheduled'`);
-		return rows.flatMap((row) => {
-			if (!claim.run(now, now, row.id).changes) return [];
-			return [{
-				...this.toInstance(row),
-				status: "fired",
-				firedAt: now,
-				title: String(row.title || row.content || "提醒事项")
-			}];
+function supportsTrigramQuery(keyword) {
+	if (!keyword) return false;
+	return keyword.split(/\s+/).filter(Boolean).every((term) => [...term].length >= 3);
+}
+function createFtsQuery(keyword) {
+	return keyword.split(/\s+/).filter(Boolean).map((term) => `"${term.replace(/"/g, "\"\"")}"`).join(" AND ");
+}
+function stripHighlightMarkers(value) {
+	return value.replaceAll(HIGHLIGHT_START, "").replaceAll(HIGHLIGHT_END, "");
+}
+function parseHighlightSegments(value) {
+	const segments = [];
+	let highlighted = false;
+	let cursor = 0;
+	for (let index = 0; index < value.length; index += 1) {
+		const marker = value[index];
+		if (marker !== HIGHLIGHT_START && marker !== HIGHLIGHT_END) continue;
+		if (index > cursor) segments.push({
+			text: value.slice(cursor, index),
+			highlighted
 		});
+		highlighted = marker === HIGHLIGHT_START;
+		cursor = index + 1;
 	}
-	recoverMissed(now, policy) {
-		const rows = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' AND trigger_at < ?`).all(now);
-		const cutoff = Date.parse(now) - 1440 * 60 * 1e3;
-		const markMissed = this.database.prepare(`UPDATE reminder_instances
-       SET status = 'missed', updated_at = ?
-       WHERE id = ? AND status = 'scheduled'`);
-		const dismiss = this.database.prepare(`UPDATE reminder_instances
-       SET status = 'dismissed', handled_at = ?, updated_at = ?
-       WHERE id = ? AND status = 'scheduled'`);
-		return this.database.transaction(() => rows.flatMap((row) => {
-			if (!(policy === "all" || policy === "last-24-hours" && Date.parse(String(row.trigger_at)) >= cutoff)) {
-				dismiss.run(now, now, row.id);
-				return [];
-			}
-			return markMissed.run(now, row.id).changes ? [{
-				...this.toInstance(row),
-				status: "missed"
-			}] : [];
-		}))();
-	}
-	handle(instanceId, status) {
-		const now = (/* @__PURE__ */ new Date()).toISOString();
-		this.database.prepare(`UPDATE reminder_instances
-         SET status = ?, handled_at = ?, updated_at = ?
-         WHERE id = ? AND status = 'fired'`).run(status, now, now, instanceId);
-	}
-	snooze(instanceId, durationMinutes) {
-		const source = this.database.prepare(`SELECT * FROM reminder_instances WHERE id = ? AND status = 'fired'`).get(instanceId);
-		if (!source) return null;
-		const now = (/* @__PURE__ */ new Date()).toISOString();
-		const triggerAt = new Date(Date.now() + durationMinutes * 60 * 1e3).toISOString();
-		const id = randomUUID();
-		this.database.transaction(() => {
-			this.database.prepare(`UPDATE reminder_instances
-           SET status = 'snoozed', handled_at = ?, updated_at = ?
-           WHERE id = ? AND status = 'fired'`).run(now, now, instanceId);
-			this.database.prepare(`INSERT INTO reminder_instances (
-            id,rule_id,item_id,trigger_at,status,snoozed_from_id,
-            notification_key,created_at,updated_at
-          ) VALUES (?,?,?,?,'scheduled',?,?,?,?)`).run(id, source.rule_id, source.item_id, triggerAt, instanceId, randomUUID(), now, now);
-		})();
-		return this.getInstance(id);
-	}
-	getRule(id) {
-		const row = this.database.prepare("SELECT * FROM reminder_rules WHERE id = ?").get(id);
-		return row ? this.toRule(row) : null;
-	}
-	getInstance(id) {
-		const row = this.database.prepare("SELECT * FROM reminder_instances WHERE id = ?").get(id);
-		return row ? this.toInstance(row) : null;
-	}
-	toRule(row) {
-		return {
-			id: String(row.id),
-			itemId: String(row.item_id),
-			kind: row.kind,
-			timezone: String(row.timezone),
-			scheduledAt: row.scheduled_at,
-			recurrence: null,
-			status: row.status,
-			sourceText: row.source_text,
-			nextTriggerAt: row.next_trigger_at,
-			createdAt: String(row.created_at),
-			updatedAt: String(row.updated_at)
-		};
-	}
-	toInstance(row) {
-		return {
-			id: String(row.id),
-			ruleId: String(row.rule_id),
-			itemId: String(row.item_id),
-			triggerAt: String(row.trigger_at),
-			status: row.status,
-			notificationKey: String(row.notification_key),
-			firedAt: row.fired_at,
-			handledAt: row.handled_at,
-			snoozedFromId: row.snoozed_from_id
-		};
-	}
-};
-//#endregion
-//#region electron/main/repositories/settingRepository.ts
-var SettingRepository = class {
-	database;
-	constructor(database) {
-		this.database = database;
-	}
-	get(key) {
-		const row = this.database.prepare("SELECT value_json FROM settings WHERE key = ?").get(key);
-		if (!row) return void 0;
-		try {
-			return JSON.parse(row.value_json);
-		} catch {
-			return;
-		}
-	}
-	set(key, value) {
-		this.database.prepare(`
-        INSERT INTO settings (key, value_json, updated_at)
-        VALUES (?, ?, ?)
-        ON CONFLICT(key) DO UPDATE SET
-          value_json = excluded.value_json,
-          updated_at = excluded.updated_at
-      `).run(key, JSON.stringify(value), (/* @__PURE__ */ new Date()).toISOString());
-	}
-};
-//#endregion
-//#region electron/main/repositories/stickyWindowRepository.ts
-/**
-* 桌面便签窗口状态数据访问层。
-* 同一条目使用唯一状态记录，确保应用内最多恢复一个便签实例。
-*/
-var StickyWindowRepository = class {
-	database;
-	constructor(database) {
-		this.database = database;
-	}
-	getByItemId(itemId) {
-		const row = this.database.prepare("SELECT * FROM sticky_window_states WHERE item_id = ?").get(itemId);
-		return row ? this.toState(row) : null;
-	}
-	listOpen() {
-		return this.database.prepare("SELECT * FROM sticky_window_states WHERE is_open = 1 ORDER BY updated_at ASC").all().map((row) => this.toState(row));
-	}
-	save(state) {
-		const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-		this.database.prepare(`
-        INSERT INTO sticky_window_states (
-          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
-          theme, is_minimal, is_open, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(item_id) DO UPDATE SET
-          x = excluded.x,
-          y = excluded.y,
-          width = excluded.width,
-          height = excluded.height,
-          display_id = excluded.display_id,
-          always_on_top = excluded.always_on_top,
-          opacity = excluded.opacity,
-          theme = excluded.theme,
-          is_minimal = excluded.is_minimal,
-          is_open = excluded.is_open,
-          updated_at = excluded.updated_at
-      `).run(state.id, state.itemId, state.x, state.y, state.width, state.height, state.displayId, state.alwaysOnTop ? 1 : 0, state.opacity, state.theme, state.isMinimal ? 1 : 0, state.isOpen ? 1 : 0, updatedAt);
-		return this.getByItemId(state.itemId);
-	}
-	createDefault(itemId) {
-		return this.save({
-			id: randomUUID(),
-			itemId,
-			x: null,
-			y: null,
-			width: 320,
-			height: 260,
-			displayId: null,
-			alwaysOnTop: true,
-			opacity: 1,
-			theme: "yellow",
-			isMinimal: false,
-			isOpen: false
+	if (cursor < value.length) segments.push({
+		text: value.slice(cursor),
+		highlighted
+	});
+	return segments;
+}
+function createHighlightSegments(value, keyword) {
+	if (!value || !keyword) return value ? [{
+		text: value,
+		highlighted: false
+	}] : [];
+	const normalizedValue = value.toLocaleLowerCase();
+	const normalizedKeyword = keyword.toLocaleLowerCase();
+	const segments = [];
+	let cursor = 0;
+	let matchIndex = normalizedValue.indexOf(normalizedKeyword);
+	while (matchIndex >= 0) {
+		if (matchIndex > cursor) segments.push({
+			text: value.slice(cursor, matchIndex),
+			highlighted: false
 		});
+		segments.push({
+			text: value.slice(matchIndex, matchIndex + keyword.length),
+			highlighted: true
+		});
+		cursor = matchIndex + keyword.length;
+		matchIndex = normalizedValue.indexOf(normalizedKeyword, cursor);
 	}
-	toState(row) {
-		return {
-			id: row.id,
-			itemId: row.item_id,
-			x: row.x,
-			y: row.y,
-			width: row.width,
-			height: row.height,
-			displayId: row.display_id,
-			alwaysOnTop: Boolean(row.always_on_top),
-			opacity: row.opacity,
-			theme: row.theme,
-			isMinimal: Boolean(row.is_minimal),
-			isOpen: Boolean(row.is_open),
-			updatedAt: row.updated_at
-		};
-	}
-};
-//#endregion
-//#region electron/main/reminders/reminderScheduler.ts
-var ReminderScheduler = class {
-	service;
-	notify;
-	getMissedReminderPolicy;
-	logger;
-	timer;
-	constructor(service, notify, getMissedReminderPolicy, logger) {
-		this.service = service;
-		this.notify = notify;
-		this.getMissedReminderPolicy = getMissedReminderPolicy;
-		this.logger = logger;
-	}
-	start() {
-		const recovered = this.service.recoverMissed((/* @__PURE__ */ new Date()).toISOString(), this.getMissedReminderPolicy());
-		this.logger?.info("reminder.scheduler.started", { recoveredCount: recovered.length });
-		this.scheduleNext();
-	}
-	stop() {
-		if (this.timer) clearTimeout(this.timer);
-		this.timer = void 0;
-	}
-	rescan() {
-		this.stop();
-		this.scheduleNext();
-	}
-	scheduleNext() {
-		const next = this.service.getNextScheduled();
-		const delay = next ? Math.min(Math.max(new Date(next.triggerAt).getTime() - Date.now(), 0), 3600 * 1e3) : 60 * 1e3;
-		this.timer = setTimeout(() => this.fireDue(), delay);
-	}
-	fireDue() {
-		try {
-			for (const reminder of this.service.claimDue((/* @__PURE__ */ new Date()).toISOString())) {
-				this.notify(reminder.title, reminder.id);
-				this.logger?.info("reminder.notification.triggered", {
-					instanceId: reminder.id,
-					ruleId: reminder.ruleId,
-					triggerAt: reminder.triggerAt
-				});
-			}
-		} catch (error) {
-			this.logger?.error("reminder.scheduler.failed", error);
-		} finally {
-			this.scheduleNext();
-		}
-	}
-};
-//#endregion
-//#region electron/main/services/applicationSettingsService.ts
-/**
-* 类型化应用设置服务。
-* 负责设置默认值、持久化与全局快捷键注册，其他模块不直接使用设置键。
-*/
-var SETTING_KEYS = {
-	application: "application",
-	mainWindow: "main-window",
-	quickCaptureDraft: "quick-capture-draft",
-	closeToTrayHintShown: "close-to-tray-hint-shown"
-};
-var EMPTY_CAPTURE_DRAFT = {
-	content: "",
-	type: "note",
-	categoryId: null,
-	tagIds: []
-};
-function isRecord(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-var ApplicationSettingsService = class {
-	repository;
-	defaultShortcut;
-	toggleQuickCapture;
-	logger;
-	confirmBeforeCloseByDefault;
-	activeShortcut = "";
-	shortcutStatus;
-	constructor(repository, defaultShortcut, toggleQuickCapture, logger, confirmBeforeCloseByDefault = true) {
-		this.repository = repository;
-		this.defaultShortcut = defaultShortcut;
-		this.toggleQuickCapture = toggleQuickCapture;
-		this.logger = logger;
-		this.confirmBeforeCloseByDefault = confirmBeforeCloseByDefault;
-		this.shortcutStatus = {
-			accelerator: defaultShortcut,
-			registered: false,
-			errorMessage: ""
-		};
-	}
-	initializeShortcut() {
-		this.registerShortcut(this.getApplicationSettings().quickCaptureShortcut);
-	}
-	dispose() {
-		if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
-		this.activeShortcut = "";
-	}
-	getApplicationSettings() {
-		const stored = this.repository.get(SETTING_KEYS.application);
-		const defaults = {
-			theme: "system",
-			quickCaptureShortcut: this.defaultShortcut,
-			closeBehavior: "tray",
-			confirmBeforeClose: this.confirmBeforeCloseByDefault,
-			notificationSound: true,
-			missedReminderPolicy: "last-24-hours"
-		};
-		if (!isRecord(stored)) return defaults;
-		return {
-			theme: stored.theme === "system" || stored.theme === "light" || stored.theme === "dark" ? stored.theme : defaults.theme,
-			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
-			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
-			confirmBeforeClose: typeof stored.confirmBeforeClose === "boolean" ? stored.confirmBeforeClose : defaults.confirmBeforeClose,
-			notificationSound: typeof stored.notificationSound === "boolean" ? stored.notificationSound : defaults.notificationSound,
-			missedReminderPolicy: stored.missedReminderPolicy === "last-24-hours" || stored.missedReminderPolicy === "all" || stored.missedReminderPolicy === "ignore" ? stored.missedReminderPolicy : defaults.missedReminderPolicy
-		};
-	}
-	updateApplicationSettings(input) {
-		const current = this.getApplicationSettings();
-		const requestedShortcut = input.quickCaptureShortcut?.trim();
-		const nextSettings = {
-			...current,
-			...input
-		};
-		if (requestedShortcut) {
-			if (requestedShortcut !== current.quickCaptureShortcut || !this.shortcutStatus.registered) nextSettings.quickCaptureShortcut = this.registerShortcut(requestedShortcut) ? requestedShortcut : current.quickCaptureShortcut;
-		}
-		this.repository.set(SETTING_KEYS.application, nextSettings);
-		return nextSettings;
-	}
-	getShortcutStatus() {
-		return { ...this.shortcutStatus };
-	}
-	getMainWindowState() {
-		const stored = this.repository.get(SETTING_KEYS.mainWindow);
-		if (!isRecord(stored) || !Number.isInteger(stored.x) || !Number.isInteger(stored.y) || !Number.isInteger(stored.width) || !Number.isInteger(stored.height) || typeof stored.isMaximized !== "boolean") return null;
-		return stored;
-	}
-	saveMainWindowState(state) {
-		this.repository.set(SETTING_KEYS.mainWindow, state);
-	}
-	getQuickCaptureDraft() {
-		const stored = this.repository.get(SETTING_KEYS.quickCaptureDraft);
-		if (!isRecord(stored)) return { ...EMPTY_CAPTURE_DRAFT };
-		return {
-			content: typeof stored.content === "string" ? stored.content : "",
-			type: stored.type === "todo" ? "todo" : "note",
-			categoryId: typeof stored.categoryId === "string" ? stored.categoryId : null,
-			tagIds: Array.isArray(stored.tagIds) ? stored.tagIds.filter((tagId) => typeof tagId === "string") : []
-		};
-	}
-	saveQuickCaptureDraft(draft) {
-		this.repository.set(SETTING_KEYS.quickCaptureDraft, draft);
-	}
-	hasShownCloseToTrayHint() {
-		return this.repository.get(SETTING_KEYS.closeToTrayHintShown) === true;
-	}
-	markCloseToTrayHintShown() {
-		this.repository.set(SETTING_KEYS.closeToTrayHintShown, true);
-	}
-	registerShortcut(accelerator) {
-		if (accelerator === this.activeShortcut && globalShortcut.isRegistered(accelerator)) {
-			this.shortcutStatus = {
-				accelerator,
-				registered: true,
-				errorMessage: ""
-			};
-			this.logger?.info("shortcut.registration.completed", {
-				accelerator,
-				reused: true
-			});
-			return true;
-		}
-		try {
-			if (!globalShortcut.register(accelerator, this.toggleQuickCapture)) {
-				this.shortcutStatus = {
-					accelerator,
-					registered: false,
-					errorMessage: "快捷键已被其他应用占用，请更换后重试。"
-				};
-				this.logger?.warn("shortcut.registration.conflict", { accelerator });
-				return false;
-			}
-			if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
-			this.activeShortcut = accelerator;
-			this.shortcutStatus = {
-				accelerator,
-				registered: true,
-				errorMessage: ""
-			};
-			this.logger?.info("shortcut.registration.completed", {
-				accelerator,
-				reused: false
-			});
-			return true;
-		} catch (error) {
-			this.shortcutStatus = {
-				accelerator,
-				registered: false,
-				errorMessage: "快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。"
-			};
-			this.logger?.error("shortcut.registration.failed", error, { accelerator });
-			return false;
-		}
-	}
-};
-//#endregion
-//#region electron/main/services/itemService.ts
-var ItemService = class {
-	repository;
-	constructor(repository) {
-		this.repository = repository;
-	}
-	list(query) {
-		return this.repository.list(query);
-	}
-	get(id) {
-		return this.repository.get(id);
-	}
-	create(input) {
-		return this.repository.create(input);
-	}
-	update(id, input) {
-		return this.repository.update(id, input);
-	}
-	remove(id) {
-		this.repository.softDelete(id);
-	}
-	restore(id) {
-		return this.repository.restore(id);
-	}
-	listCategories() {
-		return this.repository.listCategories();
-	}
-	createCategory(input) {
-		return this.repository.createCategory(input);
-	}
-	listTags() {
-		return this.repository.listTags();
-	}
-	createTag(input) {
-		return this.repository.createTag(input);
-	}
-};
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constants.js
-/**
-* @constant
-* @name daysInYear
-* @summary Days in 1 year.
-*
-* @description
-* How many days in a year.
-*
-* One years equals 365.2425 days according to the formula:
-*
-* > Leap year occurs every 4 years, except for years that are divisible by 100 and not divisible by 400.
-* > 1 mean year = (365+1/4-1/100+1/400) days = 365.2425 days
-*/
-var daysInYear = 365.2425;
--(Math.pow(10, 8) * 24 * 60 * 60 * 1e3);
-/**
-* @constant
-* @name millisecondsInMinute
-* @summary Milliseconds in 1 minute
-*/
-var millisecondsInMinute = 6e4;
-/**
-* @constant
-* @name secondsInDay
-* @summary Seconds in 1 day.
-*/
-var secondsInDay = 3600 * 24;
-secondsInDay * 7;
-secondsInDay * daysInYear / 12 * 3;
-/**
-* @constant
-* @name constructFromSymbol
-* @summary Symbol enabling Date extensions to inherit properties from the reference date.
-*
-* The symbol is used to enable the `constructFrom` function to construct a date
-* using a reference date and a value. It allows to transfer extra properties
-* from the reference date to the new date. It's useful for extensions like
-* [`TZDate`](https://github.com/date-fns/tz) that accept a time zone as
-* a constructor argument.
-*/
-var constructFromSymbol = Symbol.for("constructDateFrom");
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constructFrom.js
-/**
-* @name constructFrom
-* @category Generic Helpers
-* @summary Constructs a date using the reference date and the value
-*
-* @description
-* The function constructs a new date using the constructor from the reference
-* date and the given value. It helps to build generic functions that accept
-* date extensions.
-*
-* It defaults to `Date` if the passed reference date is a number or a string.
-*
-* Starting from v3.7.0, it allows to construct a date using `[Symbol.for("constructDateFrom")]`
-* enabling to transfer extra properties from the reference date to the new date.
-* It's useful for extensions like [`TZDate`](https://github.com/date-fns/tz)
-* that accept a time zone as a constructor argument.
-*
-* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
-*
-* @param date - The reference date to take constructor from
-* @param value - The value to create the date
-*
-* @returns Date initialized using the given date and value
-*
-* @example
-* import { constructFrom } from "./constructFrom/date-fns";
-*
-* // A function that clones a date preserving the original type
-* function cloneDate<DateType extends Date>(date: DateType): DateType {
-*   return constructFrom(
-*     date, // Use constructor from the given date
-*     date.getTime() // Use the date value to create a new date
-*   );
-* }
-*/
-function constructFrom(date, value) {
-	if (typeof date === "function") return date(value);
-	if (date && typeof date === "object" && constructFromSymbol in date) return date[constructFromSymbol](value);
-	if (date instanceof Date) return new date.constructor(value);
-	return new Date(value);
-}
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/toDate.js
-/**
-* @name toDate
-* @category Common Helpers
-* @summary Convert the given argument to an instance of Date.
-*
-* @description
-* Convert the given argument to an instance of Date.
-*
-* If the argument is an instance of Date, the function returns its clone.
-*
-* If the argument is a number, it is treated as a timestamp.
-*
-* If the argument is none of the above, the function returns Invalid Date.
-*
-* Starting from v3.7.0, it clones a date using `[Symbol.for("constructDateFrom")]`
-* enabling to transfer extra properties from the reference date to the new date.
-* It's useful for extensions like [`TZDate`](https://github.com/date-fns/tz)
-* that accept a time zone as a constructor argument.
-*
-* **Note**: *all* Date arguments passed to any *date-fns* function is processed by `toDate`.
-*
-* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
-* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
-*
-* @param argument - The value to convert
-*
-* @returns The parsed date in the local time zone
-*
-* @example
-* // Clone the date:
-* const result = toDate(new Date(2014, 1, 11, 11, 30, 30))
-* //=> Tue Feb 11 2014 11:30:30
-*
-* @example
-* // Convert the timestamp to date:
-* const result = toDate(1392098430000)
-* //=> Tue Feb 11 2014 11:30:30
-*/
-function toDate$1(argument, context) {
-	return constructFrom(context || argument, argument);
-}
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/addDays.js
-/**
-* The {@link addDays} function options.
-*/
-/**
-* @name addDays
-* @category Day Helpers
-* @summary Add the specified number of days to the given date.
-*
-* @description
-* Add the specified number of days to the given date.
-*
-* **You don't need date-fns\***:
-*
-* Temporal has a built-in `add` method on all its classes:
-*
-* - [`Temporal.Instant.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/Instant/add)
-* - [`Temporal.PlainDate.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDate/add)
-* - [`Temporal.PlainDateTime.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDateTime/add)
-* - [`Temporal.PlainTime.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainTime/add)
-* - [`Temporal.PlainYearMonth.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainYearMonth/add)
-* - [`Temporal.ZonedDateTime.prototype.add()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/ZonedDateTime/add)
-*
-* \* **Not really**, see: https://date-fns.org/you-dont-need-date-fns
-*
-* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
-* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
-*
-* @param date - The date to be changed
-* @param amount - The amount of days to be added.
-* @param options - An object with options
-*
-* @returns The new date with the days added
-*
-* @example
-* // Add 10 days to 1 September 2014:
-* const result = addDays(new Date(2014, 8, 1), 10)
-* //=> Thu Sep 11 2014 00:00:00
-*
-* @example
-* // Using Temporal:
-* // Add 10 days to 1 September 2014:
-* Temporal.PlainDate.from("2014-09-01").add({ days: 10 }).toString();
-* //=> "2014-09-11"
-*/
-function addDays(date, amount, options) {
-	const _date = toDate$1(date, options?.in);
-	if (isNaN(amount)) return constructFrom(options?.in || date, NaN);
-	if (!amount) return _date;
-	_date.setDate(_date.getDate() + amount);
-	return _date;
-}
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/addMinutes.js
-/**
-* The {@link addMinutes} function options.
-*/
-/**
-* @name addMinutes
-* @category Minute Helpers
-* @summary Add the specified number of minutes to the given date.
-*
-* @description
-* Add the specified number of minutes to the given date.
-*
-* @typeParam DateType - The `Date` type, the function operates on. Gets inferred from passed arguments. Allows to use extensions like [`UTCDate`](https://github.com/date-fns/utc).
-* @typeParam ResultDate - The result `Date` type, it is the type returned from the context function if it is passed, or inferred from the arguments.
-*
-* @param date - The date to be changed
-* @param amount - The amount of minutes to be added.
-* @param options - An object with options
-*
-* @returns The new date with the minutes added
-*
-* @example
-* // Add 30 minutes to 10 July 2014 12:00:00:
-* const result = addMinutes(new Date(2014, 6, 10, 12, 0), 30)
-* //=> Thu Jul 10 2014 12:30:00
-*/
-function addMinutes(date, amount, options) {
-	const _date = toDate$1(date, options?.in);
-	_date.setTime(_date.getTime() + amount * millisecondsInMinute);
-	return _date;
-}
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/isDate.js
-/**
-* @name isDate
-* @category Common Helpers
-* @summary Is the given value a date?
-*
-* @description
-* Returns true if the given value is an instance of Date. The function works for dates transferred across iframes.
-*
-* @param value - The value to check
-*
-* @returns True if the given value is a date
-*
-* @example
-* // For a valid date:
-* const result = isDate(new Date())
-* //=> true
-*
-* @example
-* // For an invalid date:
-* const result = isDate(new Date(NaN))
-* //=> true
-*
-* @example
-* // For some value:
-* const result = isDate('2014-02-31')
-* //=> false
-*
-* @example
-* // For an object:
-* const result = isDate({})
-* //=> false
-*/
-function isDate(value) {
-	return value instanceof Date || typeof value === "object" && Object.prototype.toString.call(value) === "[object Date]";
-}
-//#endregion
-//#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/isValid.js
-/**
-* @name isValid
-* @category Common Helpers
-* @summary Is the given date valid?
-*
-* @description
-* Returns false if argument is Invalid Date and true otherwise.
-* Argument is converted to Date using `toDate`. See [toDate](https://date-fns.org/docs/toDate)
-* Invalid Date is a Date, whose time value is NaN.
-*
-* Time value of Date: http://es5.github.io/#x15.9.1.1
-*
-* @param date - The date to check
-*
-* @returns The date is valid
-*
-* @example
-* // For the valid date:
-* const result = isValid(new Date(2014, 1, 31))
-* //=> true
-*
-* @example
-* // For the value, convertible into a date:
-* const result = isValid(1393804800000)
-* //=> true
-*
-* @example
-* // For the invalid date:
-* const result = isValid(new Date(''))
-* //=> false
-*/
-function isValid(date) {
-	return !(!isDate(date) && typeof date !== "number" || isNaN(+toDate$1(date)));
+	if (cursor < value.length) segments.push({
+		text: value.slice(cursor),
+		highlighted: false
+	});
+	return segments.length ? segments : [{
+		text: value,
+		highlighted: false
+	}];
 }
 //#endregion
 //#region node_modules/.pnpm/date-fns-tz@3.2.0_date-fns@4.4.0/node_modules/date-fns-tz/dist/esm/_lib/tzTokenizeDate/index.js
@@ -6628,33 +6831,667 @@ function fromZonedTime(date, timeZone, options) {
 	return new Date(utc + offsetMilliseconds);
 }
 //#endregion
+//#region electron/main/reminders/recurrenceCalculator.ts
+/**
+* 周期提醒下一次触发时间计算。
+* 计算过程在规则时区内进行，最后统一转换为 UTC ISO 时间。
+*/
+var MAX_LOOKAHEAD_DAYS = 366 * 12;
+function getNextRecurrenceAt(rule, timezone, after) {
+	const localAfter = toZonedTime(after, timezone);
+	const localStart = toZonedTime(new Date(rule.startAt), timezone);
+	const searchStart = startOfDay(localAfter);
+	for (let offset = 0; offset <= MAX_LOOKAHEAD_DAYS; offset += 1) {
+		const localDate = addDays(searchStart, offset);
+		if (!matchesRecurrenceDate(rule, localStart, localDate)) continue;
+		const candidate = fromZonedTime(new Date(localDate.getFullYear(), localDate.getMonth(), localDate.getDate(), rule.hour, rule.minute), timezone);
+		if (candidate.getTime() > after.getTime() && candidate.getTime() >= new Date(rule.startAt).getTime()) return candidate.toISOString();
+	}
+	return null;
+}
+function matchesRecurrenceDate(rule, localStart, localDate) {
+	const interval = Math.max(1, rule.interval);
+	if (rule.frequency === "daily") {
+		const elapsedDays = differenceInCalendarDays(localDate, startOfDay(localStart));
+		return elapsedDays >= 0 && elapsedDays % interval === 0;
+	}
+	if (rule.frequency === "weekly") {
+		const elapsedWeeks = differenceInCalendarWeeks(localDate, localStart, { weekStartsOn: 1 });
+		const weekdays = rule.byWeekday?.length ? rule.byWeekday : [localStart.getDay()];
+		return elapsedWeeks >= 0 && elapsedWeeks % interval === 0 && weekdays.includes(localDate.getDay());
+	}
+	const elapsedMonths = differenceInCalendarMonths(localDate, localStart);
+	if (elapsedMonths < 0 || elapsedMonths % interval !== 0) return false;
+	if (rule.isLastDayOfMonth) return isSameDay(localDate, endOfMonth(localDate));
+	return (rule.byMonthDay?.length ? rule.byMonthDay : [localStart.getDate()]).includes(localDate.getDate());
+}
+//#endregion
+//#region electron/main/repositories/reminderRepository.ts
+/**
+* 提醒数据访问层。
+* 实例状态更新使用条件更新，确保重复扫描或重启不会重复发送同一通知。
+*/
+var ReminderRepository = class {
+	database;
+	constructor(database) {
+		this.database = database;
+	}
+	createOnce(input) {
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		const ruleId = randomUUID();
+		const instanceId = randomUUID();
+		const notificationKey = randomUUID();
+		this.database.transaction(() => {
+			this.database.prepare(`INSERT INTO reminder_rules (id,item_id,kind,timezone,scheduled_at,status,source_text,next_trigger_at,created_at,updated_at) VALUES (?,?, 'once', ?, ?, 'active', ?, ?, ?, ?)`).run(ruleId, input.itemId, input.timezone, input.scheduledAt, input.sourceText ?? null, input.scheduledAt, now, now);
+			this.database.prepare(`INSERT INTO reminder_instances (id,rule_id,item_id,trigger_at,status,notification_key,created_at,updated_at) VALUES (?,?,?,?,'scheduled',?,?,?)`).run(instanceId, ruleId, input.itemId, input.scheduledAt, notificationKey, now, now);
+		})();
+		return this.getRule(ruleId);
+	}
+	createRecurring(input) {
+		const now = /* @__PURE__ */ new Date();
+		const nowIso = now.toISOString();
+		const ruleId = randomUUID();
+		const recurrence = { ...input.recurrence };
+		const nextTriggerAt = getNextRecurrenceAt(recurrence, input.timezone, /* @__PURE__ */ new Date(now.getTime() - 1));
+		if (!nextTriggerAt) throw new Error("无法计算周期提醒的下一次触发时间。");
+		this.database.transaction(() => {
+			this.database.prepare(`INSERT INTO reminder_rules (
+            id,item_id,kind,timezone,scheduled_at,recurrence_json,status,
+            source_text,next_trigger_at,created_at,updated_at
+          ) VALUES (?,?,'recurring',?,NULL,?,'active',?,?,?,?)`).run(ruleId, input.itemId, input.timezone, JSON.stringify(recurrence), input.sourceText ?? null, nextTriggerAt, nowIso, nowIso);
+			this.insertRecurringInstance(ruleId, input.itemId, nextTriggerAt, nowIso);
+		})();
+		return this.requireRule(ruleId);
+	}
+	listAgenda(query) {
+		return this.database.prepare(`
+        SELECT reminder_instances.id, reminder_instances.rule_id, reminder_instances.item_id,
+          reminder_instances.trigger_at, reminder_instances.status,
+          reminder_rules.kind, items.title, items.content
+        FROM reminder_instances
+        INNER JOIN items ON items.id = reminder_instances.item_id
+        INNER JOIN reminder_rules ON reminder_rules.id = reminder_instances.rule_id
+        WHERE (
+          reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
+          AND reminder_instances.status IN ('scheduled', 'fired')
+        ) OR reminder_instances.status = 'missed'
+        ORDER BY reminder_instances.trigger_at ASC
+        LIMIT 100
+      `).all(query.startAt, query.endAt).map((row) => ({
+			id: String(row.id),
+			ruleId: String(row.rule_id),
+			itemId: String(row.item_id),
+			title: String(row.title || row.content || "提醒事项"),
+			triggerAt: String(row.trigger_at),
+			status: row.status,
+			recurring: row.kind === "recurring"
+		}));
+	}
+	listRules(itemId) {
+		return this.database.prepare(`SELECT * FROM reminder_rules
+         WHERE item_id = ? AND status <> 'cancelled'
+         ORDER BY created_at DESC`).all(itemId).map((row) => this.toRule(row));
+	}
+	updateRecurring(ruleId, action) {
+		const current = this.requireRule(ruleId);
+		if (current.kind !== "recurring" || !current.recurrence) throw new Error("该提醒不是可管理的周期规则。");
+		if (current.status === "cancelled" && action !== "cancel") throw new Error("已停止的周期提醒不能恢复。");
+		const now = /* @__PURE__ */ new Date();
+		const nowIso = now.toISOString();
+		this.database.transaction(() => {
+			if (action === "pause" || action === "cancel") {
+				const status = action === "pause" ? "paused" : "cancelled";
+				this.database.prepare(`UPDATE reminder_rules
+             SET status = ?, next_trigger_at = NULL, updated_at = ?
+             WHERE id = ?`).run(status, nowIso, ruleId);
+				this.database.prepare(`UPDATE reminder_instances
+             SET status = 'cancelled', handled_at = ?, updated_at = ?
+             WHERE rule_id = ? AND status = 'scheduled'`).run(nowIso, nowIso, ruleId);
+				return;
+			}
+			const nextTriggerAt = getNextRecurrenceAt(current.recurrence, current.timezone, now);
+			if (!nextTriggerAt) throw new Error("无法恢复该周期提醒。");
+			this.database.prepare(`UPDATE reminder_rules
+           SET status = 'active', next_trigger_at = ?, updated_at = ?
+           WHERE id = ?`).run(nextTriggerAt, nowIso, ruleId);
+			this.insertRecurringInstance(ruleId, current.itemId, nextTriggerAt, nowIso);
+		})();
+		return this.requireRule(ruleId);
+	}
+	ensureRecurringSchedules(nowIso) {
+		const now = new Date(nowIso);
+		const rules = this.database.prepare("SELECT * FROM reminder_rules WHERE kind = 'recurring' AND status = 'active'").all();
+		for (const row of rules) {
+			const rule = this.toRule(row);
+			if (!rule.recurrence) continue;
+			if (this.database.prepare(`SELECT 1 FROM reminder_instances
+           WHERE rule_id = ? AND status = 'scheduled' AND trigger_at > ? LIMIT 1`).get(rule.id, nowIso)) continue;
+			const nextTriggerAt = getNextRecurrenceAt(rule.recurrence, rule.timezone, now);
+			if (!nextTriggerAt) continue;
+			this.insertRecurringInstance(rule.id, rule.itemId, nextTriggerAt, nowIso);
+			this.database.prepare("UPDATE reminder_rules SET next_trigger_at = ?, updated_at = ? WHERE id = ?").run(nextTriggerAt, nowIso, rule.id);
+		}
+	}
+	getNextScheduled() {
+		const row = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' ORDER BY trigger_at ASC LIMIT 1`).get();
+		return row ? this.toInstance(row) : null;
+	}
+	claimDue(now) {
+		const rows = this.database.prepare(`SELECT r.*, i.title, i.content
+         FROM reminder_instances r
+         INNER JOIN items i ON i.id = r.item_id
+         WHERE r.status = 'scheduled' AND r.trigger_at <= ?`).all(now);
+		const claim = this.database.prepare(`UPDATE reminder_instances
+       SET status = 'fired', fired_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'scheduled'`);
+		return rows.flatMap((row) => {
+			if (!claim.run(now, now, row.id).changes) return [];
+			const instance = this.toInstance(row);
+			if (!instance.snoozedFromId) this.scheduleNextRecurringInstance(instance.ruleId, instance.triggerAt, now);
+			return [{
+				...instance,
+				status: "fired",
+				firedAt: now,
+				title: String(row.title || row.content || "提醒事项")
+			}];
+		});
+	}
+	recoverMissed(now, policy) {
+		const rows = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' AND trigger_at < ?`).all(now);
+		const cutoff = Date.parse(now) - 1440 * 60 * 1e3;
+		const markMissed = this.database.prepare(`UPDATE reminder_instances
+       SET status = 'missed', updated_at = ?
+       WHERE id = ? AND status = 'scheduled'`);
+		const dismiss = this.database.prepare(`UPDATE reminder_instances
+       SET status = 'dismissed', handled_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'scheduled'`);
+		return this.database.transaction(() => rows.flatMap((row) => {
+			if (!(policy === "all" || policy === "last-24-hours" && Date.parse(String(row.trigger_at)) >= cutoff)) {
+				dismiss.run(now, now, row.id);
+				return [];
+			}
+			return markMissed.run(now, row.id).changes ? [{
+				...this.toInstance(row),
+				status: "missed"
+			}] : [];
+		}))();
+	}
+	handle(instanceId, status) {
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		this.database.prepare(`UPDATE reminder_instances
+         SET status = ?, handled_at = ?, updated_at = ?
+         WHERE id = ? AND status = 'fired'`).run(status, now, now, instanceId);
+	}
+	snooze(instanceId, durationMinutes) {
+		const source = this.database.prepare(`SELECT * FROM reminder_instances WHERE id = ? AND status = 'fired'`).get(instanceId);
+		if (!source) return null;
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		const triggerAt = new Date(Date.now() + durationMinutes * 60 * 1e3).toISOString();
+		const id = randomUUID();
+		this.database.transaction(() => {
+			this.database.prepare(`UPDATE reminder_instances
+           SET status = 'snoozed', handled_at = ?, updated_at = ?
+           WHERE id = ? AND status = 'fired'`).run(now, now, instanceId);
+			this.database.prepare(`INSERT INTO reminder_instances (
+            id,rule_id,item_id,trigger_at,status,snoozed_from_id,
+            notification_key,created_at,updated_at
+          ) VALUES (?,?,?,?,'scheduled',?,?,?,?)`).run(id, source.rule_id, source.item_id, triggerAt, instanceId, randomUUID(), now, now);
+		})();
+		return this.getInstance(id);
+	}
+	scheduleNextRecurringInstance(ruleId, afterTriggerAt, nowIso) {
+		const rule = this.getRule(ruleId);
+		if (rule?.kind !== "recurring" || rule.status !== "active" || !rule.recurrence) return;
+		const nextTriggerAt = getNextRecurrenceAt(rule.recurrence, rule.timezone, new Date(afterTriggerAt));
+		if (!nextTriggerAt) return;
+		this.insertRecurringInstance(rule.id, rule.itemId, nextTriggerAt, nowIso);
+		this.database.prepare("UPDATE reminder_rules SET next_trigger_at = ?, updated_at = ? WHERE id = ?").run(nextTriggerAt, nowIso, rule.id);
+	}
+	insertRecurringInstance(ruleId, itemId, triggerAt, nowIso) {
+		this.database.prepare(`INSERT INTO reminder_instances (
+          id,rule_id,item_id,trigger_at,status,notification_key,created_at,updated_at
+        ) VALUES (?,?,?,?,'scheduled',?,?,?)
+        ON CONFLICT(notification_key) DO UPDATE SET
+          status = 'scheduled',
+          handled_at = NULL,
+          updated_at = excluded.updated_at
+        WHERE reminder_instances.status = 'cancelled'`).run(randomUUID(), ruleId, itemId, triggerAt, `${ruleId}:${triggerAt}`, nowIso, nowIso);
+	}
+	requireRule(id) {
+		const rule = this.getRule(id);
+		if (!rule) throw new Error("提醒规则不存在。");
+		return rule;
+	}
+	getRule(id) {
+		const row = this.database.prepare("SELECT * FROM reminder_rules WHERE id = ?").get(id);
+		return row ? this.toRule(row) : null;
+	}
+	getInstance(id) {
+		const row = this.database.prepare("SELECT * FROM reminder_instances WHERE id = ?").get(id);
+		return row ? this.toInstance(row) : null;
+	}
+	toRule(row) {
+		return {
+			id: String(row.id),
+			itemId: String(row.item_id),
+			kind: row.kind,
+			timezone: String(row.timezone),
+			scheduledAt: row.scheduled_at,
+			recurrence: parseRecurrence$1(row.recurrence_json),
+			status: row.status,
+			sourceText: row.source_text,
+			nextTriggerAt: row.next_trigger_at,
+			createdAt: String(row.created_at),
+			updatedAt: String(row.updated_at)
+		};
+	}
+	toInstance(row) {
+		return {
+			id: String(row.id),
+			ruleId: String(row.rule_id),
+			itemId: String(row.item_id),
+			triggerAt: String(row.trigger_at),
+			status: row.status,
+			notificationKey: String(row.notification_key),
+			firedAt: row.fired_at,
+			handledAt: row.handled_at,
+			snoozedFromId: row.snoozed_from_id
+		};
+	}
+};
+function parseRecurrence$1(value) {
+	if (typeof value !== "string" || !value) return null;
+	try {
+		const parsed = JSON.parse(value);
+		if (![
+			"daily",
+			"weekly",
+			"monthly"
+		].includes(parsed.frequency) || !Number.isInteger(parsed.interval) || !parsed.startAt) return null;
+		return parsed;
+	} catch {
+		return null;
+	}
+}
+//#endregion
+//#region electron/main/repositories/settingRepository.ts
+var SettingRepository = class {
+	database;
+	constructor(database) {
+		this.database = database;
+	}
+	get(key) {
+		const row = this.database.prepare("SELECT value_json FROM settings WHERE key = ?").get(key);
+		if (!row) return void 0;
+		try {
+			return JSON.parse(row.value_json);
+		} catch {
+			return;
+		}
+	}
+	set(key, value) {
+		this.database.prepare(`
+        INSERT INTO settings (key, value_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          value_json = excluded.value_json,
+          updated_at = excluded.updated_at
+      `).run(key, JSON.stringify(value), (/* @__PURE__ */ new Date()).toISOString());
+	}
+};
+//#endregion
+//#region electron/main/repositories/stickyWindowRepository.ts
+/**
+* 桌面便签窗口状态数据访问层。
+* 同一条目使用唯一状态记录，确保应用内最多恢复一个便签实例。
+*/
+var StickyWindowRepository = class {
+	database;
+	constructor(database) {
+		this.database = database;
+	}
+	getByItemId(itemId) {
+		const row = this.database.prepare("SELECT * FROM sticky_window_states WHERE item_id = ?").get(itemId);
+		return row ? this.toState(row) : null;
+	}
+	listOpen() {
+		return this.database.prepare("SELECT * FROM sticky_window_states WHERE is_open = 1 ORDER BY updated_at ASC").all().map((row) => this.toState(row));
+	}
+	save(state) {
+		const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+		this.database.prepare(`
+        INSERT INTO sticky_window_states (
+          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+          theme, is_minimal, is_open, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(item_id) DO UPDATE SET
+          x = excluded.x,
+          y = excluded.y,
+          width = excluded.width,
+          height = excluded.height,
+          display_id = excluded.display_id,
+          always_on_top = excluded.always_on_top,
+          opacity = excluded.opacity,
+          theme = excluded.theme,
+          is_minimal = excluded.is_minimal,
+          is_open = excluded.is_open,
+          updated_at = excluded.updated_at
+      `).run(state.id, state.itemId, state.x, state.y, state.width, state.height, state.displayId, state.alwaysOnTop ? 1 : 0, state.opacity, state.theme, state.isMinimal ? 1 : 0, state.isOpen ? 1 : 0, updatedAt);
+		return this.getByItemId(state.itemId);
+	}
+	createDefault(itemId) {
+		return this.save({
+			id: randomUUID(),
+			itemId,
+			x: null,
+			y: null,
+			width: 320,
+			height: 260,
+			displayId: null,
+			alwaysOnTop: true,
+			opacity: 1,
+			theme: "yellow",
+			isMinimal: false,
+			isOpen: false
+		});
+	}
+	toState(row) {
+		return {
+			id: row.id,
+			itemId: row.item_id,
+			x: row.x,
+			y: row.y,
+			width: row.width,
+			height: row.height,
+			displayId: row.display_id,
+			alwaysOnTop: Boolean(row.always_on_top),
+			opacity: row.opacity,
+			theme: row.theme,
+			isMinimal: Boolean(row.is_minimal),
+			isOpen: Boolean(row.is_open),
+			updatedAt: row.updated_at
+		};
+	}
+};
+//#endregion
+//#region electron/main/reminders/reminderScheduler.ts
+var ReminderScheduler = class {
+	service;
+	notify;
+	getMissedReminderPolicy;
+	logger;
+	timer;
+	constructor(service, notify, getMissedReminderPolicy, logger) {
+		this.service = service;
+		this.notify = notify;
+		this.getMissedReminderPolicy = getMissedReminderPolicy;
+		this.logger = logger;
+	}
+	start() {
+		const recovered = this.service.recoverMissed((/* @__PURE__ */ new Date()).toISOString(), this.getMissedReminderPolicy());
+		this.logger?.info("reminder.scheduler.started", { recoveredCount: recovered.length });
+		this.scheduleNext();
+	}
+	stop() {
+		if (this.timer) clearTimeout(this.timer);
+		this.timer = void 0;
+	}
+	rescan() {
+		this.stop();
+		this.scheduleNext();
+	}
+	scheduleNext() {
+		const next = this.service.getNextScheduled();
+		const delay = next ? Math.min(Math.max(new Date(next.triggerAt).getTime() - Date.now(), 0), 3600 * 1e3) : 60 * 1e3;
+		this.timer = setTimeout(() => this.fireDue(), delay);
+	}
+	fireDue() {
+		try {
+			for (const reminder of this.service.claimDue((/* @__PURE__ */ new Date()).toISOString())) {
+				this.notify(reminder.title, reminder.id);
+				this.logger?.info("reminder.notification.triggered", {
+					instanceId: reminder.id,
+					ruleId: reminder.ruleId,
+					triggerAt: reminder.triggerAt
+				});
+			}
+		} catch (error) {
+			this.logger?.error("reminder.scheduler.failed", error);
+		} finally {
+			this.scheduleNext();
+		}
+	}
+};
+//#endregion
+//#region electron/main/services/applicationSettingsService.ts
+/**
+* 类型化应用设置服务。
+* 负责设置默认值、持久化与全局快捷键注册，其他模块不直接使用设置键。
+*/
+var SETTING_KEYS = {
+	application: "application",
+	mainWindow: "main-window",
+	quickCaptureDraft: "quick-capture-draft",
+	closeToTrayHintShown: "close-to-tray-hint-shown"
+};
+var EMPTY_CAPTURE_DRAFT = {
+	content: "",
+	type: "note",
+	categoryId: null,
+	tagIds: []
+};
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+var ApplicationSettingsService = class {
+	repository;
+	defaultShortcut;
+	toggleQuickCapture;
+	logger;
+	confirmBeforeCloseByDefault;
+	activeShortcut = "";
+	shortcutStatus;
+	constructor(repository, defaultShortcut, toggleQuickCapture, logger, confirmBeforeCloseByDefault = true) {
+		this.repository = repository;
+		this.defaultShortcut = defaultShortcut;
+		this.toggleQuickCapture = toggleQuickCapture;
+		this.logger = logger;
+		this.confirmBeforeCloseByDefault = confirmBeforeCloseByDefault;
+		this.shortcutStatus = {
+			accelerator: defaultShortcut,
+			registered: false,
+			errorMessage: ""
+		};
+	}
+	initializeShortcut() {
+		this.registerShortcut(this.getApplicationSettings().quickCaptureShortcut);
+	}
+	dispose() {
+		if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
+		this.activeShortcut = "";
+	}
+	getApplicationSettings() {
+		const stored = this.repository.get(SETTING_KEYS.application);
+		const defaults = {
+			theme: "system",
+			quickCaptureShortcut: this.defaultShortcut,
+			closeBehavior: "tray",
+			confirmBeforeClose: this.confirmBeforeCloseByDefault,
+			notificationSound: true,
+			missedReminderPolicy: "last-24-hours",
+			automaticBackupEnabled: false,
+			automaticBackupFrequency: null,
+			automaticBackupRetention: null
+		};
+		if (!isRecord(stored)) return defaults;
+		return {
+			theme: stored.theme === "system" || stored.theme === "light" || stored.theme === "dark" ? stored.theme : defaults.theme,
+			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
+			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
+			confirmBeforeClose: typeof stored.confirmBeforeClose === "boolean" ? stored.confirmBeforeClose : defaults.confirmBeforeClose,
+			notificationSound: typeof stored.notificationSound === "boolean" ? stored.notificationSound : defaults.notificationSound,
+			missedReminderPolicy: stored.missedReminderPolicy === "last-24-hours" || stored.missedReminderPolicy === "all" || stored.missedReminderPolicy === "ignore" ? stored.missedReminderPolicy : defaults.missedReminderPolicy,
+			automaticBackupEnabled: typeof stored.automaticBackupEnabled === "boolean" ? stored.automaticBackupEnabled : defaults.automaticBackupEnabled,
+			automaticBackupFrequency: stored.automaticBackupFrequency === "daily" || stored.automaticBackupFrequency === "weekly" || stored.automaticBackupFrequency === "monthly" ? stored.automaticBackupFrequency : defaults.automaticBackupFrequency,
+			automaticBackupRetention: Number.isInteger(stored.automaticBackupRetention) && Number(stored.automaticBackupRetention) >= 1 && Number(stored.automaticBackupRetention) <= 100 ? Number(stored.automaticBackupRetention) : defaults.automaticBackupRetention
+		};
+	}
+	updateApplicationSettings(input) {
+		const current = this.getApplicationSettings();
+		const requestedShortcut = input.quickCaptureShortcut?.trim();
+		const nextSettings = {
+			...current,
+			...input
+		};
+		if (nextSettings.automaticBackupEnabled && (!nextSettings.automaticBackupFrequency || !nextSettings.automaticBackupRetention)) throw new Error("启用自动备份前必须配置频率与保留份数。");
+		if (requestedShortcut) {
+			if (requestedShortcut !== current.quickCaptureShortcut || !this.shortcutStatus.registered) nextSettings.quickCaptureShortcut = this.registerShortcut(requestedShortcut) ? requestedShortcut : current.quickCaptureShortcut;
+		}
+		this.repository.set(SETTING_KEYS.application, nextSettings);
+		return nextSettings;
+	}
+	getShortcutStatus() {
+		return { ...this.shortcutStatus };
+	}
+	getMainWindowState() {
+		const stored = this.repository.get(SETTING_KEYS.mainWindow);
+		if (!isRecord(stored) || !Number.isInteger(stored.x) || !Number.isInteger(stored.y) || !Number.isInteger(stored.width) || !Number.isInteger(stored.height) || typeof stored.isMaximized !== "boolean") return null;
+		return stored;
+	}
+	saveMainWindowState(state) {
+		this.repository.set(SETTING_KEYS.mainWindow, state);
+	}
+	getQuickCaptureDraft() {
+		const stored = this.repository.get(SETTING_KEYS.quickCaptureDraft);
+		if (!isRecord(stored)) return { ...EMPTY_CAPTURE_DRAFT };
+		return {
+			content: typeof stored.content === "string" ? stored.content : "",
+			type: stored.type === "todo" ? "todo" : "note",
+			categoryId: typeof stored.categoryId === "string" ? stored.categoryId : null,
+			tagIds: Array.isArray(stored.tagIds) ? stored.tagIds.filter((tagId) => typeof tagId === "string") : []
+		};
+	}
+	saveQuickCaptureDraft(draft) {
+		this.repository.set(SETTING_KEYS.quickCaptureDraft, draft);
+	}
+	hasShownCloseToTrayHint() {
+		return this.repository.get(SETTING_KEYS.closeToTrayHintShown) === true;
+	}
+	markCloseToTrayHintShown() {
+		this.repository.set(SETTING_KEYS.closeToTrayHintShown, true);
+	}
+	registerShortcut(accelerator) {
+		if (accelerator === this.activeShortcut && globalShortcut.isRegistered(accelerator)) {
+			this.shortcutStatus = {
+				accelerator,
+				registered: true,
+				errorMessage: ""
+			};
+			this.logger?.info("shortcut.registration.completed", {
+				accelerator,
+				reused: true
+			});
+			return true;
+		}
+		try {
+			if (!globalShortcut.register(accelerator, this.toggleQuickCapture)) {
+				this.shortcutStatus = {
+					accelerator,
+					registered: false,
+					errorMessage: "快捷键已被其他应用占用，请更换后重试。"
+				};
+				this.logger?.warn("shortcut.registration.conflict", { accelerator });
+				return false;
+			}
+			if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
+			this.activeShortcut = accelerator;
+			this.shortcutStatus = {
+				accelerator,
+				registered: true,
+				errorMessage: ""
+			};
+			this.logger?.info("shortcut.registration.completed", {
+				accelerator,
+				reused: false
+			});
+			return true;
+		} catch (error) {
+			this.shortcutStatus = {
+				accelerator,
+				registered: false,
+				errorMessage: "快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。"
+			};
+			this.logger?.error("shortcut.registration.failed", error, { accelerator });
+			return false;
+		}
+	}
+};
+//#endregion
+//#region electron/main/services/itemService.ts
+var ItemService = class {
+	repository;
+	constructor(repository) {
+		this.repository = repository;
+	}
+	list(query) {
+		return this.repository.list(query);
+	}
+	get(id) {
+		return this.repository.get(id);
+	}
+	create(input) {
+		return this.repository.create(input);
+	}
+	update(id, input) {
+		return this.repository.update(id, input);
+	}
+	remove(id) {
+		this.repository.softDelete(id);
+	}
+	restore(id) {
+		return this.repository.restore(id);
+	}
+	listCategories() {
+		return this.repository.listCategories();
+	}
+	createCategory(input) {
+		return this.repository.createCategory(input);
+	}
+	listTags() {
+		return this.repository.listTags();
+	}
+	createTag(input) {
+		return this.repository.createTag(input);
+	}
+};
+//#endregion
 //#region electron/main/reminders/chineseReminderParser.ts
 /**
 * 本地中文提醒解析器。
 * 解析结果仅为候选，不读取系统时间、数据库或 UI，调用方必须注入基准时间与时区。
 */
 var WEEKDAY_MAP = {
-	"一": 1,
-	"二": 2,
-	"三": 3,
-	"四": 4,
-	"五": 5,
-	"六": 6,
-	"日": 0,
-	"天": 0
+	一: 1,
+	二: 2,
+	三: 3,
+	四: 4,
+	五: 5,
+	六: 6,
+	日: 0,
+	天: 0
 };
 var NUMBER_MAP = {
-	"一": 1,
-	"二": 2,
-	"两": 2,
-	"三": 3,
-	"四": 4,
-	"五": 5,
-	"六": 6,
-	"七": 7,
-	"八": 8,
-	"九": 9,
-	"十": 10
+	一: 1,
+	二: 2,
+	两: 2,
+	三: 3,
+	四: 4,
+	五: 5,
+	六: 6,
+	七: 7,
+	八: 8,
+	九: 9,
+	十: 10
 };
 function parseNumberToken(value) {
 	if (!value) return 0;
@@ -6702,7 +7539,9 @@ function parseChineseReminder(text, now, timezone) {
 		scheduledAt = toUtc(next, next.getHours(), next.getMinutes(), timezone);
 	}
 	if (recurrence?.rule) {
-		scheduledAt = recurrence.rule.startAt;
+		const nextTriggerAt = getNextRecurrenceAt(recurrence.rule, timezone, /* @__PURE__ */ new Date(now.getTime() - 1));
+		if (nextTriggerAt) recurrence.rule.startAt = nextTriggerAt;
+		scheduledAt = nextTriggerAt ?? recurrence.rule.startAt;
 		return buildResult(true, title, timezone, scheduledAt, recurrence.rule, warnings.length ? "medium" : "high", matchedText, warnings, alternatives);
 	}
 	if (timeResult?.ambiguous) warnings.push("未指定上午或下午，请选择候选时间。");
@@ -6824,7 +7663,24 @@ function parseRecurrence(text, now, timezone) {
 			startAt
 		}
 	};
-	const weekly = text.match(/每周([一二三四五六日天、和]+)/);
+	if (/每个工作日/.test(text)) return {
+		matched: "每个工作日",
+		rule: {
+			frequency: "weekly",
+			interval: 1,
+			byWeekday: [
+				1,
+				2,
+				3,
+				4,
+				5
+			],
+			hour: time.hour,
+			minute: time.minute,
+			startAt
+		}
+	};
+	const weekly = text.match(/每周((?:周?[一二三四五六日天][、和]?)+)/);
 	if (weekly) return {
 		matched: weekly[0],
 		rule: {
@@ -6836,7 +7692,18 @@ function parseRecurrence(text, now, timezone) {
 			startAt
 		}
 	};
-	const monthly = text.match(/每月(\d{1,2})号/);
+	if (/每月最后一天/.test(text)) return {
+		matched: "每月最后一天",
+		rule: {
+			frequency: "monthly",
+			interval: 1,
+			isLastDayOfMonth: true,
+			hour: time.hour,
+			minute: time.minute,
+			startAt
+		}
+	};
+	const monthly = text.match(/每月(0?[1-9]|[12]\d|3[01])号/);
 	if (monthly) return {
 		matched: monthly[0],
 		rule: {
@@ -6850,14 +7717,16 @@ function parseRecurrence(text, now, timezone) {
 	};
 }
 function extractTitle(text, matchedText) {
-	return [
+	const removable = [
 		...matchedText,
 		"提醒我",
 		"提醒一下",
 		"记得",
 		"别忘了",
 		"到时候叫我"
-	].filter(Boolean).reduce((value, part) => value.replace(part, ""), text).replace(/[，。,.！!]/g, "").trim() || text;
+	].filter(Boolean);
+	removable.sort((left, right) => right.length - left.length);
+	return removable.reduce((value, part) => value.replace(part, ""), text).replace(/[，。,.！!]/g, "").trim() || text;
 }
 function toUtc(date, hour, minute, timezone) {
 	return fromZonedTime(new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute), timezone).toISOString();
@@ -6886,7 +7755,10 @@ var ReminderService = class {
 		return parseChineseReminder(input.text, /* @__PURE__ */ new Date(), input.timezone);
 	}
 	create(input) {
-		return this.repository.createOnce(input);
+		return input.recurrence ? this.repository.createRecurring({
+			...input,
+			recurrence: input.recurrence
+		}) : this.repository.createOnce(input);
 	}
 	listAgenda(query) {
 		return this.repository.listAgenda(query);
@@ -6895,6 +7767,7 @@ var ReminderService = class {
 		return this.repository.claimDue(now);
 	}
 	recoverMissed(now, policy) {
+		this.repository.ensureRecurringSchedules(now);
 		return this.repository.recoverMissed(now, policy);
 	}
 	getNextScheduled() {
@@ -6908,6 +7781,12 @@ var ReminderService = class {
 	}
 	snooze(instanceId, minutes) {
 		return this.repository.snooze(instanceId, minutes);
+	}
+	listRules(itemId) {
+		return this.repository.listRules(itemId);
+	}
+	updateRecurring(ruleId, action) {
+		return this.repository.updateRecurring(ruleId, action);
 	}
 };
 //#endregion
@@ -7458,6 +8337,7 @@ function startDesktopApplication() {
 	const logger = new LocalLogger(userDataPath);
 	logger.initialize();
 	const database = new SqliteDatabase(logger);
+	let automaticBackupScheduler;
 	let reminderScheduler;
 	let settingsService;
 	let windowManager;
@@ -7498,7 +8378,10 @@ function startDesktopApplication() {
 				closeBehavior: "tray",
 				confirmBeforeClose: process.platform !== "darwin",
 				notificationSound: true,
-				missedReminderPolicy: "last-24-hours"
+				missedReminderPolicy: "last-24-hours",
+				automaticBackupEnabled: false,
+				automaticBackupFrequency: null,
+				automaticBackupRetention: null
 			},
 			shortcut: settingsService?.getShortcutStatus() ?? {
 				accelerator: DEFAULT_QUICK_CAPTURE_SHORTCUT,
@@ -7511,8 +8394,10 @@ function startDesktopApplication() {
 		});
 		const databaseHealth = database.getHealth();
 		const dataSafetyService = new DataSafetyService(connection, databaseHealth.path, userDataPath, app.getVersion(), databaseHealth.schemaVersion, logger);
+		automaticBackupScheduler = new AutomaticBackupScheduler(dataSafetyService, settingsService, logger);
 		registerIpcHandlers({
 			database,
+			automaticBackupScheduler,
 			itemService,
 			reminderService,
 			reminderScheduler,
@@ -7532,10 +8417,12 @@ function startDesktopApplication() {
 				settingsService?.initializeShortcut();
 				windowManager.synchronizeAfterDataRestore(getSettingsSnapshot());
 				reminderScheduler.start();
+				automaticBackupScheduler?.refresh();
 			}
 		});
 		reminderScheduler.start();
 		tray = createTray(windowManager, () => app.quit());
+		automaticBackupScheduler.start();
 		windowManager.createMainWindow();
 		windowManager.restoreStickyWindows();
 	});
@@ -7543,6 +8430,7 @@ function startDesktopApplication() {
 		isQuitting = true;
 		windowManager?.setQuitting();
 		reminderScheduler?.stop();
+		automaticBackupScheduler?.stop();
 		logger.info("application.stopping");
 	});
 	app.on("will-quit", () => {
