@@ -2,6 +2,7 @@
 import type {
   CreateReminderInput,
   ParseReminderInput,
+  RecurringReminderAction,
   ReminderAgendaQuery,
   ReminderParseResult,
 } from '../../../shared/reminders'
@@ -17,7 +18,9 @@ export class ReminderService {
   }
 
   create(input: CreateReminderInput) {
-    return this.repository.createOnce(input)
+    return input.recurrence
+      ? this.repository.createRecurring({ ...input, recurrence: input.recurrence })
+      : this.repository.createOnce(input)
   }
 
   listAgenda(query: ReminderAgendaQuery) {
@@ -29,6 +32,7 @@ export class ReminderService {
   }
 
   recoverMissed(now: string, policy: MissedReminderPolicy) {
+    this.repository.ensureRecurringSchedules(now)
     return this.repository.recoverMissed(now, policy)
   }
 
@@ -46,5 +50,13 @@ export class ReminderService {
 
   snooze(instanceId: string, minutes: number) {
     return this.repository.snooze(instanceId, minutes)
+  }
+
+  listRules(itemId: string) {
+    return this.repository.listRules(itemId)
+  }
+
+  updateRecurring(ruleId: string, action: RecurringReminderAction) {
+    return this.repository.updateRecurring(ruleId, action)
   }
 }

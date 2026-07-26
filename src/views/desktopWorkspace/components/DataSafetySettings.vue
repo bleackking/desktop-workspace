@@ -1,15 +1,20 @@
 <script setup lang="ts">
 /**
  * 数据与安全设置。
- * 文件读写全部由主进程处理，本组件只负责展示状态、风险确认和操作结果。
+ * 文件读写全部由主进程处理，本组件只负责展示状态、备份策略、风险确认和操作结果。
  */
-import { onMounted, ref } from 'vue'
-import { Alert, Button, Modal } from 'antdv-next'
+import { computed, onMounted, ref } from 'vue'
+import { Alert, Button, InputNumber, Modal, Select, Switch } from 'antdv-next'
 import type {
   BackupPreview,
   DataOperationResult,
   DataSafetyStatus,
 } from '../../../../shared/dataSafety'
+import type {
+  AutomaticBackupFrequency,
+  UpdateApplicationSettingsInput,
+} from '../../../../shared/settings'
+import { useApplicationStore } from '../../../stores/application'
 
 type OperationNotice = {
   type: 'success' | 'info' | 'warning' | 'error'
@@ -17,15 +22,22 @@ type OperationNotice = {
 }
 
 const dataStatus = ref<DataSafetyStatus>()
+const applicationStore = useApplicationStore()
 const selectedBackup = ref<BackupPreview>()
 const operationNotice = ref<OperationNotice>()
 const restoreModalOpen = ref(false)
 const activeOperation = ref<
-  'export' | 'select' | 'restore' | 'diagnostics' | 'open-data' | 'open-backup' | ''
+  'export' | 'markdown' | 'select' | 'restore' | 'diagnostics' | 'open-data' | 'open-backup' | ''
 >('')
 
-function formatDateTime(value: string | null | undefined) {
-  if (!value) return '尚无自动快照'
+const settings = computed(() => applicationStore.settingsSnapshot?.settings)
+const automaticBackupConfigured = computed(
+  () =>
+    Boolean(settings.value?.automaticBackupFrequency) &&
+    Boolean(settings.value?.automaticBackupRetention),
+)
+function formatDateTime(value: string | null | undefined, emptyText = '尚无自动备份') {
+  if (!value) return emptyText
   return new Intl.DateTimeFormat('zh-CN', {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -35,11 +47,7 @@ function formatDateTime(value: string | null | undefined) {
 function showOperationResult(result: DataOperationResult<unknown>) {
   operationNotice.value = {
     type:
-      result.status === 'success'
-        ? 'success'
-        : result.status === 'cancelled'
-          ? 'info'
-          : 'error',
+      result.status === 'success' ? 'success' : result.status === 'cancelled' ? 'info' : 'error',
     message: result.message,
   }
 }
@@ -55,6 +63,43 @@ async function loadStatus() {
   }
 }
 
+async function updateAutomaticBackupSetting(input: UpdateApplicationSettingsInput) {
+  try {
+    await applicationStore.updateSettings(input)
+    await loadStatus()
+  } catch {
+    operationNotice.value = {
+      type: 'error',
+      message: '自动备份设置保存失败，请稍后重试。',
+    }
+  }
+}
+
+function handleBackupFrequencyChange(value: unknown) {
+  const frequency: AutomaticBackupFrequency | null =
+    value === 'daily' || value === 'weekly' || value === 'monthly' ? value : null
+  void updateAutomaticBackupSetting({ automaticBackupFrequency: frequency })
+}
+
+function handleBackupRetentionChange(value: unknown) {
+  const retention =
+    typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
+      ? value
+      : null
+  void updateAutomaticBackupSetting({ automaticBackupRetention: retention })
+}
+
+function handleAutomaticBackupToggle(value: unknown) {
+  const enabled = Boolean(value)
+  if (enabled && !automaticBackupConfigured.value) {
+    operationNotice.value = {
+      type: 'warning',
+      message: '请先选择备份频率，并填写 1–100 的保留份数。',
+    }
+    return
+  }
+  void updateAutomaticBackupSetting({ automaticBackupEnabled: enabled })
+}
 async function exportBackup() {
   activeOperation.value = 'export'
   try {
@@ -98,12 +143,20 @@ async function restoreBackup() {
   }
 }
 
+async function exportMarkdown() {
+  activeOperation.value = 'markdown'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.exportAllMarkdown()
+    showOperationResult(result)
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
 async function exportDiagnostics() {
   activeOperation.value = 'diagnostics'
   try {
-    showOperationResult(
-      await window.desktopWorkspace.dataSafety.exportDiagnostics(),
-    )
+    showOperationResult(await window.desktopWorkspace.dataSafety.exportDiagnostics())
   } finally {
     activeOperation.value = ''
   }
@@ -135,6 +188,45 @@ onMounted(loadStatus)
       :closable="{ onClose: () => (operationNotice = undefined) }"
     />
 
+    <section class="data-card automatic-backup-card">
+      <div class="card-copy">
+        <strong>自动备份</strong>
+        <span> 默认关闭。选择频率和保留份数后开启，应用会在本地备份目录生成完整 JSON 快照。 </span>
+        <span> 最近自动备份：{{ formatDateTime(dataStatus?.recentAutomaticBackupAt) }} </span>
+      </div>
+      <div class="automatic-backup-controls">
+        <Select
+          :value="settings?.automaticBackupFrequency"
+          placeholder="选择频率"
+          :disabled="settings?.automaticBackupEnabled"
+          allow-clear
+          :options="[
+            { value: 'daily', label: '每天' },
+            { value: 'weekly', label: '每周' },
+            { value: 'monthly', label: '每月' },
+          ]"
+          @change="handleBackupFrequencyChange"
+        />
+        <InputNumber
+          :value="settings?.automaticBackupRetention"
+          :min="1"
+          :max="100"
+          :step="1"
+          placeholder="保留份数"
+          :disabled="settings?.automaticBackupEnabled"
+          @change="handleBackupRetentionChange"
+        />
+        <label class="automatic-backup-toggle">
+          <span>启用</span>
+          <Switch
+            :checked="settings?.automaticBackupEnabled"
+            :disabled="!automaticBackupConfigured && !settings?.automaticBackupEnabled"
+            @change="handleAutomaticBackupToggle"
+          />
+        </label>
+      </div>
+    </section>
+
     <section class="data-card">
       <div class="card-copy">
         <strong>完整 JSON 备份</strong>
@@ -162,6 +254,20 @@ onMounted(loadStatus)
 
     <section class="data-card">
       <div class="card-copy">
+        <strong>Markdown 批量导出</strong>
+        <span> 将所有未删除条目分别导出为 Markdown 文件，保留标题、分类、标签和时间元数据。 </span>
+      </div>
+      <Button
+        :loading="activeOperation === 'markdown'"
+        :disabled="Boolean(activeOperation && activeOperation !== 'markdown')"
+        @click="exportMarkdown"
+      >
+        导出全部 Markdown
+      </Button>
+    </section>
+
+    <section class="data-card">
+      <div class="card-copy">
         <strong>本地数据目录</strong>
         <code>{{ dataStatus?.dataDirectory || '正在读取…' }}</code>
       </div>
@@ -178,7 +284,7 @@ onMounted(loadStatus)
       <div class="card-copy">
         <strong>恢复前快照目录</strong>
         <code>{{ dataStatus?.backupDirectory || '正在读取…' }}</code>
-        <span>最近快照：{{ formatDateTime(dataStatus?.recentBackupAt) }}</span>
+        <span> 最近快照：{{ formatDateTime(dataStatus?.recentBackupAt, '尚无快照') }} </span>
       </div>
       <Button
         :loading="activeOperation === 'open-backup'"
@@ -303,6 +409,25 @@ onMounted(loadStatus)
   gap: 8px;
 }
 
+.automatic-backup-controls {
+  display: grid;
+  grid-template-columns: minmax(120px, 150px) minmax(120px, 150px) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.automatic-backup-controls :deep(.ant-input-number) {
+  width: 100%;
+}
+
+.automatic-backup-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dw-color-text-secondary);
+  font-size: 12px;
+}
+
 .restore-confirmation {
   display: grid;
   gap: 18px;
@@ -310,6 +435,7 @@ onMounted(loadStatus)
 
 .restore-confirmation dl {
   display: grid;
+
   gap: 10px;
   margin: 0;
 }
@@ -337,6 +463,11 @@ onMounted(loadStatus)
 
   .card-actions {
     justify-content: flex-start;
+  }
+
+  .automatic-backup-controls {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
   }
 }
 </style>

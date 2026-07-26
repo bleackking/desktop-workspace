@@ -27,7 +27,7 @@ function createFixture() {
     database.asConnection(),
     path.join(directory, 'desktop-workspace.db'),
     directory,
-    '0.1.0-test',
+    '1.1.0-test',
     4,
     logger,
   )

@@ -2,9 +2,13 @@
 /**
  * 提醒确认面板：自然语言解析结果只作为候选，必须由用户明确选择后才创建提醒。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Button, DatePicker, Input } from 'antdv-next'
-import type { ReminderParseResult } from '../../../../shared/reminders'
+import type {
+  RecurringReminderAction,
+  ReminderParseResult,
+  ReminderRule,
+} from '../../../../shared/reminders'
 
 const props = defineProps<{ itemId: string }>()
 const emit = defineEmits<{ created: [] }>()
@@ -18,6 +22,9 @@ const isParsing = ref(false)
 const isSaving = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
+const recurringRules = ref<ReminderRule[]>([])
+const activeRuleId = ref('')
+const isRecurringCandidate = computed(() => Boolean(parseResult.value?.recurrence))
 const hasCandidate = computed(() => Boolean(selectedAt.value))
 
 function toLocalDateTime(value: string) {
@@ -60,6 +67,27 @@ function selectParsedTime(value: string) {
   successMessage.value = ''
 }
 
+function getSelectedRecurrence() {
+  const recurrence = parseResult.value?.recurrence
+  if (!recurrence || !selectedAt.value) return undefined
+
+  const timeParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(selectedAt.value))
+  const hour = Number(timeParts.find((part) => part.type === 'hour')?.value)
+  const minute = Number(timeParts.find((part) => part.type === 'minute')?.value)
+
+  return {
+    ...recurrence,
+    hour,
+    minute,
+    startAt: selectedAt.value,
+  }
+}
+
 async function saveReminder() {
   if (!selectedAt.value) {
     errorMessage.value = '请先选择一个提醒时间。'
@@ -74,11 +102,15 @@ async function saveReminder() {
       scheduledAt: selectedAt.value,
       timezone,
       sourceText: reminderText.value.trim() || undefined,
+      recurrence: getSelectedRecurrence(),
     })
-    successMessage.value = `已设置 ${new Date(selectedAt.value).toLocaleString('zh-CN')} 的提醒。`
+    successMessage.value = isRecurringCandidate.value
+      ? '重复提醒已创建，完成当前一次不会停止后续提醒。'
+      : `已设置 ${new Date(selectedAt.value).toLocaleString('zh-CN')} 的提醒。`
     reminderText.value = ''
     parseResult.value = undefined
     selectedAt.value = ''
+    await loadRules()
     emit('created')
   } catch {
     errorMessage.value = '保存提醒失败，请稍后重试。'
@@ -86,6 +118,66 @@ async function saveReminder() {
     isSaving.value = false
   }
 }
+
+async function loadRules() {
+  recurringRules.value = (await window.desktopWorkspace.reminders.listRules(props.itemId)).filter(
+    (rule) => rule.kind === 'recurring',
+  )
+}
+
+async function updateRecurringRule(ruleId: string, action: RecurringReminderAction) {
+  activeRuleId.value = ruleId
+  errorMessage.value = ''
+  try {
+    await window.desktopWorkspace.reminders.updateRecurring(ruleId, action)
+    successMessage.value =
+      action === 'pause'
+        ? '重复提醒已暂停。'
+        : action === 'resume'
+          ? '重复提醒已恢复，并重新计算下一次时间。'
+          : '重复提醒已停止。'
+    await loadRules()
+    emit('created')
+  } catch {
+    errorMessage.value = '无法更新重复提醒，请稍后重试。'
+  } finally {
+    activeRuleId.value = ''
+  }
+}
+
+function formatRecurrence(rule: ReminderRule) {
+  const recurrence = rule.recurrence
+  if (!recurrence) return '重复提醒'
+  const time = `${String(recurrence.hour).padStart(2, '0')}:${String(recurrence.minute).padStart(
+    2,
+    '0',
+  )}`
+  if (recurrence.frequency === 'daily') return `每天 ${time}`
+  if (recurrence.frequency === 'weekly') {
+    const labels = ['日', '一', '二', '三', '四', '五', '六']
+    return `每周${(recurrence.byWeekday ?? []).map((day) => `周${labels[day]}`).join('、')} ${time}`
+  }
+  return recurrence.isLastDayOfMonth
+    ? `每月最后一天 ${time}`
+    : `每月 ${(recurrence.byMonthDay ?? []).join('、')} 号 ${time}`
+}
+
+function cancelRecurringRule(ruleId: string) {
+  if (!window.confirm('停止后不会再创建后续提醒，确认停止重复吗？')) {
+    return
+  }
+  void updateRecurringRule(ruleId, 'cancel')
+}
+watch(
+  () => props.itemId,
+  () => {
+    reminderText.value = ''
+    parseResult.value = undefined
+    selectedAt.value = ''
+    void loadRules()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -107,6 +199,9 @@ async function saveReminder() {
       <p class="parse-title">{{ parseResult.title || '提醒事项' }}</p>
       <p v-if="parseResult.warnings.length" class="parse-warning">
         {{ parseResult.warnings.join('；') }}
+      </p>
+      <p v-if="parseResult.recurrence" class="recurrence-preview">
+        将创建重复提醒，下一次触发后会自动安排后续实例。
       </p>
       <div class="candidate-list">
         <Button
@@ -138,6 +233,49 @@ async function saveReminder() {
         @change="selectManualTime"
       />
     </div>
+    <section v-if="recurringRules.length" class="recurring-rules">
+      <div class="recurring-heading">
+        <strong>当前重复提醒</strong>
+        <span>暂停不会删除规则，可随时恢复。</span>
+      </div>
+      <div v-for="rule in recurringRules" :key="rule.id" class="recurring-rule">
+        <div>
+          <strong>{{ formatRecurrence(rule) }}</strong>
+          <span>
+            {{ rule.status === 'paused' ? '已暂停' : '下次' }}
+            <template v-if="rule.status !== 'paused' && rule.nextTriggerAt">
+              {{ new Date(rule.nextTriggerAt).toLocaleString('zh-CN') }}
+            </template>
+          </span>
+        </div>
+        <div class="recurring-actions">
+          <Button
+            v-if="rule.status === 'active'"
+            size="small"
+            :loading="activeRuleId === rule.id"
+            @click="updateRecurringRule(rule.id, 'pause')"
+          >
+            暂停
+          </Button>
+          <Button
+            v-else
+            size="small"
+            :loading="activeRuleId === rule.id"
+            @click="updateRecurringRule(rule.id, 'resume')"
+          >
+            恢复
+          </Button>
+          <Button
+            danger
+            size="small"
+            :disabled="activeRuleId === rule.id"
+            @click="cancelRecurringRule(rule.id)"
+          >
+            停止重复
+          </Button>
+        </div>
+      </div>
+    </section>
     <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
     <p v-if="successMessage" class="message success">{{ successMessage }}</p>
     <Button type="primary" :disabled="!hasCandidate" :loading="isSaving" @click="saveReminder"
@@ -210,6 +348,57 @@ async function saveReminder() {
 .candidate {
   font-size: 12px;
 }
+.recurrence-preview {
+  margin: 8px 0 0;
+  color: #315fba;
+  font-size: 12px;
+}
+
+.recurring-rules {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #dce5f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.recurring-heading,
+.recurring-rule,
+.recurring-rule > div:first-child {
+  display: grid;
+}
+
+.recurring-heading,
+.recurring-rule > div:first-child {
+  gap: 3px;
+}
+
+.recurring-heading strong,
+.recurring-rule strong {
+  color: #334155;
+  font-size: 13px;
+}
+
+.recurring-heading span,
+.recurring-rule span {
+  color: #7c899a;
+  font-size: 11px;
+}
+
+.recurring-rule {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #edf1f6;
+}
+
+.recurring-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .manual-row {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);

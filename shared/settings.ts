@@ -5,6 +5,7 @@
 export type ApplicationTheme = 'system' | 'light' | 'dark'
 export type MainWindowCloseBehavior = 'tray' | 'quit'
 export type MissedReminderPolicy = 'last-24-hours' | 'all' | 'ignore'
+export type AutomaticBackupFrequency = 'daily' | 'weekly' | 'monthly'
 
 export interface ApplicationSettings {
   theme: ApplicationTheme
@@ -13,6 +14,9 @@ export interface ApplicationSettings {
   confirmBeforeClose: boolean
   notificationSound: boolean
   missedReminderPolicy: MissedReminderPolicy
+  automaticBackupEnabled: boolean
+  automaticBackupFrequency: AutomaticBackupFrequency | null
+  automaticBackupRetention: number | null
 }
 
 export type UpdateApplicationSettingsInput = Partial<ApplicationSettings>

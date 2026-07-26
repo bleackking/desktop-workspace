@@ -4,7 +4,8 @@
  */
 export type ReminderRuleKind = 'once' | 'recurring'
 export type ReminderRuleStatus = 'active' | 'paused' | 'cancelled' | 'completed'
-export type ReminderInstanceStatus = 'scheduled' | 'fired' | 'completed' | 'dismissed' | 'snoozed' | 'cancelled' | 'missed'
+export type ReminderInstanceStatus =
+  'scheduled' | 'fired' | 'completed' | 'dismissed' | 'snoozed' | 'cancelled' | 'missed'
 export type ReminderConfidence = 'high' | 'medium' | 'low'
 
 export interface RecurrenceRule {
@@ -12,12 +13,16 @@ export interface RecurrenceRule {
   interval: number
   byWeekday?: number[]
   byMonthDay?: number[]
+  isLastDayOfMonth?: boolean
   hour: number
   minute: number
   startAt: string
 }
 
-export interface ReminderParseAlternative { label: string; scheduledAt: string }
+export interface ReminderParseAlternative {
+  label: string
+  scheduledAt: string
+}
 export interface ReminderParseResult {
   matched: boolean
   title: string
@@ -46,10 +51,12 @@ export interface ReminderRule {
 
 export interface ReminderAgendaEntry {
   id: string
+  ruleId: string
   itemId: string
   title: string
   triggerAt: string
   status: ReminderInstanceStatus
+  recurring: boolean
 }
 
 export interface ReminderInstance {
@@ -64,7 +71,21 @@ export interface ReminderInstance {
   snoozedFromId: string | null
 }
 
-export interface ReminderAgendaQuery { startAt: string; endAt: string }
-export interface ParseReminderInput { text: string; timezone: string }
-export interface CreateReminderInput { itemId: string; scheduledAt: string; timezone: string; sourceText?: string; title?: string }
+export interface ReminderAgendaQuery {
+  startAt: string
+  endAt: string
+}
+export interface ParseReminderInput {
+  text: string
+  timezone: string
+}
+export interface CreateReminderInput {
+  itemId: string
+  scheduledAt: string
+  timezone: string
+  sourceText?: string
+  title?: string
+  recurrence?: RecurrenceRule
+}
 
+export type RecurringReminderAction = 'pause' | 'resume' | 'cancel'

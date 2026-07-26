@@ -25,6 +25,7 @@ export interface DataSafetyStatus {
   backupDirectory: string
   logDirectory: string
   recentBackupAt: string | null
+  recentAutomaticBackupAt: string | null
 }
 
 export type DataOperationErrorCode =
@@ -34,6 +35,7 @@ export type DataOperationErrorCode =
   | 'BACKUP_RESTORE_FAILED'
   | 'DIRECTORY_OPEN_FAILED'
   | 'DIAGNOSTIC_EXPORT_FAILED'
+  | 'MARKDOWN_EXPORT_FAILED'
   | 'UNKNOWN'
 
 export type DataOperationResult<T = never> =

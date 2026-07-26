@@ -3,6 +3,7 @@
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
 import { app, dialog, Notification, type Tray } from 'electron'
+import { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import { DataSafetyService } from '../backups/dataSafetyService'
 import { SqliteDatabase } from '../database/sqliteDatabase'
 import { registerDataSafetyIpcHandlers } from '../ipc/registerDataSafetyIpcHandlers'
@@ -42,6 +43,7 @@ export function startDesktopApplication() {
   const logger = new LocalLogger(userDataPath)
   logger.initialize()
   const database = new SqliteDatabase(logger)
+  let automaticBackupScheduler: AutomaticBackupScheduler | undefined
   let reminderScheduler: ReminderScheduler | undefined
   let settingsService: ApplicationSettingsService | undefined
   let windowManager: WindowManager | undefined
@@ -78,9 +80,7 @@ export function startDesktopApplication() {
     const connection = database.getConnection()
     const itemService = new ItemService(new ItemRepository(connection))
     const reminderService = new ReminderService(new ReminderRepository(connection))
-    const stickyWindowService = new StickyWindowService(
-      new StickyWindowRepository(connection),
-    )
+    const stickyWindowService = new StickyWindowService(new StickyWindowRepository(connection))
     settingsService = new ApplicationSettingsService(
       new SettingRepository(connection),
       DEFAULT_QUICK_CAPTURE_SHORTCUT,
@@ -88,11 +88,7 @@ export function startDesktopApplication() {
       logger,
       process.platform !== 'darwin',
     )
-    windowManager = new WindowManager(
-      settingsService,
-      stickyWindowService,
-      () => app.quit(),
-    )
+    windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit())
     windowManager.registerDisplayListeners()
     configureMacOSApplicationMenus(windowManager)
     settingsService.initializeShortcut()
@@ -106,9 +102,7 @@ export function startDesktopApplication() {
     reminderScheduler = new ReminderScheduler(
       reminderService,
       notify,
-      () =>
-        settingsService?.getApplicationSettings().missedReminderPolicy ??
-        'last-24-hours',
+      () => settingsService?.getApplicationSettings().missedReminderPolicy ?? 'last-24-hours',
       logger,
     )
     const getSettingsSnapshot = () => ({
@@ -119,6 +113,9 @@ export function startDesktopApplication() {
         confirmBeforeClose: process.platform !== 'darwin',
         notificationSound: true,
         missedReminderPolicy: 'last-24-hours' as const,
+        automaticBackupEnabled: false,
+        automaticBackupFrequency: null,
+        automaticBackupRetention: null,
       },
       shortcut: settingsService?.getShortcutStatus() ?? {
         accelerator: DEFAULT_QUICK_CAPTURE_SHORTCUT,
@@ -139,8 +136,14 @@ export function startDesktopApplication() {
       databaseHealth.schemaVersion,
       logger,
     )
+    automaticBackupScheduler = new AutomaticBackupScheduler(
+      dataSafetyService,
+      settingsService,
+      logger,
+    )
     registerIpcHandlers({
       database,
+      automaticBackupScheduler,
       itemService,
       reminderService,
       reminderScheduler,
@@ -160,10 +163,12 @@ export function startDesktopApplication() {
         settingsService?.initializeShortcut()
         windowManager.synchronizeAfterDataRestore(getSettingsSnapshot())
         reminderScheduler.start()
+        automaticBackupScheduler?.refresh()
       },
     })
     reminderScheduler.start()
     tray = createTray(windowManager, () => app.quit())
+    automaticBackupScheduler.start()
     windowManager.createMainWindow()
     windowManager.restoreStickyWindows()
   })
@@ -172,6 +177,7 @@ export function startDesktopApplication() {
     isQuitting = true
     windowManager?.setQuitting()
     reminderScheduler?.stop()
+    automaticBackupScheduler?.stop()
     logger.info('application.stopping')
   })
 

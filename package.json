@@ -2,7 +2,7 @@
   "name": "desktop-workspace",
   "description": "本地优先的桌面记录、提醒与便签工作台",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.1.0",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -59,6 +59,7 @@
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "dayjs": "^1.11.21",
+    "markdown-it": "^14.3.0",
     "pinia": "^4.0.2",
     "vue": "^3.5.39",
     "vue-router": "^5.2.0",
@@ -67,6 +68,7 @@
   "devDependencies": {
     "@antdv-next/auto-import-resolver": "^1.1.0",
     "@types/better-sqlite3": "^7.6.13",
+    "@types/markdown-it": "^14.1.2",
     "@types/node": "^24.13.2",
     "@vitejs/plugin-vue": "^6.0.7",
     "@vue/eslint-config-typescript": "^14.9.0",

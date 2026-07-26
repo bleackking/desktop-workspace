@@ -2,11 +2,7 @@
  * 预加载脚本：仅暴露共享契约中声明的最小、类型化 API。
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import {
-  IPC_CHANNELS,
-  type DesktopWorkspaceApi,
-  type WindowControlAction,
-} from '../shared/ipc'
+import { IPC_CHANNELS, type DesktopWorkspaceApi, type WindowControlAction } from '../shared/ipc'
 
 function resolveDesktopPlatform(): DesktopWorkspaceApi['app']['platform'] {
   if (process.platform === 'darwin') return 'macos'
@@ -19,8 +15,7 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     platform: resolveDesktopPlatform(),
     getHealth: () => ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
-    updateSettings: (input) =>
-      ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
+    updateSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
     onSettingsChanged: (listener) => {
       const handler = (
         _event: Electron.IpcRendererEvent,
@@ -35,23 +30,23 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationDataRestored, handler)
     },
     onMenuAction: (listener) => {
-      const handler = (
-        _event: Electron.IpcRendererEvent,
-        action: Parameters<typeof listener>[0],
-      ) => listener(action)
+      const handler = (_event: Electron.IpcRendererEvent, action: Parameters<typeof listener>[0]) =>
+        listener(action)
       ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler)
     },
+    openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.externalOpen, url),
   },
   dataSafety: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.dataSafetyStatus),
     exportBackup: () => ipcRenderer.invoke(IPC_CHANNELS.backupExport),
     selectRestoreFile: () => ipcRenderer.invoke(IPC_CHANNELS.backupSelectRestore),
-    restore: (selectionId) =>
-      ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
+    restore: (selectionId) => ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
     openDataDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryOpen),
     openBackupDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.backupDirectoryOpen),
     exportDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport),
+    exportAllMarkdown: () => ipcRenderer.invoke(IPC_CHANNELS.markdownExportAll),
+    exportItemMarkdown: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.markdownExportItem, itemId),
   },
   items: {
     list: (query) => ipcRenderer.invoke(IPC_CHANNELS.itemList, query),
@@ -67,10 +62,8 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       return () => ipcRenderer.removeListener(IPC_CHANNELS.itemChanged, handler)
     },
     onRemoved: (listener) => {
-      const handler = (
-        _event: Electron.IpcRendererEvent,
-        itemId: Parameters<typeof listener>[0],
-      ) => listener(itemId)
+      const handler = (_event: Electron.IpcRendererEvent, itemId: Parameters<typeof listener>[0]) =>
+        listener(itemId)
       ipcRenderer.on(IPC_CHANNELS.itemRemoved, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.itemRemoved, handler)
     },
@@ -89,6 +82,9 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     dismiss: (instanceId) => ipcRenderer.invoke(IPC_CHANNELS.reminderDismiss, instanceId),
     snooze: (instanceId, minutes) =>
       ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes),
+    listRules: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.reminderRulesList, itemId),
+    updateRecurring: (ruleId, action) =>
+      ipcRenderer.invoke(IPC_CHANNELS.reminderRecurringAction, ruleId, action),
   },
   quickCapture: {
     getDraft: () => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureDraftGet),
@@ -102,16 +98,14 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
   windows: {
     control: (action: WindowControlAction) =>
       ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
-    resolveClose: (decision) =>
-      ipcRenderer.invoke(IPC_CHANNELS.windowCloseDecision, decision),
+    resolveClose: (decision) => ipcRenderer.invoke(IPC_CHANNELS.windowCloseDecision, decision),
     onCloseRequested: (listener) => {
       const handler = (
         _event: Electron.IpcRendererEvent,
         defaultBehavior: Parameters<typeof listener>[0],
       ) => listener(defaultBehavior)
       ipcRenderer.on(IPC_CHANNELS.windowCloseRequested, handler)
-      return () =>
-        ipcRenderer.removeListener(IPC_CHANNELS.windowCloseRequested, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.windowCloseRequested, handler)
     },
     openQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
     hideQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),

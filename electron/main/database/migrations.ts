@@ -75,4 +75,35 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 5,
+    description: '为条目启用 FTS5 全文检索',
+    migrate(database) {
+      database.exec(`
+        CREATE VIRTUAL TABLE items_fts USING fts5(
+          title,
+          content,
+          content='items',
+          content_rowid='rowid',
+          tokenize='trigram'
+        );
+        CREATE TRIGGER items_fts_insert AFTER INSERT ON items BEGIN
+          INSERT INTO items_fts(rowid, title, content)
+          VALUES (new.rowid, new.title, new.content);
+        END;
+        CREATE TRIGGER items_fts_delete AFTER DELETE ON items BEGIN
+          INSERT INTO items_fts(items_fts, rowid, title, content)
+          VALUES ('delete', old.rowid, old.title, old.content);
+        END;
+        CREATE TRIGGER items_fts_update AFTER UPDATE OF title, content ON items BEGIN
+          INSERT INTO items_fts(items_fts, rowid, title, content)
+          VALUES ('delete', old.rowid, old.title, old.content);
+          INSERT INTO items_fts(rowid, title, content)
+          VALUES (new.rowid, new.title, new.content);
+        END;
+        INSERT INTO items_fts(rowid, title, content)
+        SELECT rowid, title, content FROM items;
+      `)
+    },
+  },
 ]

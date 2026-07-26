@@ -74,6 +74,9 @@ export class ApplicationSettingsService {
       confirmBeforeClose: this.confirmBeforeCloseByDefault,
       notificationSound: true,
       missedReminderPolicy: 'last-24-hours',
+      automaticBackupEnabled: false,
+      automaticBackupFrequency: null,
+      automaticBackupRetention: null,
     }
     if (!isRecord(stored)) return defaults
 
@@ -83,8 +86,7 @@ export class ApplicationSettingsService {
           ? stored.theme
           : defaults.theme,
       quickCaptureShortcut:
-        typeof stored.quickCaptureShortcut === 'string' &&
-        stored.quickCaptureShortcut.trim()
+        typeof stored.quickCaptureShortcut === 'string' && stored.quickCaptureShortcut.trim()
           ? stored.quickCaptureShortcut
           : defaults.quickCaptureShortcut,
       closeBehavior:
@@ -105,6 +107,22 @@ export class ApplicationSettingsService {
         stored.missedReminderPolicy === 'ignore'
           ? stored.missedReminderPolicy
           : defaults.missedReminderPolicy,
+      automaticBackupEnabled:
+        typeof stored.automaticBackupEnabled === 'boolean'
+          ? stored.automaticBackupEnabled
+          : defaults.automaticBackupEnabled,
+      automaticBackupFrequency:
+        stored.automaticBackupFrequency === 'daily' ||
+        stored.automaticBackupFrequency === 'weekly' ||
+        stored.automaticBackupFrequency === 'monthly'
+          ? stored.automaticBackupFrequency
+          : defaults.automaticBackupFrequency,
+      automaticBackupRetention:
+        Number.isInteger(stored.automaticBackupRetention) &&
+        Number(stored.automaticBackupRetention) >= 1 &&
+        Number(stored.automaticBackupRetention) <= 100
+          ? Number(stored.automaticBackupRetention)
+          : defaults.automaticBackupRetention,
     }
   }
 
@@ -113,10 +131,16 @@ export class ApplicationSettingsService {
     const requestedShortcut = input.quickCaptureShortcut?.trim()
     const nextSettings = { ...current, ...input }
 
+    if (
+      nextSettings.automaticBackupEnabled &&
+      (!nextSettings.automaticBackupFrequency || !nextSettings.automaticBackupRetention)
+    ) {
+      throw new Error('启用自动备份前必须配置频率与保留份数。')
+    }
+
     if (requestedShortcut) {
       const needsRegistration =
-        requestedShortcut !== current.quickCaptureShortcut ||
-        !this.shortcutStatus.registered
+        requestedShortcut !== current.quickCaptureShortcut || !this.shortcutStatus.registered
       if (needsRegistration) {
         const shortcutUpdated = this.registerShortcut(requestedShortcut)
         nextSettings.quickCaptureShortcut = shortcutUpdated
@@ -160,9 +184,7 @@ export class ApplicationSettingsService {
       type: stored.type === 'todo' ? 'todo' : 'note',
       categoryId: typeof stored.categoryId === 'string' ? stored.categoryId : null,
       tagIds: Array.isArray(stored.tagIds)
-        ? stored.tagIds.filter(
-            (tagId): tagId is string => typeof tagId === 'string',
-          )
+        ? stored.tagIds.filter((tagId): tagId is string => typeof tagId === 'string')
         : [],
     }
   }
@@ -180,10 +202,7 @@ export class ApplicationSettingsService {
   }
 
   private registerShortcut(accelerator: string): boolean {
-    if (
-      accelerator === this.activeShortcut &&
-      globalShortcut.isRegistered(accelerator)
-    ) {
+    if (accelerator === this.activeShortcut && globalShortcut.isRegistered(accelerator)) {
       this.shortcutStatus = { accelerator, registered: true, errorMessage: '' }
       this.logger?.info('shortcut.registration.completed', {
         accelerator,
@@ -218,8 +237,7 @@ export class ApplicationSettingsService {
       this.shortcutStatus = {
         accelerator,
         registered: false,
-        errorMessage:
-          '快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。',
+        errorMessage: '快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。',
       }
       this.logger?.error('shortcut.registration.failed', error, {
         accelerator,

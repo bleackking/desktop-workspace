@@ -6,17 +6,12 @@ import path from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '../../../shared/ipc'
-import type {
-  BackupPreview,
-  DataOperationResult,
-} from '../../../shared/dataSafety'
-import {
-  DataSafetyError,
-  type DataSafetyService,
-} from '../backups/dataSafetyService'
+import type { BackupPreview, DataOperationResult } from '../../../shared/dataSafety'
+import { DataSafetyError, type DataSafetyService } from '../backups/dataSafetyService'
 import type { LocalLogger } from '../logging/localLogger'
 
 const selectionIdSchema = z.string().uuid()
+const itemIdSchema = z.string().uuid()
 
 function getParentWindow(event: Electron.IpcMainInvokeEvent) {
   return BrowserWindow.fromWebContents(event.sender) ?? undefined
@@ -42,10 +37,7 @@ async function showOpenDialog(
     : dialog.showOpenDialog(options)
 }
 
-function createErrorResult(
-  error: unknown,
-  fallbackMessage: string,
-): DataOperationResult {
+function createErrorResult(error: unknown, fallbackMessage: string): DataOperationResult {
   if (error instanceof DataSafetyError) {
     return { status: 'error', code: error.code, message: error.message }
   }
@@ -59,8 +51,44 @@ export function registerDataSafetyIpcHandlers(options: {
   schemaVersion: number
   onRestored: () => void
 }) {
-  ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () =>
-    options.dataSafetyService.getStatus(),
+  ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () => options.dataSafetyService.getStatus())
+
+  const handleMarkdownExport = async (event: Electron.IpcMainInvokeEvent, itemId?: string) => {
+    try {
+      const result = await showOpenDialog(event, {
+        title: itemId ? '导出当前 Markdown 条目' : '批量导出 Markdown 条目',
+        buttonLabel: '选择导出目录',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      const targetDirectory = result.filePaths[0]
+      if (result.canceled || !targetDirectory) {
+        return {
+          status: 'cancelled',
+          message: '已取消 Markdown 导出。',
+        } satisfies DataOperationResult<{ exportedCount: number }>
+      }
+
+      const exported = options.dataSafetyService.exportMarkdown(targetDirectory, itemId)
+      return {
+        status: 'success',
+        message: itemId
+          ? '当前条目已导出为 Markdown。'
+          : `已导出 ${exported.exportedCount} 个 Markdown 文件。`,
+        data: exported,
+      } satisfies DataOperationResult<{ exportedCount: number }>
+    } catch (error) {
+      options.logger.error('markdown.export.failed', error)
+      return {
+        status: 'error',
+        code: 'MARKDOWN_EXPORT_FAILED',
+        message: 'Markdown 导出失败，请检查目标目录后重试。',
+      } satisfies DataOperationResult<{ exportedCount: number }>
+    }
+  }
+
+  ipcMain.handle(IPC_CHANNELS.markdownExportAll, (event) => handleMarkdownExport(event))
+  ipcMain.handle(IPC_CHANNELS.markdownExportItem, (event, itemId: unknown) =>
+    handleMarkdownExport(event, itemIdSchema.parse(itemId)),
   )
 
   ipcMain.handle(IPC_CHANNELS.backupExport, async (event) => {
@@ -69,9 +97,7 @@ export function registerDataSafetyIpcHandlers(options: {
         title: '导出完整数据备份',
         defaultPath: path.join(
           options.dataSafetyService.backupDirectory,
-          `desktop-workspace-backup-${new Date()
-            .toISOString()
-            .slice(0, 10)}.json`,
+          `desktop-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`,
         ),
         filters: [{ name: 'JSON 备份', extensions: ['json'] }],
       })
@@ -115,40 +141,29 @@ export function registerDataSafetyIpcHandlers(options: {
       } satisfies DataOperationResult<BackupPreview>
     } catch (error) {
       options.logger.error('backup.validation.failed', error)
-      return createErrorResult(
-        error,
-        '备份校验失败，当前数据未发生任何变化。',
-      )
+      return createErrorResult(error, '备份校验失败，当前数据未发生任何变化。')
     }
   })
 
-  ipcMain.handle(
-    IPC_CHANNELS.backupRestore,
-    (_event, selectionId: unknown) => {
-      try {
-        const restored = options.dataSafetyService.restoreSelected(
-          selectionIdSchema.parse(selectionId),
-        )
-        options.onRestored()
-        return {
-          status: 'success',
-          message: '数据恢复完成，恢复前快照已保存在备份目录。',
-          data: { counts: restored.counts },
-        } satisfies DataOperationResult<{ counts: BackupPreview['counts'] }>
-      } catch (error) {
-        options.logger.error('backup.restore.request-failed', error)
-        return createErrorResult(
-          error,
-          '恢复未完成，原有数据保持不变，请导出诊断日志后重试。',
-        )
-      }
-    },
-  )
+  ipcMain.handle(IPC_CHANNELS.backupRestore, (_event, selectionId: unknown) => {
+    try {
+      const restored = options.dataSafetyService.restoreSelected(
+        selectionIdSchema.parse(selectionId),
+      )
+      options.onRestored()
+      return {
+        status: 'success',
+        message: '数据恢复完成，恢复前快照已保存在备份目录。',
+        data: { counts: restored.counts },
+      } satisfies DataOperationResult<{ counts: BackupPreview['counts'] }>
+    } catch (error) {
+      options.logger.error('backup.restore.request-failed', error)
+      return createErrorResult(error, '恢复未完成，原有数据保持不变，请导出诊断日志后重试。')
+    }
+  })
 
   ipcMain.handle(IPC_CHANNELS.dataDirectoryOpen, async () => {
-    const errorMessage = await shell.openPath(
-      options.dataSafetyService.getStatus().dataDirectory,
-    )
+    const errorMessage = await shell.openPath(options.dataSafetyService.getStatus().dataDirectory)
     return errorMessage
       ? ({
           status: 'error',
@@ -162,9 +177,7 @@ export function registerDataSafetyIpcHandlers(options: {
   })
 
   ipcMain.handle(IPC_CHANNELS.backupDirectoryOpen, async () => {
-    const errorMessage = await shell.openPath(
-      options.dataSafetyService.backupDirectory,
-    )
+    const errorMessage = await shell.openPath(options.dataSafetyService.backupDirectory)
     return errorMessage
       ? ({
           status: 'error',
@@ -183,9 +196,7 @@ export function registerDataSafetyIpcHandlers(options: {
         title: '导出脱敏诊断日志',
         defaultPath: path.join(
           options.dataSafetyService.backupDirectory,
-          `desktop-workspace-diagnostics-${new Date()
-            .toISOString()
-            .slice(0, 10)}.json`,
+          `desktop-workspace-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
         ),
         filters: [{ name: 'JSON 诊断日志', extensions: ['json'] }],
       })

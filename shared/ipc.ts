@@ -50,6 +50,9 @@ export const IPC_CHANNELS = {
   dataDirectoryOpen: 'data-safety:directory:data:open',
   backupDirectoryOpen: 'data-safety:directory:backup:open',
   diagnosticExport: 'data-safety:diagnostics:export',
+  markdownExportAll: 'data-safety:markdown:export-all',
+  markdownExportItem: 'data-safety:markdown:export-item',
+  externalOpen: 'application:external:open',
   windowControl: 'window:control',
   windowCloseRequested: 'window:close-requested',
   windowCloseDecision: 'window:close-decision',
@@ -79,14 +82,13 @@ export const IPC_CHANNELS = {
   reminderComplete: 'reminders:complete',
   reminderDismiss: 'reminders:dismiss',
   reminderSnooze: 'reminders:snooze',
+  reminderRulesList: 'reminders:rules:list',
+  reminderRecurringAction: 'reminders:recurring:action',
 } as const
 
 export type MainWindowCloseAction = MainWindowCloseBehavior | 'cancel'
 export type DesktopPlatform = 'windows' | 'macos' | 'linux'
-export type ApplicationMenuAction =
-  | 'create-item'
-  | 'show-settings'
-  | 'show-today'
+export type ApplicationMenuAction = 'create-item' | 'show-settings' | 'show-today'
 
 export interface MainWindowCloseDecision {
   action: MainWindowCloseAction
@@ -107,23 +109,22 @@ export interface DesktopWorkspaceApi {
     platform: DesktopPlatform
     getHealth: () => Promise<ApplicationHealth>
     getSettings: () => Promise<ApplicationSettingsSnapshot>
-    updateSettings: (
-      input: UpdateApplicationSettingsInput,
-    ) => Promise<ApplicationSettingsSnapshot>
+    updateSettings: (input: UpdateApplicationSettingsInput) => Promise<ApplicationSettingsSnapshot>
     onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void
     onDataRestored: (listener: () => void) => () => void
     onMenuAction: (listener: (action: ApplicationMenuAction) => void) => () => void
+    openExternal: (url: string) => Promise<void>
   }
   dataSafety: {
     getStatus: () => Promise<DataSafetyStatus>
     exportBackup: () => Promise<DataOperationResult>
     selectRestoreFile: () => Promise<DataOperationResult<BackupPreview>>
-    restore: (
-      selectionId: string,
-    ) => Promise<DataOperationResult<{ counts: BackupDataCounts }>>
+    restore: (selectionId: string) => Promise<DataOperationResult<{ counts: BackupDataCounts }>>
     openDataDirectory: () => Promise<DataOperationResult>
     openBackupDirectory: () => Promise<DataOperationResult>
     exportDiagnostics: () => Promise<DataOperationResult>
+    exportAllMarkdown: () => Promise<DataOperationResult<{ exportedCount: number }>>
+    exportItemMarkdown: (itemId: string) => Promise<DataOperationResult<{ exportedCount: number }>>
   }
   items: {
     list: (query: ItemQuery) => Promise<ItemSummary[]>
@@ -148,6 +149,11 @@ export interface DesktopWorkspaceApi {
     complete: (instanceId: string) => Promise<void>
     dismiss: (instanceId: string) => Promise<void>
     snooze: (instanceId: string, minutes: number) => Promise<ReminderInstance | null>
+    listRules: (itemId: string) => Promise<ReminderRule[]>
+    updateRecurring: (
+      ruleId: string,
+      action: import('./reminders').RecurringReminderAction,
+    ) => Promise<ReminderRule>
   }
   quickCapture: {
     getDraft: () => Promise<QuickCaptureDraft>
@@ -155,17 +161,12 @@ export interface DesktopWorkspaceApi {
   }
   sticky: {
     getState: (itemId: string) => Promise<StickyWindowState>
-    updateState: (
-      itemId: string,
-      input: UpdateStickyWindowInput,
-    ) => Promise<StickyWindowState>
+    updateState: (itemId: string, input: UpdateStickyWindowInput) => Promise<StickyWindowState>
   }
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>
     resolveClose: (decision: MainWindowCloseDecision) => Promise<void>
-    onCloseRequested: (
-      listener: (defaultBehavior: MainWindowCloseBehavior) => void,
-    ) => () => void
+    onCloseRequested: (listener: (defaultBehavior: MainWindowCloseBehavior) => void) => () => void
     openQuickCapture: () => Promise<void>
     hideQuickCapture: () => Promise<void>
     openSticky: (itemId: string) => Promise<void>

@@ -4,7 +4,22 @@
  */
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import type { Category, CreateCategoryInput, CreateItemInput, CreateTagInput, ItemDetail, ItemPriority, ItemQuery, ItemStatus, ItemSummary, ItemType, Tag, TodoStatus, UpdateItemInput } from '../../../shared/items'
+import type {
+  Category,
+  CreateCategoryInput,
+  CreateItemInput,
+  CreateTagInput,
+  ItemDetail,
+  ItemPriority,
+  ItemQuery,
+  ItemStatus,
+  ItemSummary,
+  ItemType,
+  SearchHighlightSegment,
+  Tag,
+  TodoStatus,
+  UpdateItemInput,
+} from '../../../shared/items'
 
 interface ItemRow {
   id: string
@@ -26,12 +41,23 @@ interface ItemRow {
   revision: number
 }
 
+interface SearchItemRow extends ItemRow {
+  highlighted_title?: string
+  highlighted_content?: string
+  search_rank?: number
+}
+
+const HIGHLIGHT_START = '\uE000'
+const HIGHLIGHT_END = '\uE001'
+
 export class ItemRepository {
   constructor(private readonly database: Database.Database) {}
 
   list(query: ItemQuery = {}): ItemSummary[] {
     const clauses = ["i.status <> 'deleted'"]
     const parameters: (string | number)[] = []
+    const searchKeyword = query.search?.trim() ?? ''
+    const useFullTextSearch = supportsTrigramQuery(searchKeyword)
 
     if (query.status) {
       clauses.push('i.status = ?')
@@ -54,28 +80,50 @@ export class ItemRepository {
     }
     if (query.favoriteOnly) clauses.push('i.is_favorite = 1')
     if (query.tagId) {
-      clauses.push('EXISTS (SELECT 1 FROM item_tags filter_item_tag WHERE filter_item_tag.item_id = i.id AND filter_item_tag.tag_id = ?)')
+      clauses.push(
+        'EXISTS (SELECT 1 FROM item_tags filter_item_tag WHERE filter_item_tag.item_id = i.id AND filter_item_tag.tag_id = ?)',
+      )
       parameters.push(query.tagId)
     }
-    if (query.search?.trim()) {
+    if (searchKeyword && !useFullTextSearch) {
       clauses.push('(LOWER(i.title) LIKE LOWER(?) OR LOWER(i.content) LIKE LOWER(?))')
-      const keyword = `%${query.search.trim()}%`
+      const keyword = `%${searchKeyword}%`
       parameters.push(keyword, keyword)
     }
 
     const limit = Math.min(Math.max(query.limit ?? 100, 1), 500)
-    const rows = this.database.prepare(`
-      SELECT i.* FROM items i
-      WHERE ${clauses.join(' AND ')}
-      ORDER BY i.updated_at DESC
-      LIMIT ?
-    `).all(...parameters, limit) as ItemRow[]
+    const fullTextProjection = useFullTextSearch
+      ? `,
+          highlight(items_fts, 0, '${HIGHLIGHT_START}', '${HIGHLIGHT_END}') AS highlighted_title,
+          snippet(items_fts, 1, '${HIGHLIGHT_START}', '${HIGHLIGHT_END}', '?', 32) AS highlighted_content,
+          bm25(items_fts, 8.0, 1.0) AS search_rank`
+      : ''
+    const fullTextJoin = useFullTextSearch
+      ? 'INNER JOIN items_fts ON items_fts.rowid = i.rowid'
+      : ''
+    if (useFullTextSearch) {
+      clauses.push('items_fts MATCH ?')
+      parameters.push(createFtsQuery(searchKeyword))
+    }
 
-    return rows.map((row) => this.toSummary(row))
+    const rows = this.database
+      .prepare(
+        `
+      SELECT i.* ${fullTextProjection} FROM items i
+      ${fullTextJoin}
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY ${useFullTextSearch ? 'search_rank ASC,' : ''} i.updated_at DESC
+      LIMIT ?
+    `,
+      )
+      .all(...parameters, limit) as SearchItemRow[]
+
+    return rows.map((row) => this.toSummary(row, searchKeyword))
   }
 
   get(id: string): ItemDetail | null {
-    const row = this.database.prepare('SELECT * FROM items WHERE id = ?').get(id) as ItemRow | undefined
+    const row = this.database.prepare('SELECT * FROM items WHERE id = ?').get(id) as
+      ItemRow | undefined
     return row ? this.toDetail(row) : null
   }
 
@@ -86,10 +134,24 @@ export class ItemRepository {
     const todoStatus: TodoStatus = type === 'todo' ? 'pending' : null
 
     const createItem = this.database.transaction(() => {
-      this.database.prepare(`
+      this.database
+        .prepare(
+          `
         INSERT INTO items (id, type, title, content, content_format, status, todo_status, priority, category_id, is_favorite, due_at, completed_at, created_at, updated_at, revision)
         VALUES (?, ?, ?, ?, 'markdown', 'active', ?, 'none', ?, 0, ?, NULL, ?, ?, 1)
-      `).run(id, type, input.title ?? '', input.content ?? '', todoStatus, input.categoryId ?? null, input.dueAt ?? null, now, now)
+      `,
+        )
+        .run(
+          id,
+          type,
+          input.title ?? '',
+          input.content ?? '',
+          todoStatus,
+          input.categoryId ?? null,
+          input.dueAt ?? null,
+          now,
+          now,
+        )
       this.replaceTags(id, input.tagIds ?? [], now)
     })
     createItem()
@@ -106,34 +168,38 @@ export class ItemRepository {
     const now = new Date().toISOString()
     const nextType = input.type ?? current.type
     const nextTodoStatus = this.resolveTodoStatus(current, nextType, input.todoStatus)
-    const nextCompletedAt = nextTodoStatus === 'completed' ? current.completedAt ?? now : null
+    const nextCompletedAt = nextTodoStatus === 'completed' ? (current.completedAt ?? now) : null
     const nextStatus = input.status ?? current.status
-    const nextArchivedAt = nextStatus === 'archived' ? current.archivedAt ?? now : null
+    const nextArchivedAt = nextStatus === 'archived' ? (current.archivedAt ?? now) : null
     const nextPriority = input.priority ?? current.priority
     const nextFavorite = input.isFavorite ?? current.isFavorite
     const nextCategoryId = input.categoryId === undefined ? current.categoryId : input.categoryId
     const nextDueAt = input.dueAt === undefined ? current.dueAt : input.dueAt
 
     const updateItem = this.database.transaction(() => {
-      this.database.prepare(`
+      this.database
+        .prepare(
+          `
         UPDATE items
         SET type = ?, title = ?, content = ?, status = ?, todo_status = ?, priority = ?, category_id = ?, is_favorite = ?, due_at = ?, completed_at = ?, archived_at = ?, updated_at = ?, revision = revision + 1
         WHERE id = ?
-      `).run(
-        nextType,
-        input.title ?? current.title,
-        input.content ?? current.content,
-        nextStatus,
-        nextTodoStatus,
-        nextPriority,
-        nextCategoryId,
-        nextFavorite ? 1 : 0,
-        nextDueAt,
-        nextCompletedAt,
-        nextStatus === 'active' ? null : nextArchivedAt,
-        now,
-        id,
-      )
+      `,
+        )
+        .run(
+          nextType,
+          input.title ?? current.title,
+          input.content ?? current.content,
+          nextStatus,
+          nextTodoStatus,
+          nextPriority,
+          nextCategoryId,
+          nextFavorite ? 1 : 0,
+          nextDueAt,
+          nextCompletedAt,
+          nextStatus === 'active' ? null : nextArchivedAt,
+          now,
+          id,
+        )
       if (input.tagIds) this.replaceTags(id, input.tagIds, now)
     })
     updateItem()
@@ -143,50 +209,104 @@ export class ItemRepository {
 
   softDelete(id: string) {
     const now = new Date().toISOString()
-    this.database.prepare(`
+    this.database
+      .prepare(
+        `
       UPDATE items SET status = 'deleted', deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?
-    `).run(now, now, id)
+    `,
+      )
+      .run(now, now, id)
   }
 
   restore(id: string): ItemDetail {
     const now = new Date().toISOString()
-    this.database.prepare(`
+    this.database
+      .prepare(
+        `
       UPDATE items SET status = 'active', deleted_at = NULL, archived_at = NULL, updated_at = ?, revision = revision + 1 WHERE id = ?
-    `).run(now, id)
+    `,
+      )
+      .run(now, id)
     return this.requireItem(id)
   }
 
   listCategories(): Category[] {
-    return this.database.prepare('SELECT id, name, color, sort_order, created_at, updated_at FROM categories ORDER BY sort_order ASC, name ASC').all().map((row) => {
-      const value = row as { id: string; name: string; color: string; sort_order: number; created_at: string; updated_at: string }
-      return { id: value.id, name: value.name, color: value.color, sortOrder: value.sort_order, createdAt: value.created_at, updatedAt: value.updated_at }
-    })
+    return this.database
+      .prepare(
+        'SELECT id, name, color, sort_order, created_at, updated_at FROM categories ORDER BY sort_order ASC, name ASC',
+      )
+      .all()
+      .map((row) => {
+        const value = row as {
+          id: string
+          name: string
+          color: string
+          sort_order: number
+          created_at: string
+          updated_at: string
+        }
+        return {
+          id: value.id,
+          name: value.name,
+          color: value.color,
+          sortOrder: value.sort_order,
+          createdAt: value.created_at,
+          updatedAt: value.updated_at,
+        }
+      })
   }
 
   createCategory(input: CreateCategoryInput): Category {
     const now = new Date().toISOString()
     const id = randomUUID()
-    const maximumOrder = this.database.prepare('SELECT COALESCE(MAX(sort_order), 0) AS value FROM categories').get() as { value: number }
-    this.database.prepare(`
+    const maximumOrder = this.database
+      .prepare('SELECT COALESCE(MAX(sort_order), 0) AS value FROM categories')
+      .get() as { value: number }
+    this.database
+      .prepare(
+        `
       INSERT INTO categories (id, name, color, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, input.name.trim(), input.color, maximumOrder.value + 1, now, now)
+    `,
+      )
+      .run(id, input.name.trim(), input.color, maximumOrder.value + 1, now, now)
     return this.listCategories().find((category) => category.id === id) as Category
   }
 
   listTags(): Tag[] {
-    return this.database.prepare('SELECT id, name, color, created_at, updated_at FROM tags ORDER BY name COLLATE NOCASE ASC').all().map((row) => {
-      const value = row as { id: string; name: string; color: string | null; created_at: string; updated_at: string }
-      return { id: value.id, name: value.name, color: value.color, createdAt: value.created_at, updatedAt: value.updated_at }
-    })
+    return this.database
+      .prepare(
+        'SELECT id, name, color, created_at, updated_at FROM tags ORDER BY name COLLATE NOCASE ASC',
+      )
+      .all()
+      .map((row) => {
+        const value = row as {
+          id: string
+          name: string
+          color: string | null
+          created_at: string
+          updated_at: string
+        }
+        return {
+          id: value.id,
+          name: value.name,
+          color: value.color,
+          createdAt: value.created_at,
+          updatedAt: value.updated_at,
+        }
+      })
   }
 
   createTag(input: CreateTagInput): Tag {
     const now = new Date().toISOString()
     const name = input.name.trim()
     const id = randomUUID()
-    this.database.prepare(`
+    this.database
+      .prepare(
+        `
       INSERT INTO tags (id, name, normalized_name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, name, name.toLocaleLowerCase(), input.color ?? null, now, now)
+    `,
+      )
+      .run(id, name, name.toLocaleLowerCase(), input.color ?? null, now, now)
     return this.listTags().find((tag) => tag.id === id) as Tag
   }
 
@@ -200,44 +320,150 @@ export class ItemRepository {
     const uniqueTagIds = [...new Set(tagIds)]
     if (uniqueTagIds.length) {
       const placeholders = uniqueTagIds.map(() => '?').join(', ')
-      const count = this.database.prepare(`SELECT COUNT(*) AS count FROM tags WHERE id IN (${placeholders})`).get(...uniqueTagIds) as { count: number }
+      const count = this.database
+        .prepare(`SELECT COUNT(*) AS count FROM tags WHERE id IN (${placeholders})`)
+        .get(...uniqueTagIds) as { count: number }
       if (count.count !== uniqueTagIds.length) throw new Error('关联标签不存在。')
     }
     this.database.prepare('DELETE FROM item_tags WHERE item_id = ?').run(itemId)
-    const insertTag = this.database.prepare('INSERT INTO item_tags (item_id, tag_id, created_at) VALUES (?, ?, ?)')
+    const insertTag = this.database.prepare(
+      'INSERT INTO item_tags (item_id, tag_id, created_at) VALUES (?, ?, ?)',
+    )
     uniqueTagIds.forEach((tagId) => insertTag.run(itemId, tagId, now))
   }
 
-  private resolveTodoStatus(current: ItemDetail, nextType: ItemType, requestedStatus: TodoStatus | undefined): TodoStatus {
+  private resolveTodoStatus(
+    current: ItemDetail,
+    nextType: ItemType,
+    requestedStatus: TodoStatus | undefined,
+  ): TodoStatus {
     if (nextType === 'note') return null
     if (requestedStatus !== undefined) return requestedStatus
-    return current.type === 'todo' ? current.todoStatus ?? 'pending' : 'pending'
+    return current.type === 'todo' ? (current.todoStatus ?? 'pending') : 'pending'
   }
 
   private toDetail(row: ItemRow): ItemDetail {
     return {
-      id: row.id, type: row.type, title: row.title, content: row.content, contentFormat: row.content_format,
-      status: row.status, todoStatus: row.todo_status, priority: row.priority, categoryId: row.category_id,
-      isFavorite: Boolean(row.is_favorite), dueAt: row.due_at, completedAt: row.completed_at,
-      createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
-      deletedAt: row.deleted_at, revision: row.revision, tags: this.getItemTags(row.id),
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      content: row.content,
+      contentFormat: row.content_format,
+      status: row.status,
+      todoStatus: row.todo_status,
+      priority: row.priority,
+      categoryId: row.category_id,
+      isFavorite: Boolean(row.is_favorite),
+      dueAt: row.due_at,
+      completedAt: row.completed_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      archivedAt: row.archived_at,
+      deletedAt: row.deleted_at,
+      revision: row.revision,
+      tags: this.getItemTags(row.id),
     }
   }
 
-  private toSummary(row: ItemRow): ItemSummary {
+  private toSummary(row: SearchItemRow, searchKeyword = ''): ItemSummary {
     const detail = this.toDetail(row)
-    const contentPreview = detail.content.replace(/\s+/g, ' ').trim().slice(0, 120)
-    return { ...detail, contentPreview }
+    const highlightedContent = row.highlighted_content?.replace(/\s+/g, ' ').trim()
+    const contentPreview = highlightedContent
+      ? stripHighlightMarkers(highlightedContent)
+      : detail.content.replace(/\s+/g, ' ').trim().slice(0, 120)
+    const summary: ItemSummary = { ...detail, contentPreview }
+    if (searchKeyword) {
+      summary.searchHighlight = {
+        title: row.highlighted_title
+          ? parseHighlightSegments(row.highlighted_title)
+          : createHighlightSegments(detail.title, searchKeyword),
+        contentPreview: highlightedContent
+          ? parseHighlightSegments(highlightedContent)
+          : createHighlightSegments(contentPreview, searchKeyword),
+      }
+    }
+    return summary
   }
 
   private getItemTags(itemId: string): Tag[] {
-    return this.database.prepare(`
+    return this.database
+      .prepare(
+        `
       SELECT t.id, t.name, t.color, t.created_at, t.updated_at FROM tags t
       INNER JOIN item_tags item_tag ON item_tag.tag_id = t.id WHERE item_tag.item_id = ? ORDER BY t.name COLLATE NOCASE
-    `).all(itemId).map((row) => {
-      const value = row as { id: string; name: string; color: string | null; created_at: string; updated_at: string }
-      return { id: value.id, name: value.name, color: value.color, createdAt: value.created_at, updatedAt: value.updated_at }
-    })
+    `,
+      )
+      .all(itemId)
+      .map((row) => {
+        const value = row as {
+          id: string
+          name: string
+          color: string | null
+          created_at: string
+          updated_at: string
+        }
+        return {
+          id: value.id,
+          name: value.name,
+          color: value.color,
+          createdAt: value.created_at,
+          updatedAt: value.updated_at,
+        }
+      })
   }
 }
 
+function supportsTrigramQuery(keyword: string) {
+  if (!keyword) return false
+  return keyword
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((term) => [...term].length >= 3)
+}
+
+function createFtsQuery(keyword: string) {
+  return keyword
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((term) => `"${term.replace(/"/g, '""')}"`)
+    .join(' AND ')
+}
+
+function stripHighlightMarkers(value: string) {
+  return value.replaceAll(HIGHLIGHT_START, '').replaceAll(HIGHLIGHT_END, '')
+}
+
+function parseHighlightSegments(value: string): SearchHighlightSegment[] {
+  const segments: SearchHighlightSegment[] = []
+  let highlighted = false
+  let cursor = 0
+
+  for (let index = 0; index < value.length; index += 1) {
+    const marker = value[index]
+    if (marker !== HIGHLIGHT_START && marker !== HIGHLIGHT_END) continue
+    if (index > cursor) segments.push({ text: value.slice(cursor, index), highlighted })
+    highlighted = marker === HIGHLIGHT_START
+    cursor = index + 1
+  }
+  if (cursor < value.length) segments.push({ text: value.slice(cursor), highlighted })
+  return segments
+}
+
+function createHighlightSegments(value: string, keyword: string): SearchHighlightSegment[] {
+  if (!value || !keyword) return value ? [{ text: value, highlighted: false }] : []
+  const normalizedValue = value.toLocaleLowerCase()
+  const normalizedKeyword = keyword.toLocaleLowerCase()
+  const segments: SearchHighlightSegment[] = []
+  let cursor = 0
+  let matchIndex = normalizedValue.indexOf(normalizedKeyword)
+
+  while (matchIndex >= 0) {
+    if (matchIndex > cursor)
+      segments.push({ text: value.slice(cursor, matchIndex), highlighted: false })
+    segments.push({ text: value.slice(matchIndex, matchIndex + keyword.length), highlighted: true })
+    cursor = matchIndex + keyword.length
+    matchIndex = normalizedValue.indexOf(normalizedKeyword, cursor)
+  }
+  if (cursor < value.length) segments.push({ text: value.slice(cursor), highlighted: false })
+  return segments.length ? segments : [{ text: value, highlighted: false }]
+}

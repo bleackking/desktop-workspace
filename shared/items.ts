@@ -47,6 +47,15 @@ export interface ItemDetail {
 
 export interface ItemSummary extends Omit<ItemDetail, 'content'> {
   contentPreview: string
+  searchHighlight?: {
+    title: SearchHighlightSegment[]
+    contentPreview: SearchHighlightSegment[]
+  }
+}
+
+export interface SearchHighlightSegment {
+  text: string
+  highlighted: boolean
 }
 
 export interface ItemQuery {

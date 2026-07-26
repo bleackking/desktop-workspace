@@ -10,9 +10,12 @@ import type {
   ReminderAgendaQuery,
   ReminderInstance,
   ReminderInstanceStatus,
+  RecurrenceRule,
+  RecurringReminderAction,
   ReminderRule,
 } from '../../../shared/reminders'
 import type { MissedReminderPolicy } from '../../../shared/settings'
+import { getNextRecurrenceAt } from '../reminders/recurrenceCalculator'
 
 export interface DueReminder extends ReminderInstance {
   title: string
@@ -45,46 +48,160 @@ export class ReminderRepository {
         .prepare(
           `INSERT INTO reminder_instances (id,rule_id,item_id,trigger_at,status,notification_key,created_at,updated_at) VALUES (?,?,?,?,'scheduled',?,?,?)`,
         )
-        .run(
-          instanceId,
-          ruleId,
-          input.itemId,
-          input.scheduledAt,
-          notificationKey,
-          now,
-          now,
-        )
+        .run(instanceId, ruleId, input.itemId, input.scheduledAt, notificationKey, now, now)
     })
     create()
     return this.getRule(ruleId) as ReminderRule
   }
 
+  createRecurring(input: CreateReminderInput & { recurrence: RecurrenceRule }): ReminderRule {
+    const now = new Date()
+    const nowIso = now.toISOString()
+    const ruleId = randomUUID()
+    const recurrence = { ...input.recurrence }
+    const nextTriggerAt = getNextRecurrenceAt(
+      recurrence,
+      input.timezone,
+      new Date(now.getTime() - 1),
+    )
+    if (!nextTriggerAt) throw new Error('无法计算周期提醒的下一次触发时间。')
+
+    const create = this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO reminder_rules (
+            id,item_id,kind,timezone,scheduled_at,recurrence_json,status,
+            source_text,next_trigger_at,created_at,updated_at
+          ) VALUES (?,?,'recurring',?,NULL,?,'active',?,?,?,?)`,
+        )
+        .run(
+          ruleId,
+          input.itemId,
+          input.timezone,
+          JSON.stringify(recurrence),
+          input.sourceText ?? null,
+          nextTriggerAt,
+          nowIso,
+          nowIso,
+        )
+      this.insertRecurringInstance(ruleId, input.itemId, nextTriggerAt, nowIso)
+    })
+    create()
+    return this.requireRule(ruleId)
+  }
   listAgenda(query: ReminderAgendaQuery): ReminderAgendaEntry[] {
     const rows = this.database
-      .prepare(`
-        SELECT reminder_instances.id, reminder_instances.item_id,
+      .prepare(
+        `
+        SELECT reminder_instances.id, reminder_instances.rule_id, reminder_instances.item_id,
           reminder_instances.trigger_at, reminder_instances.status,
-          items.title, items.content
+          reminder_rules.kind, items.title, items.content
         FROM reminder_instances
         INNER JOIN items ON items.id = reminder_instances.item_id
+        INNER JOIN reminder_rules ON reminder_rules.id = reminder_instances.rule_id
         WHERE (
           reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
           AND reminder_instances.status IN ('scheduled', 'fired')
         ) OR reminder_instances.status = 'missed'
         ORDER BY reminder_instances.trigger_at ASC
         LIMIT 100
-      `)
+      `,
+      )
       .all(query.startAt, query.endAt) as Record<string, unknown>[]
 
     return rows.map((row) => ({
       id: String(row.id),
+      ruleId: String(row.rule_id),
       itemId: String(row.item_id),
       title: String(row.title || row.content || '提醒事项'),
       triggerAt: String(row.trigger_at),
       status: row.status as ReminderInstanceStatus,
+      recurring: row.kind === 'recurring',
     }))
   }
 
+  listRules(itemId: string): ReminderRule[] {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM reminder_rules
+         WHERE item_id = ? AND status <> 'cancelled'
+         ORDER BY created_at DESC`,
+      )
+      .all(itemId) as Record<string, unknown>[]
+    return rows.map((row) => this.toRule(row))
+  }
+
+  updateRecurring(ruleId: string, action: RecurringReminderAction): ReminderRule {
+    const current = this.requireRule(ruleId)
+    if (current.kind !== 'recurring' || !current.recurrence) {
+      throw new Error('该提醒不是可管理的周期规则。')
+    }
+    if (current.status === 'cancelled' && action !== 'cancel') {
+      throw new Error('已停止的周期提醒不能恢复。')
+    }
+
+    const now = new Date()
+    const nowIso = now.toISOString()
+    const update = this.database.transaction(() => {
+      if (action === 'pause' || action === 'cancel') {
+        const status = action === 'pause' ? 'paused' : 'cancelled'
+        this.database
+          .prepare(
+            `UPDATE reminder_rules
+             SET status = ?, next_trigger_at = NULL, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(status, nowIso, ruleId)
+        this.database
+          .prepare(
+            `UPDATE reminder_instances
+             SET status = 'cancelled', handled_at = ?, updated_at = ?
+             WHERE rule_id = ? AND status = 'scheduled'`,
+          )
+          .run(nowIso, nowIso, ruleId)
+        return
+      }
+
+      const nextTriggerAt = getNextRecurrenceAt(current.recurrence, current.timezone, now)
+      if (!nextTriggerAt) throw new Error('无法恢复该周期提醒。')
+      this.database
+        .prepare(
+          `UPDATE reminder_rules
+           SET status = 'active', next_trigger_at = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(nextTriggerAt, nowIso, ruleId)
+      this.insertRecurringInstance(ruleId, current.itemId, nextTriggerAt, nowIso)
+    })
+    update()
+    return this.requireRule(ruleId)
+  }
+
+  ensureRecurringSchedules(nowIso: string) {
+    const now = new Date(nowIso)
+    const rules = this.database
+      .prepare("SELECT * FROM reminder_rules WHERE kind = 'recurring' AND status = 'active'")
+      .all() as Record<string, unknown>[]
+
+    for (const row of rules) {
+      const rule = this.toRule(row)
+      if (!rule.recurrence) continue
+      const futureInstance = this.database
+        .prepare(
+          `SELECT 1 FROM reminder_instances
+           WHERE rule_id = ? AND status = 'scheduled' AND trigger_at > ? LIMIT 1`,
+        )
+        .get(rule.id, nowIso)
+      if (futureInstance) continue
+
+      const nextTriggerAt = getNextRecurrenceAt(rule.recurrence, rule.timezone, now)
+      if (!nextTriggerAt) continue
+      this.insertRecurringInstance(rule.id, rule.itemId, nextTriggerAt, nowIso)
+      this.database
+        .prepare('UPDATE reminder_rules SET next_trigger_at = ?, updated_at = ? WHERE id = ?')
+        .run(nextTriggerAt, nowIso, rule.id)
+    }
+  }
   getNextScheduled(): ReminderInstance | null {
     const row = this.database
       .prepare(
@@ -112,6 +229,9 @@ export class ReminderRepository {
       const updated = claim.run(now, now, row.id)
       if (!updated.changes) return []
       const instance = this.toInstance(row)
+      if (!instance.snoozedFromId) {
+        this.scheduleNextRecurringInstance(instance.ruleId, instance.triggerAt, now)
+      }
       return [
         {
           ...instance,
@@ -125,9 +245,7 @@ export class ReminderRepository {
 
   recoverMissed(now: string, policy: MissedReminderPolicy): ReminderInstance[] {
     const rows = this.database
-      .prepare(
-        `SELECT * FROM reminder_instances WHERE status = 'scheduled' AND trigger_at < ?`,
-      )
+      .prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' AND trigger_at < ?`)
       .all(now) as Record<string, unknown>[]
     const cutoff = Date.parse(now) - 24 * 60 * 60 * 1000
     const markMissed = this.database.prepare(
@@ -157,10 +275,7 @@ export class ReminderRepository {
     return recover()
   }
 
-  handle(
-    instanceId: string,
-    status: Extract<ReminderInstanceStatus, 'completed' | 'dismissed'>,
-  ) {
+  handle(instanceId: string, status: Extract<ReminderInstanceStatus, 'completed' | 'dismissed'>) {
     const now = new Date().toISOString()
     this.database
       .prepare(
@@ -195,30 +310,61 @@ export class ReminderRepository {
             notification_key,created_at,updated_at
           ) VALUES (?,?,?,?,'scheduled',?,?,?,?)`,
         )
-        .run(
-          id,
-          source.rule_id,
-          source.item_id,
-          triggerAt,
-          instanceId,
-          randomUUID(),
-          now,
-          now,
-        )
+        .run(id, source.rule_id, source.item_id, triggerAt, instanceId, randomUUID(), now, now)
     })
     snooze()
     return this.getInstance(id)
   }
 
+  private scheduleNextRecurringInstance(ruleId: string, afterTriggerAt: string, nowIso: string) {
+    const rule = this.getRule(ruleId)
+    if (rule?.kind !== 'recurring' || rule.status !== 'active' || !rule.recurrence) {
+      return
+    }
+    const nextTriggerAt = getNextRecurrenceAt(
+      rule.recurrence,
+      rule.timezone,
+      new Date(afterTriggerAt),
+    )
+    if (!nextTriggerAt) return
+    this.insertRecurringInstance(rule.id, rule.itemId, nextTriggerAt, nowIso)
+    this.database
+      .prepare('UPDATE reminder_rules SET next_trigger_at = ?, updated_at = ? WHERE id = ?')
+      .run(nextTriggerAt, nowIso, rule.id)
+  }
+
+  private insertRecurringInstance(
+    ruleId: string,
+    itemId: string,
+    triggerAt: string,
+    nowIso: string,
+  ) {
+    this.database
+      .prepare(
+        `INSERT INTO reminder_instances (
+          id,rule_id,item_id,trigger_at,status,notification_key,created_at,updated_at
+        ) VALUES (?,?,?,?,'scheduled',?,?,?)
+        ON CONFLICT(notification_key) DO UPDATE SET
+          status = 'scheduled',
+          handled_at = NULL,
+          updated_at = excluded.updated_at
+        WHERE reminder_instances.status = 'cancelled'`,
+      )
+      .run(randomUUID(), ruleId, itemId, triggerAt, `${ruleId}:${triggerAt}`, nowIso, nowIso)
+  }
+
+  private requireRule(id: string): ReminderRule {
+    const rule = this.getRule(id)
+    if (!rule) throw new Error('提醒规则不存在。')
+    return rule
+  }
   private getRule(id: string): ReminderRule | null {
     const row = this.database.prepare('SELECT * FROM reminder_rules WHERE id = ?').get(id)
     return row ? this.toRule(row as Record<string, unknown>) : null
   }
 
   private getInstance(id: string): ReminderInstance | null {
-    const row = this.database
-      .prepare('SELECT * FROM reminder_instances WHERE id = ?')
-      .get(id)
+    const row = this.database.prepare('SELECT * FROM reminder_instances WHERE id = ?').get(id)
     return row ? this.toInstance(row as Record<string, unknown>) : null
   }
 
@@ -229,7 +375,7 @@ export class ReminderRepository {
       kind: row.kind as ReminderRule['kind'],
       timezone: String(row.timezone),
       scheduledAt: row.scheduled_at as string | null,
-      recurrence: null,
+      recurrence: parseRecurrence(row.recurrence_json),
       status: row.status as ReminderRule['status'],
       sourceText: row.source_text as string | null,
       nextTriggerAt: row.next_trigger_at as string | null,
@@ -250,5 +396,21 @@ export class ReminderRepository {
       handledAt: row.handled_at as string | null,
       snoozedFromId: row.snoozed_from_id as string | null,
     }
+  }
+}
+
+function parseRecurrence(value: unknown): RecurrenceRule | null {
+  if (typeof value !== 'string' || !value) return null
+  try {
+    const parsed = JSON.parse(value) as RecurrenceRule
+    if (
+      !['daily', 'weekly', 'monthly'].includes(parsed.frequency) ||
+      !Number.isInteger(parsed.interval) ||
+      !parsed.startAt
+    )
+      return null
+    return parsed
+  } catch {
+    return null
   }
 }

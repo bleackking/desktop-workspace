@@ -2,13 +2,11 @@
  * IPC 处理器注册。
  * 请求在边界处做运行时校验，避免渲染进程构造未定义的窗口操作与数据结构。
  */
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
-import {
-  IPC_CHANNELS,
-  type ApplicationHealth,
-} from '../../../shared/ipc'
+import { IPC_CHANNELS, type ApplicationHealth } from '../../../shared/ipc'
 import type { ApplicationSettingsSnapshot } from '../../../shared/settings'
+import type { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import type { SqliteDatabase } from '../database/sqliteDatabase'
 import type { ReminderScheduler } from '../reminders/reminderScheduler'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
@@ -70,7 +68,11 @@ const createCategorySchema = z
 const createTagSchema = z
   .object({
     name: z.string().trim().min(1).max(50),
-    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .nullable()
+      .optional(),
   })
   .strict()
 const reminderAgendaSchema = z
@@ -89,9 +91,34 @@ const createReminderSchema = z
     timezone: z.string().trim().min(1).max(100),
     sourceText: z.string().max(500).optional(),
     title: z.string().max(300).optional(),
+    recurrence: z
+      .object({
+        frequency: z.enum(['daily', 'weekly', 'monthly']),
+        interval: z.number().int().min(1).max(365),
+        byWeekday: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+        byMonthDay: z.array(z.number().int().min(1).max(31)).max(31).optional(),
+        isLastDayOfMonth: z.boolean().optional(),
+        hour: z.number().int().min(0).max(23),
+        minute: z.number().int().min(0).max(59),
+        startAt: z.string().datetime(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-const snoozeReminderSchema = z.number().int().min(1).max(24 * 60)
+const recurringReminderActionSchema = z.enum(['pause', 'resume', 'cancel'])
+const externalUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => {
+    const protocol = new URL(value).protocol
+    return protocol === 'https:' || protocol === 'http:' || protocol === 'mailto:'
+  })
+const snoozeReminderSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(24 * 60)
 const applicationSettingsSchema = z
   .object({
     theme: z.enum(['system', 'light', 'dark']).optional(),
@@ -100,6 +127,9 @@ const applicationSettingsSchema = z
     confirmBeforeClose: z.boolean().optional(),
     notificationSound: z.boolean().optional(),
     missedReminderPolicy: z.enum(['last-24-hours', 'all', 'ignore']).optional(),
+    automaticBackupEnabled: z.boolean().optional(),
+    automaticBackupFrequency: z.enum(['daily', 'weekly', 'monthly']).nullable().optional(),
+    automaticBackupRetention: z.number().int().min(1).max(100).nullable().optional(),
   })
   .strict()
 const quickCaptureDraftSchema = z
@@ -120,6 +150,7 @@ const stickyStateUpdateSchema = z
   .strict()
 
 export function registerIpcHandlers(options: {
+  automaticBackupScheduler: AutomaticBackupScheduler
   database: SqliteDatabase
   itemService: ItemService
   reminderService: ReminderService
@@ -139,8 +170,12 @@ export function registerIpcHandlers(options: {
     }
   })
   ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot())
+  ipcMain.handle(IPC_CHANNELS.externalOpen, (_event, url: unknown) =>
+    shell.openExternal(externalUrlSchema.parse(url)),
+  )
   ipcMain.handle(IPC_CHANNELS.applicationSettingsUpdate, (_event, input: unknown) => {
     options.settingsService.updateApplicationSettings(applicationSettingsSchema.parse(input))
+    options.automaticBackupScheduler.refresh()
     const snapshot = options.getSettingsSnapshot()
     options.windowManager.broadcastSettingsChanged(snapshot)
     return snapshot
@@ -179,13 +214,11 @@ export function registerIpcHandlers(options: {
   ipcMain.handle(IPC_CHANNELS.stickyStateGet, (_event, itemId: unknown) =>
     options.stickyWindowService.get(idSchema.parse(itemId)),
   )
-  ipcMain.handle(
-    IPC_CHANNELS.stickyStateUpdate,
-    (_event, itemId: unknown, input: unknown) =>
-      options.windowManager.updateStickyState(
-        idSchema.parse(itemId),
-        stickyStateUpdateSchema.parse(input),
-      ),
+  ipcMain.handle(IPC_CHANNELS.stickyStateUpdate, (_event, itemId: unknown, input: unknown) =>
+    options.windowManager.updateStickyState(
+      idSchema.parse(itemId),
+      stickyStateUpdateSchema.parse(input),
+    ),
   )
   ipcMain.handle(IPC_CHANNELS.itemList, (_event, query: unknown) =>
     options.itemService.list(itemQuerySchema.parse(query)),
@@ -199,10 +232,7 @@ export function registerIpcHandlers(options: {
     return item
   })
   ipcMain.handle(IPC_CHANNELS.itemUpdate, (event, id: unknown, input: unknown) => {
-    const item = options.itemService.update(
-      idSchema.parse(id),
-      updateItemSchema.parse(input),
-    )
+    const item = options.itemService.update(idSchema.parse(id), updateItemSchema.parse(input))
     options.windowManager.broadcastItemChanged(item, event.sender.id)
     return item
   })
@@ -242,15 +272,26 @@ export function registerIpcHandlers(options: {
   ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId: unknown) =>
     options.reminderService.dismiss(idSchema.parse(instanceId)),
   )
+  ipcMain.handle(IPC_CHANNELS.reminderRulesList, (_event, itemId: unknown) =>
+    options.reminderService.listRules(idSchema.parse(itemId)),
+  )
   ipcMain.handle(
-    IPC_CHANNELS.reminderSnooze,
-    (_event, instanceId: unknown, minutes: unknown) => {
-      const reminder = options.reminderService.snooze(
-        idSchema.parse(instanceId),
-        snoozeReminderSchema.parse(minutes),
+    IPC_CHANNELS.reminderRecurringAction,
+    (_event, ruleId: unknown, action: unknown) => {
+      const rule = options.reminderService.updateRecurring(
+        idSchema.parse(ruleId),
+        recurringReminderActionSchema.parse(action),
       )
       options.reminderScheduler.rescan()
-      return reminder
+      return rule
     },
   )
+  ipcMain.handle(IPC_CHANNELS.reminderSnooze, (_event, instanceId: unknown, minutes: unknown) => {
+    const reminder = options.reminderService.snooze(
+      idSchema.parse(instanceId),
+      snoozeReminderSchema.parse(minutes),
+    )
+    options.reminderScheduler.rescan()
+    return reminder
+  })
 }

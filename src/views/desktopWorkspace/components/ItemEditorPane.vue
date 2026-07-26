@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
-import { computed, ref } from 'vue'
-import { Button, DatePicker, Empty, Input, Select } from 'antdv-next'
+import { computed, ref, watch } from 'vue'
+import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '../../../../shared/items'
 import type { SaveState } from '../../../composables/useItemAutoSave'
 import ReminderConfirmPanel from './ReminderConfirmPanel.vue'
+import { isSafeExternalUrl, renderMarkdown } from '../../../utils/markdown'
 
 const props = defineProps<{
   item: ItemDetail | undefined
@@ -20,6 +21,15 @@ const emit = defineEmits<{
   retry: []
   reminderCreated: []
 }>()
+const editorMode = ref<'edit' | 'preview'>('edit')
+const exportMessage = ref('')
+const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
+watch(
+  () => props.item?.id,
+  () => {
+    exportMessage.value = ''
+  },
+)
 const newTagName = ref('')
 const selectedTagIds = computed(() => props.item?.tags.map((tag) => tag.id) ?? [])
 const saveText = computed(
@@ -41,6 +51,28 @@ function handleCreateTag() {
   if (!name) return
   emit('createTag', name)
   newTagName.value = ''
+}
+
+async function handleMarkdownLink(event: MouseEvent) {
+  const target = event.target as HTMLElement
+  const anchor = target.closest('a')
+  const href = anchor?.getAttribute('href') ?? ''
+  if (!anchor) return
+  event.preventDefault()
+  if (isSafeExternalUrl(href)) {
+    await window.desktopWorkspace.app.openExternal(href)
+  }
+}
+
+async function exportCurrentMarkdown() {
+  if (!props.item) return
+  exportMessage.value = ''
+  try {
+    const result = await window.desktopWorkspace.dataSafety.exportItemMarkdown(props.item.id)
+    exportMessage.value = result.message
+  } catch {
+    exportMessage.value = 'Markdown 导出失败，请稍后重试。'
+  }
 }
 
 function formatDueAt(value: string | null) {
@@ -66,9 +98,10 @@ function handleDueAt(value: string | null) {
           {{ saveText }}
         </Button>
         <div class="toolbar-actions">
-          <Button type="text" aria-label="打开桌面便签" @click="emit('openSticky')">
-            便签
+          <Button type="text" aria-label="导出 Markdown" @click="exportCurrentMarkdown">
+            导出
           </Button>
+          <Button type="text" aria-label="打开桌面便签" @click="emit('openSticky')"> 便签 </Button>
           <Button
             type="text"
             :class="{ active: item.isFavorite }"
@@ -88,9 +121,7 @@ function handleDueAt(value: string | null) {
           >
             ▱
           </Button>
-          <Button danger type="text" aria-label="删除" @click="emit('remove')">
-            删除
-          </Button>
+          <Button danger type="text" aria-label="删除" @click="emit('remove')"> 删除 </Button>
         </div>
       </header>
       <Input
@@ -112,7 +143,19 @@ function handleDueAt(value: string | null) {
           @change="emit('update', { type: $event as ItemDetail['type'] })"
         />
       </div>
+      <div class="content-toolbar">
+        <Segmented
+          v-model:value="editorMode"
+          size="small"
+          :options="[
+            { label: '编辑', value: 'edit' },
+            { label: '预览', value: 'preview' },
+          ]"
+        />
+        <span v-if="exportMessage" class="export-message">{{ exportMessage }}</span>
+      </div>
       <Input.TextArea
+        v-if="editorMode === 'edit'"
         class="editor-textarea"
         :value="item.content"
         :auto-size="{ minRows: 10 }"
@@ -120,6 +163,13 @@ function handleDueAt(value: string | null) {
         aria-label="条目正文"
         @update:value="emit('update', { content: $event })"
       />
+      <article
+        v-else
+        class="markdown-preview"
+        aria-label="Markdown 预览"
+        @click="handleMarkdownLink"
+        v-html="renderedContent"
+      ></article>
       <section class="properties">
         <div class="property">
           <label>分类</label>
@@ -147,11 +197,7 @@ function handleDueAt(value: string | null) {
           />
         </div>
         <div class="new-tag">
-          <Input
-            v-model:value="newTagName"
-            placeholder="新建标签"
-            @press-enter="handleCreateTag"
-          />
+          <Input v-model:value="newTagName" placeholder="新建标签" @press-enter="handleCreateTag" />
           <Button size="small" @click="handleCreateTag">添加</Button>
         </div>
         <div v-if="item.type === 'todo'" class="property">
@@ -290,7 +336,7 @@ function handleDueAt(value: string | null) {
 .editor-textarea {
   width: 100%;
   flex: 1;
-  margin: 24px 0;
+  margin: 12px 0 24px;
   color: var(--dw-color-text);
   font-size: 16px;
   line-height: 1.7;
@@ -299,6 +345,79 @@ function handleDueAt(value: string | null) {
 .editor-textarea :deep(textarea) {
   min-height: 230px;
   resize: vertical;
+}
+
+.content-toolbar {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.export-message {
+  color: var(--dw-color-text-secondary);
+  font-size: 12px;
+}
+
+.markdown-preview {
+  min-height: 260px;
+  margin: 12px 0 24px;
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 8px;
+  color: var(--dw-color-text);
+  background: var(--dw-color-surface-muted);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.markdown-preview :deep(h1),
+.markdown-preview :deep(h2),
+.markdown-preview :deep(h3) {
+  margin: 1em 0 0.45em;
+  color: var(--dw-color-text);
+  line-height: 1.3;
+}
+
+.markdown-preview :deep(p:first-child),
+.markdown-preview :deep(h1:first-child),
+.markdown-preview :deep(h2:first-child) {
+  margin-top: 0;
+}
+
+.markdown-preview :deep(pre),
+.markdown-preview :deep(code) {
+  border-radius: 5px;
+  background: rgb(125 145 175 / 12%);
+  font-family: Consolas, 'SFMono-Regular', monospace;
+}
+
+.markdown-preview :deep(code) {
+  padding: 2px 5px;
+}
+
+.markdown-preview :deep(pre) {
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+
+.markdown-preview :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.markdown-preview :deep(blockquote) {
+  margin-left: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--dw-color-primary);
+  color: var(--dw-color-text-secondary);
+}
+
+.markdown-preview :deep(a) {
+  color: var(--dw-color-primary);
 }
 
 .properties {

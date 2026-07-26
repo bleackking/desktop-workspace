@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 /** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button, Empty, Input } from 'antdv-next'
 import type { ItemSummary } from '../../../../shared/items'
 import type { ReminderAgendaEntry } from '../../../../shared/reminders'
@@ -21,13 +21,31 @@ const emit = defineEmits<{
   dismissReminder: [instanceId: string]
   snoozeReminder: [instanceId: string]
 }>()
+const searchInputRef = ref<{ focus: () => void }>()
 const searchValue = ref('')
 const resultCount = computed(() =>
   props.title === '今天'
     ? `今天有 ${props.items.length} 条记录，${props.reminders.length} 个提醒`
     : `${props.items.length} 条记录`,
 )
-watch(searchValue, (keyword) => emit('search', keyword.trim()))
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchValue, (keyword) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => emit('search', keyword.trim()), 250)
+})
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  window.removeEventListener('keydown', handleGlobalSearchShortcut)
+})
+
+function handleGlobalSearchShortcut(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
+    event.preventDefault()
+    searchInputRef.value?.focus()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 </script>
 
 <template>
@@ -43,6 +61,7 @@ watch(searchValue, (keyword) => emit('search', keyword.trim()))
     </header>
     <Input
       v-model:value="searchValue"
+      ref="searchInputRef"
       allow-clear
       placeholder="搜索标题和正文"
       class="search-input"
@@ -66,7 +85,10 @@ watch(searchValue, (keyword) => emit('search', keyword.trim()))
                     minute: '2-digit',
                   })
           }}</span
-          ><span>{{ reminder.title }}</span></Button
+          ><span class="agenda-copy">
+            <span>{{ reminder.title }}</span>
+            <small v-if="reminder.recurring">重复</small>
+          </span></Button
         ><span v-if="reminder.status === 'fired'" class="agenda-actions"
           ><Button size="small" type="link" @click="emit('completeReminder', reminder.id)"
             >完成</Button
@@ -102,8 +124,22 @@ watch(searchValue, (keyword) => emit('search', keyword.trim()))
           >{{ item.todoStatus === 'completed' ? '✓' : '' }}</span
         ><span v-else class="note-icon">▤</span
         ><span class="item-content"
-          ><span class="item-title">{{ item.title || item.contentPreview || '无标题' }}</span
-          ><span v-if="item.contentPreview" class="item-preview">{{ item.contentPreview }}</span
+          ><span class="item-title"
+            ><template v-if="item.searchHighlight?.title.length"
+              ><template v-for="(segment, index) in item.searchHighlight.title" :key="index"
+                ><mark v-if="segment.highlighted">{{ segment.text }}</mark
+                ><template v-else>{{ segment.text }}</template></template
+              ></template
+            ><template v-else>{{ item.title || item.contentPreview || '无标题' }}</template></span
+          ><span v-if="item.contentPreview" class="item-preview"
+            ><template v-if="item.searchHighlight?.contentPreview.length"
+              ><template
+                v-for="(segment, index) in item.searchHighlight.contentPreview"
+                :key="index"
+                ><mark v-if="segment.highlighted">{{ segment.text }}</mark
+                ><template v-else>{{ segment.text }}</template></template
+              ></template
+            ><template v-else>{{ item.contentPreview }}</template></span
           ><span class="item-meta">{{
             item.tags.map((tag) => `#${tag.name}`).join(' ') ||
             (item.type === 'todo' ? '待办' : '笔记')
@@ -197,6 +233,22 @@ watch(searchValue, (keyword) => emit('search', keyword.trim()))
   border-color: transparent !important;
   outline: none;
   box-shadow: none;
+}
+
+.agenda-copy {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.agenda-copy small {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--dw-color-primary);
+  background: var(--dw-color-hover);
+  font-size: 10px;
 }
 .agenda-actions {
   display: flex;
@@ -305,6 +357,13 @@ watch(searchValue, (keyword) => emit('search', keyword.trim()))
 .item-preview {
   color: #748197;
   font-size: 13px;
+}
+.item-title mark,
+.item-preview mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  color: inherit;
+  background: #ffe59a;
 }
 .item-meta {
   color: #9aa5b4;

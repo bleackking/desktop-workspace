@@ -4,12 +4,9 @@
  * 同一条目只打开一个实例，编辑通过统一 ItemService 保存并同步到其他窗口。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Button, Input } from 'antdv-next'
+import { Button, Input, Slider } from 'antdv-next'
 import type { ItemDetail, UpdateItemInput } from '../../../shared/items'
-import type {
-  StickyWindowState,
-  StickyWindowTheme,
-} from '../../../shared/stickyWindows'
+import type { StickyWindowState, StickyWindowTheme } from '../../../shared/stickyWindows'
 
 const itemId = new URLSearchParams(window.location.search).get('itemId') ?? ''
 const item = ref<ItemDetail>()
@@ -18,6 +15,7 @@ const saveMessage = ref('已同步')
 const pendingPatch = ref<UpdateItemInput>({})
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let isSaving = false
+const appearanceOpen = ref(false)
 let removeItemChangedListener: (() => void) | undefined
 let removeItemRemovedListener: (() => void) | undefined
 
@@ -29,6 +27,7 @@ const themeOptions: { value: StickyWindowTheme; label: string }[] = [
   { value: 'white', label: '灰白' },
 ]
 const themeClass = computed(() => `theme-${state.value?.theme ?? 'yellow'}`)
+const opacityPercent = computed(() => Math.round((state.value?.opacity ?? 1) * 100))
 
 function applyDraft(patch: UpdateItemInput) {
   if (!item.value) return
@@ -66,6 +65,8 @@ async function persist() {
 async function updateStickyState(input: {
   alwaysOnTop?: boolean
   theme?: StickyWindowTheme
+  opacity?: number
+  isMinimal?: boolean
 }) {
   if (!state.value) return
   state.value = await window.desktopWorkspace.sticky.updateState(itemId, { ...input })
@@ -74,15 +75,23 @@ async function updateStickyState(input: {
 function handleExternalChange(changedItem: ItemDetail) {
   if (changedItem.id !== itemId) return
   item.value = { ...changedItem, ...pendingPatch.value }
-  saveMessage.value = Object.keys(pendingPatch.value).length
-    ? '保存中…'
-    : '已同步最新内容'
+  saveMessage.value = Object.keys(pendingPatch.value).length ? '保存中…' : '已同步最新内容'
 }
 
 function handleExternalRemove(removedItemId: string) {
   if (removedItemId === itemId) {
     void window.desktopWorkspace.windows.closeSticky(itemId)
   }
+}
+
+function handleOpacityChange(value: number | number[]) {
+  if (typeof value !== 'number') return
+  void updateStickyState({ opacity: value / 100 })
+}
+
+function toggleMinimalMode() {
+  appearanceOpen.value = false
+  void updateStickyState({ isMinimal: !state.value?.isMinimal })
 }
 
 async function handleClose() {
@@ -126,11 +135,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main :class="['sticky-window', themeClass]">
+  <main :class="['sticky-window', themeClass, { minimal: state?.isMinimal }]">
     <header class="drag-region">
-      <span class="item-type">{{ item?.type === 'todo' ? '待办便签' : '笔记便签' }}</span>
+      <span v-if="!state?.isMinimal" class="item-type">
+        {{ item?.type === 'todo' ? '待办便签' : '笔记便签' }}
+      </span>
       <div class="toolbar">
         <Button
+          v-if="!state?.isMinimal"
           size="small"
           type="text"
           :class="{ active: state?.alwaysOnTop }"
@@ -139,21 +151,50 @@ onBeforeUnmount(() => {
         >
           {{ state?.alwaysOnTop ? '已置顶' : '置顶' }}
         </Button>
-        <div class="theme-picker" aria-label="便签主题">
-          <button
-            v-for="theme in themeOptions"
-            :key="theme.value"
-            type="button"
-            :class="[
-              'theme-dot',
-              `theme-dot-${theme.value}`,
-              { active: state?.theme === theme.value },
-            ]"
-            :aria-label="theme.label"
-            @click="updateStickyState({ theme: theme.value })"
-          ></button>
-        </div>
+        <Button
+          v-if="!state?.isMinimal"
+          size="small"
+          type="text"
+          aria-label="调整便签外观"
+          @click="appearanceOpen = !appearanceOpen"
+        >
+          外观
+        </Button>
+        <Button size="small" type="text" @click="toggleMinimalMode">
+          {{ state?.isMinimal ? '标准模式' : '极简' }}
+        </Button>
         <Button size="small" type="text" aria-label="关闭便签" @click="handleClose">×</Button>
+      </div>
+      <div v-if="appearanceOpen && !state?.isMinimal" class="appearance-panel">
+        <div>
+          <span>颜色</span>
+          <div class="theme-picker" aria-label="便签主题">
+            <button
+              v-for="theme in themeOptions"
+              :key="theme.value"
+              type="button"
+              :class="[
+                'theme-dot',
+                `theme-dot-${theme.value}`,
+                { active: state?.theme === theme.value },
+              ]"
+              :aria-label="theme.label"
+              @click="updateStickyState({ theme: theme.value })"
+            ></button>
+          </div>
+        </div>
+        <div class="opacity-row">
+          <span>透明度</span>
+          <Slider
+            :value="opacityPercent"
+            :min="80"
+            :max="100"
+            :step="5"
+            :tooltip="{ formatter: (value: number) => `${value}%` }"
+            @change-complete="handleOpacityChange"
+          />
+          <strong>{{ opacityPercent }}%</strong>
+        </div>
       </div>
     </header>
 
@@ -173,7 +214,7 @@ onBeforeUnmount(() => {
         placeholder="输入便签内容…"
         @update:value="applyDraft({ content: $event })"
       />
-      <footer>
+      <footer v-if="!state?.isMinimal">
         <span>{{ saveMessage }}</span>
         <span v-if="item.type === 'todo'">
           {{ item.todoStatus === 'completed' ? '已完成' : '待完成' }}
@@ -229,6 +270,7 @@ onBeforeUnmount(() => {
 }
 
 .drag-region {
+  position: relative;
   display: flex;
   min-height: 30px;
   align-items: center;
@@ -340,5 +382,62 @@ onBeforeUnmount(() => {
   place-items: center;
   color: var(--sticky-muted);
   font-size: 12px;
+}
+
+.appearance-panel {
+  position: absolute;
+  z-index: 4;
+  top: 32px;
+  right: 0;
+  display: grid;
+  width: min(270px, calc(100vw - 24px));
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--sticky-border);
+  border-radius: 9px;
+  color: var(--sticky-text);
+  background: var(--sticky-background);
+  box-shadow: 0 10px 24px rgb(35 50 75 / 18%);
+  -webkit-app-region: no-drag;
+}
+
+.appearance-panel > div {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.appearance-panel > div > span {
+  color: var(--sticky-muted);
+  font-size: 11px;
+}
+
+.opacity-row {
+  grid-template-columns: 58px minmax(80px, 1fr) 34px !important;
+}
+
+.opacity-row :deep(.ant-slider) {
+  margin: 6px 4px;
+}
+
+.opacity-row strong {
+  color: var(--sticky-muted);
+  font-size: 10px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.sticky-window.minimal {
+  padding-top: 6px;
+}
+
+.minimal .drag-region {
+  min-height: 24px;
+  justify-content: flex-end;
+}
+
+.minimal .sticky-title {
+  padding-top: 4px;
 }
 </style>

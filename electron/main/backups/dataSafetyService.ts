@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
@@ -25,6 +26,7 @@ import type { LocalLogger } from '../logging/localLogger'
 const BACKUP_FORMAT = 'desktop-workspace-backup'
 const BACKUP_FORMAT_VERSION = 1
 const MAX_BACKUP_BYTES = 100 * 1024 * 1024
+const AUTOMATIC_BACKUP_PREFIX = 'automatic-backup-'
 
 const nullableIsoDateSchema = z.string().datetime().nullable()
 const booleanIntegerSchema = z.union([z.literal(0), z.literal(1)])
@@ -205,6 +207,7 @@ export class DataSafetyService {
       backupDirectory: this.backupDirectory,
       logDirectory: this.logger.directory,
       recentBackupAt: this.getRecentBackupAt(),
+      recentAutomaticBackupAt: this.getRecentBackupAt(AUTOMATIC_BACKUP_PREFIX),
     }
   }
 
@@ -218,12 +221,89 @@ export class DataSafetyService {
     })
   }
 
+  createAutomaticBackup(retentionCount: number) {
+    const document = this.createBackupDocument()
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const targetPath = path.join(
+      this.backupDirectory,
+      `${AUTOMATIC_BACKUP_PREFIX}${timestamp}.json`,
+    )
+    writeFileSync(targetPath, JSON.stringify(document, null, 2), 'utf8')
+    this.rotateAutomaticBackups(retentionCount)
+    this.logger.info('backup.automatic.completed', {
+      retentionCount,
+      schemaVersion: document.schemaVersion,
+      itemCount: document.data.items.length,
+    })
+    return targetPath
+  }
+
+  exportMarkdown(targetDirectory: string, itemId?: string) {
+    mkdirSync(targetDirectory, { recursive: true })
+    const rows = this.database
+      .prepare(
+        `
+        SELECT items.*, categories.name AS category_name
+        FROM items
+        LEFT JOIN categories ON categories.id = items.category_id
+        WHERE items.status <> 'deleted'
+          AND (? IS NULL OR items.id = ?)
+        ORDER BY items.updated_at DESC
+      `,
+      )
+      .all(itemId ?? null, itemId ?? null) as Record<string, unknown>[]
+    if (itemId && !rows.length) {
+      throw new DataSafetyError('MARKDOWN_EXPORT_FAILED', '要导出的条目不存在或已删除。')
+    }
+
+    const tagStatement = this.database.prepare(`
+      SELECT tags.name
+      FROM tags
+      INNER JOIN item_tags ON item_tags.tag_id = tags.id
+      WHERE item_tags.item_id = ?
+      ORDER BY tags.name COLLATE NOCASE
+    `)
+
+    for (const row of rows) {
+      const tags = tagStatement
+        .all(String(row.id))
+        .map((tag) => String((tag as { name: string }).name))
+      const title = String(row.title || '')
+      const content = String(row.content || '')
+      const fallbackTitle = content
+        .split(/\r?\n/)
+        .find((line) => line.trim())
+        ?.trim()
+      const displayTitle = title || fallbackTitle || '未命名条目'
+      const frontmatter = [
+        '---',
+        `title: ${JSON.stringify(displayTitle)}`,
+        `type: ${String(row.type)}`,
+        `status: ${String(row.status)}`,
+        `category: ${JSON.stringify(row.category_name ?? null)}`,
+        `tags: ${JSON.stringify(tags)}`,
+        `createdAt: ${JSON.stringify(row.created_at)}`,
+        `updatedAt: ${JSON.stringify(row.updated_at)}`,
+        '---',
+        '',
+      ].join('\n')
+      const fileName = `${sanitizeMarkdownFileName(displayTitle)}-${String(row.id).slice(0, 8)}.md`
+      writeFileSync(
+        path.join(targetDirectory, fileName),
+        `${frontmatter}${content}${content.endsWith('\n') ? '' : '\n'}`,
+        'utf8',
+      )
+    }
+
+    this.logger.info('markdown.exported', {
+      exportedCount: rows.length,
+      scope: itemId ? 'single' : 'all',
+    })
+    return { exportedCount: rows.length }
+  }
   selectRestoreFile(filePath: string): BackupPreview {
     if (!existsSync(filePath) || statSync(filePath).size > MAX_BACKUP_BYTES) {
-      throw new DataSafetyError(
-        'BACKUP_INVALID',
-        '备份文件不存在或超过 100 MB，请重新选择。',
-      )
+      throw new DataSafetyError('BACKUP_INVALID', '备份文件不存在或超过 100 MB，请重新选择。')
     }
 
     let source: unknown
@@ -270,10 +350,7 @@ export class DataSafetyService {
   restoreSelected(selectionId: string) {
     const document = this.pendingRestores.get(selectionId)
     if (!document) {
-      throw new DataSafetyError(
-        'BACKUP_INVALID',
-        '恢复确认已过期，请重新选择备份文件。',
-      )
+      throw new DataSafetyError('BACKUP_INVALID', '恢复确认已过期，请重新选择备份文件。')
     }
 
     const snapshotPath = path.join(
@@ -337,13 +414,9 @@ export class DataSafetyService {
         items: this.database.prepare('SELECT * FROM items').all(),
         itemTags: this.database.prepare('SELECT * FROM item_tags').all(),
         reminderRules: this.database.prepare('SELECT * FROM reminder_rules').all(),
-        reminderInstances: this.database
-          .prepare('SELECT * FROM reminder_instances')
-          .all(),
+        reminderInstances: this.database.prepare('SELECT * FROM reminder_instances').all(),
         settings: this.database.prepare('SELECT * FROM settings').all(),
-        stickyWindowStates: this.database
-          .prepare('SELECT * FROM sticky_window_states')
-          .all(),
+        stickyWindowStates: this.database.prepare('SELECT * FROM sticky_window_states').all(),
       } as BackupDocument['data'],
     })
   }
@@ -358,13 +431,28 @@ export class DataSafetyService {
     }
   }
 
-  private getRecentBackupAt() {
+  private getRecentBackupAt(prefix?: string) {
     if (!existsSync(this.backupDirectory)) return null
     const latestTime = readdirSync(this.backupDirectory)
-      .filter((fileName) => fileName.endsWith('.json'))
+      .filter((fileName) => fileName.endsWith('.json') && (!prefix || fileName.startsWith(prefix)))
       .map((fileName) => statSync(path.join(this.backupDirectory, fileName)).mtime)
       .sort((left, right) => right.getTime() - left.getTime())[0]
     return latestTime?.toISOString() ?? null
+  }
+
+  private rotateAutomaticBackups(retentionCount: number) {
+    const retainedFiles = readdirSync(this.backupDirectory)
+      .filter(
+        (fileName) => fileName.startsWith(AUTOMATIC_BACKUP_PREFIX) && fileName.endsWith('.json'),
+      )
+      .map((fileName) => ({
+        fileName,
+        modifiedAt: statSync(path.join(this.backupDirectory, fileName)).mtimeMs,
+      }))
+      .sort((left, right) => right.modifiedAt - left.modifiedAt)
+      .slice(Math.max(1, retentionCount))
+
+    retainedFiles.forEach(({ fileName }) => unlinkSync(path.join(this.backupDirectory, fileName)))
   }
 
   private restoreCategories(document: BackupDocument) {
@@ -457,4 +545,16 @@ export class DataSafetyService {
     `)
     document.data.stickyWindowStates.forEach((row) => insert.run(row))
   }
+}
+
+function sanitizeMarkdownFileName(value: string) {
+  const sanitized = value
+    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[. ]+$/g, '')
+    .trim()
+    .slice(0, 80)
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+  if (!sanitized) return '未命名条目'
+  return reserved.test(sanitized) ? `_${sanitized}` : sanitized
 }
