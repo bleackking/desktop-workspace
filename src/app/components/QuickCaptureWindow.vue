@@ -48,6 +48,16 @@ function toLocalDateTime(value: string | undefined) {
   return localTime.toISOString().slice(0, 16)
 }
 
+function toPlainDraft(): QuickCaptureDraft {
+  // Electron 无法跨隔离上下文克隆 Vue Proxy，嵌套数组必须显式复制。
+  return {
+    content: draft.content,
+    type: draft.type,
+    categoryId: draft.categoryId,
+    tagIds: [...draft.tagIds],
+  }
+}
+
 function handleHide() {
   void window.desktopWorkspace.windows.hideQuickCapture()
 }
@@ -55,7 +65,7 @@ function handleHide() {
 function scheduleDraftSave() {
   if (draftTimer) clearTimeout(draftTimer)
   draftTimer = setTimeout(() => {
-    void window.desktopWorkspace.quickCapture.saveDraft({ ...draft })
+    void window.desktopWorkspace.quickCapture.saveDraft(toPlainDraft())
   }, 300)
 }
 
@@ -93,7 +103,7 @@ async function resetAfterSave(message: string) {
   } satisfies QuickCaptureDraft)
   parseResult.value = undefined
   ignoredSuggestionContent.value = ''
-  await window.desktopWorkspace.quickCapture.saveDraft({ ...draft })
+  await window.desktopWorkspace.quickCapture.saveDraft(toPlainDraft())
   setTimeout(() => {
     feedbackMessage.value = ''
     handleHide()
@@ -105,7 +115,7 @@ function createItem() {
     type: detectedType.value,
     content: normalizedContent.value,
     categoryId: draft.categoryId,
-    tagIds: draft.tagIds,
+    tagIds: [...draft.tagIds],
   })
 }
 

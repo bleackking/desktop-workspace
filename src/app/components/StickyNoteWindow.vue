@@ -44,7 +44,8 @@ function applyDraft(patch: UpdateItemInput) {
 async function persist() {
   if (!item.value || isSaving || !Object.keys(pendingPatch.value).length) return
   isSaving = true
-  const patch = pendingPatch.value
+  // Electron 无法跨隔离上下文克隆 Vue Proxy，提交前转换为普通对象。
+  const patch = { ...pendingPatch.value }
   pendingPatch.value = {}
   try {
     item.value = await window.desktopWorkspace.items.update(itemId, patch)
@@ -67,13 +68,15 @@ async function updateStickyState(input: {
   theme?: StickyWindowTheme
 }) {
   if (!state.value) return
-  state.value = await window.desktopWorkspace.sticky.updateState(itemId, input)
+  state.value = await window.desktopWorkspace.sticky.updateState(itemId, { ...input })
 }
 
 function handleExternalChange(changedItem: ItemDetail) {
   if (changedItem.id !== itemId) return
   item.value = { ...changedItem, ...pendingPatch.value }
-  saveMessage.value = Object.keys(pendingPatch.value).length ? '保存中…' : '已同步最新内容'
+  saveMessage.value = Object.keys(pendingPatch.value).length
+    ? '保存中…'
+    : '已同步最新内容'
 }
 
 function handleExternalRemove(removedItemId: string) {
@@ -82,8 +85,17 @@ function handleExternalRemove(removedItemId: string) {
   }
 }
 
-function handleClose() {
-  void window.desktopWorkspace.windows.closeSticky(itemId)
+async function handleClose() {
+  if (saveTimer) clearTimeout(saveTimer)
+  while (isSaving) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
+  }
+  await persist()
+  if (Object.keys(pendingPatch.value).length) {
+    saveMessage.value = '保存失败，请重试后关闭'
+    return
+  }
+  await window.desktopWorkspace.windows.closeSticky(itemId)
 }
 
 onMounted(async () => {
@@ -132,7 +144,11 @@ onBeforeUnmount(() => {
             v-for="theme in themeOptions"
             :key="theme.value"
             type="button"
-            :class="['theme-dot', `theme-dot-${theme.value}`, { active: state?.theme === theme.value }]"
+            :class="[
+              'theme-dot',
+              `theme-dot-${theme.value}`,
+              { active: state?.theme === theme.value },
+            ]"
             :aria-label="theme.label"
             @click="updateStickyState({ theme: theme.value })"
           ></button>
