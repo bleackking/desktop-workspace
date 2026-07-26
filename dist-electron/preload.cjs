@@ -14,6 +14,8 @@ var IPC_CHANNELS = {
 	backupDirectoryOpen: "data-safety:directory:backup:open",
 	diagnosticExport: "data-safety:diagnostics:export",
 	windowControl: "window:control",
+	windowCloseRequested: "window:close-requested",
+	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
 	quickCaptureHide: "window:quick-capture:hide",
 	quickCaptureDraftGet: "quick-capture:draft:get",
@@ -113,6 +115,12 @@ electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
 	},
 	windows: {
 		control: (action) => electron.ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
+		resolveClose: (decision) => electron.ipcRenderer.invoke(IPC_CHANNELS.windowCloseDecision, decision),
+		onCloseRequested: (listener) => {
+			const handler = (_event, defaultBehavior) => listener(defaultBehavior);
+			electron.ipcRenderer.on(IPC_CHANNELS.windowCloseRequested, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.windowCloseRequested, handler);
+		},
 		openQuickCapture: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
 		hideQuickCapture: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),
 		openSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),

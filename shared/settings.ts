@@ -10,6 +10,7 @@ export interface ApplicationSettings {
   theme: ApplicationTheme
   quickCaptureShortcut: string
   closeBehavior: MainWindowCloseBehavior
+  confirmBeforeClose: boolean
   notificationSound: boolean
   missedReminderPolicy: MissedReminderPolicy
 }

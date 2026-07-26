@@ -9,6 +9,7 @@ import type { ReminderAgendaEntry } from '../../../shared/reminders'
 import { useItemAutoSave } from '../../composables/useItemAutoSave'
 import { useItemStore } from '../../stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
+import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
 import ItemListPane from './components/ItemListPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
@@ -199,6 +200,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="workspace-shell">
     <AppTitleBar />
+    <CloseConfirmationModal />
     <div class="workspace-content">
       <WorkspaceSidebar
         :active-view="activeView"

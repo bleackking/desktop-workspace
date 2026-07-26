@@ -70,6 +70,7 @@ export class ApplicationSettingsService {
       theme: 'system',
       quickCaptureShortcut: this.defaultShortcut,
       closeBehavior: 'tray',
+      confirmBeforeClose: true,
       notificationSound: true,
       missedReminderPolicy: 'last-24-hours',
     }
@@ -89,6 +90,10 @@ export class ApplicationSettingsService {
         stored.closeBehavior === 'tray' || stored.closeBehavior === 'quit'
           ? stored.closeBehavior
           : defaults.closeBehavior,
+      confirmBeforeClose:
+        typeof stored.confirmBeforeClose === 'boolean'
+          ? stored.confirmBeforeClose
+          : defaults.confirmBeforeClose,
       notificationSound:
         typeof stored.notificationSound === 'boolean'
           ? stored.notificationSound

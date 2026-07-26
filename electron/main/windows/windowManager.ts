@@ -2,10 +2,13 @@
  * 主窗口与辅助窗口管理。
  * 所有窗口都通过该模块创建，确保导航限制、安全参数与状态恢复保持一致。
  */
-import { BrowserWindow, dialog, screen, type Rectangle } from 'electron'
+import { BrowserWindow, screen, type Rectangle } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { IPC_CHANNELS } from '../../../shared/ipc'
+import {
+  IPC_CHANNELS,
+  type MainWindowCloseAction,
+} from '../../../shared/ipc'
 import type { ItemDetail } from '../../../shared/items'
 import type { ApplicationSettingsSnapshot } from '../../../shared/settings'
 import type { UpdateStickyWindowInput } from '../../../shared/stickyWindows'
@@ -37,6 +40,7 @@ export class WindowManager {
   private readonly stickyWindows = new Map<string, BrowserWindow>()
   private readonly stickySaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private mainWindowSaveTimer: ReturnType<typeof setTimeout> | undefined
+  private isCloseConfirmationPending = false
   private isQuitting = false
 
   constructor(
@@ -81,22 +85,18 @@ export class WindowManager {
       if (this.isQuitting) return
 
       event.preventDefault()
-      if (this.settingsService.getApplicationSettings().closeBehavior === 'quit') {
-        this.quitApplication()
+      const settings = this.settingsService.getApplicationSettings()
+      if (!settings.confirmBeforeClose) {
+        this.applyMainWindowCloseBehavior(settings.closeBehavior)
         return
       }
 
-      this.mainWindow?.hide()
-      if (!this.settingsService.hasShownCloseToTrayHint()) {
-        this.settingsService.markCloseToTrayHintShown()
-        void dialog.showMessageBox({
-          type: 'info',
-          title: '桌面工作台仍在后台运行',
-          message: '主窗口已隐藏到系统托盘。',
-          detail: '提醒和全局快捷键会继续工作，可在设置中修改默认关闭行为。',
-          buttons: ['知道了'],
-        })
-      }
+      if (this.isCloseConfirmationPending) return
+      this.isCloseConfirmationPending = true
+      this.mainWindow?.webContents.send(
+        IPC_CHANNELS.windowCloseRequested,
+        settings.closeBehavior,
+      )
     })
     this.mainWindow.on('closed', () => {
       this.mainWindow = undefined
@@ -122,6 +122,13 @@ export class WindowManager {
       else targetWindow.maximize()
       return targetWindow.isMaximized()
     }
+  }
+
+  resolveMainWindowClose(action: MainWindowCloseAction) {
+    if (!this.isCloseConfirmationPending) return
+    this.isCloseConfirmationPending = false
+    if (action === 'cancel') return
+    this.applyMainWindowCloseBehavior(action)
   }
 
   openQuickCapture() {
@@ -269,6 +276,14 @@ export class WindowManager {
   private readonly scheduleMainWindowStateSave = () => {
     if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer)
     this.mainWindowSaveTimer = setTimeout(() => this.saveMainWindowState(), 300)
+  }
+
+  private applyMainWindowCloseBehavior(behavior: 'tray' | 'quit') {
+    if (behavior === 'quit') {
+      this.quitApplication()
+      return
+    }
+    this.mainWindow?.hide()
   }
 
   private saveMainWindowState() {

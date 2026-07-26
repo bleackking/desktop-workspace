@@ -30,6 +30,7 @@ import type {
 } from './reminders'
 import type {
   ApplicationSettingsSnapshot,
+  MainWindowCloseBehavior,
   QuickCaptureDraft,
   UpdateApplicationSettingsInput,
 } from './settings'
@@ -49,6 +50,8 @@ export const IPC_CHANNELS = {
   backupDirectoryOpen: 'data-safety:directory:backup:open',
   diagnosticExport: 'data-safety:diagnostics:export',
   windowControl: 'window:control',
+  windowCloseRequested: 'window:close-requested',
+  windowCloseDecision: 'window:close-decision',
   quickCapture: 'window:quick-capture',
   quickCaptureHide: 'window:quick-capture:hide',
   quickCaptureDraftGet: 'quick-capture:draft:get',
@@ -76,6 +79,13 @@ export const IPC_CHANNELS = {
   reminderDismiss: 'reminders:dismiss',
   reminderSnooze: 'reminders:snooze',
 } as const
+
+export type MainWindowCloseAction = MainWindowCloseBehavior | 'cancel'
+
+export interface MainWindowCloseDecision {
+  action: MainWindowCloseAction
+  doNotAskAgain: boolean
+}
 
 export type WindowControlAction = 'minimize' | 'toggle-maximize' | 'close'
 
@@ -144,6 +154,10 @@ export interface DesktopWorkspaceApi {
   }
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>
+    resolveClose: (decision: MainWindowCloseDecision) => Promise<void>
+    onCloseRequested: (
+      listener: (defaultBehavior: MainWindowCloseBehavior) => void,
+    ) => () => void
     openQuickCapture: () => Promise<void>
     hideQuickCapture: () => Promise<void>
     openSticky: (itemId: string) => Promise<void>

@@ -19,6 +19,12 @@ import type { WindowManager } from '../windows/windowManager'
 
 const idSchema = z.string().uuid()
 const windowControlSchema = z.enum(['minimize', 'toggle-maximize', 'close'])
+const mainWindowCloseDecisionSchema = z
+  .object({
+    action: z.enum(['tray', 'quit', 'cancel']),
+    doNotAskAgain: z.boolean(),
+  })
+  .strict()
 const itemTypeSchema = z.enum(['note', 'todo'])
 const itemStatusSchema = z.enum(['active', 'archived'])
 const todoStatusSchema = z.enum(['pending', 'completed']).nullable()
@@ -91,6 +97,7 @@ const applicationSettingsSchema = z
     theme: z.enum(['system', 'light', 'dark']).optional(),
     quickCaptureShortcut: z.string().trim().min(3).max(100).optional(),
     closeBehavior: z.enum(['tray', 'quit']).optional(),
+    confirmBeforeClose: z.boolean().optional(),
     notificationSound: z.boolean().optional(),
     missedReminderPolicy: z.enum(['last-24-hours', 'all', 'ignore']).optional(),
   })
@@ -142,6 +149,17 @@ export function registerIpcHandlers(options: {
     options.windowManager.controlMainWindow(windowControlSchema.parse(action)),
   )
   ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture())
+  ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input: unknown) => {
+    const decision = mainWindowCloseDecisionSchema.parse(input)
+    if (decision.action !== 'cancel' && decision.doNotAskAgain) {
+      options.settingsService.updateApplicationSettings({
+        closeBehavior: decision.action,
+        confirmBeforeClose: false,
+      })
+      options.windowManager.broadcastSettingsChanged(options.getSettingsSnapshot())
+    }
+    options.windowManager.resolveMainWindowClose(decision.action)
+  })
   ipcMain.handle(IPC_CHANNELS.quickCaptureHide, () => options.windowManager.hideQuickCapture())
   ipcMain.handle(IPC_CHANNELS.quickCaptureDraftGet, () =>
     options.settingsService.getQuickCaptureDraft(),

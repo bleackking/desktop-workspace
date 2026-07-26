@@ -116,7 +116,7 @@ async function handleShortcutSave() {
         <div class="setting-card">
           <div>
             <strong>关闭主窗口时</strong>
-            <span>隐藏到托盘可让提醒和快速记录继续运行。</span>
+            <span>关闭确认弹窗会默认选中这里设置的操作。</span>
           </div>
           <Select
             :value="settings?.closeBehavior"
@@ -127,6 +127,17 @@ async function handleShortcutSave() {
             @change="
               updateSetting({ closeBehavior: $event as MainWindowCloseBehavior })
             "
+          />
+        </div>
+
+        <div class="setting-card">
+          <div>
+            <strong>关闭前确认</strong>
+            <span>关闭主窗口时，询问是退出应用还是最小化到托盘。</span>
+          </div>
+          <Switch
+            :checked="settings?.confirmBeforeClose"
+            @change="updateSetting({ confirmBeforeClose: Boolean($event) })"
           />
         </div>
 

@@ -2,7 +2,11 @@
  * 预加载脚本：仅暴露共享契约中声明的最小、类型化 API。
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC_CHANNELS, type DesktopWorkspaceApi, type WindowControlAction } from '../shared/ipc'
+import {
+  IPC_CHANNELS,
+  type DesktopWorkspaceApi,
+  type WindowControlAction,
+} from '../shared/ipc'
 
 const desktopWorkspaceApi: DesktopWorkspaceApi = {
   app: {
@@ -83,6 +87,17 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
   windows: {
     control: (action: WindowControlAction) =>
       ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
+    resolveClose: (decision) =>
+      ipcRenderer.invoke(IPC_CHANNELS.windowCloseDecision, decision),
+    onCloseRequested: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        defaultBehavior: Parameters<typeof listener>[0],
+      ) => listener(defaultBehavior)
+      ipcRenderer.on(IPC_CHANNELS.windowCloseRequested, handler)
+      return () =>
+        ipcRenderer.removeListener(IPC_CHANNELS.windowCloseRequested, handler)
+    },
     openQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
     hideQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),
     openSticky: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),

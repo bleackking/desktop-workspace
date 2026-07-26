@@ -113,6 +113,7 @@ export function startDesktopApplication() {
         theme: 'system' as const,
         quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
         closeBehavior: 'tray' as const,
+        confirmBeforeClose: true,
         notificationSound: true,
         missedReminderPolicy: 'last-24-hours' as const,
       },

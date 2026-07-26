@@ -4581,6 +4581,8 @@ var IPC_CHANNELS = {
 	backupDirectoryOpen: "data-safety:directory:backup:open",
 	diagnosticExport: "data-safety:diagnostics:export",
 	windowControl: "window:control",
+	windowCloseRequested: "window:close-requested",
+	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
 	quickCaptureHide: "window:quick-capture:hide",
 	quickCaptureDraftGet: "quick-capture:draft:get",
@@ -4770,6 +4772,14 @@ var windowControlSchema = _enum([
 	"toggle-maximize",
 	"close"
 ]);
+var mainWindowCloseDecisionSchema = object({
+	action: _enum([
+		"tray",
+		"quit",
+		"cancel"
+	]),
+	doNotAskAgain: boolean()
+}).strict();
 var itemTypeSchema = _enum(["note", "todo"]);
 var itemStatusSchema = _enum(["active", "archived"]);
 var todoStatusSchema = _enum(["pending", "completed"]).nullable();
@@ -4836,6 +4846,7 @@ var applicationSettingsSchema = object({
 	]).optional(),
 	quickCaptureShortcut: string().trim().min(3).max(100).optional(),
 	closeBehavior: _enum(["tray", "quit"]).optional(),
+	confirmBeforeClose: boolean().optional(),
 	notificationSound: boolean().optional(),
 	missedReminderPolicy: _enum([
 		"last-24-hours",
@@ -4880,6 +4891,17 @@ function registerIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action) => options.windowManager.controlMainWindow(windowControlSchema.parse(action)));
 	ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture());
+	ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input) => {
+		const decision = mainWindowCloseDecisionSchema.parse(input);
+		if (decision.action !== "cancel" && decision.doNotAskAgain) {
+			options.settingsService.updateApplicationSettings({
+				closeBehavior: decision.action,
+				confirmBeforeClose: false
+			});
+			options.windowManager.broadcastSettingsChanged(options.getSettingsSnapshot());
+		}
+		options.windowManager.resolveMainWindowClose(decision.action);
+	});
 	ipcMain.handle(IPC_CHANNELS.quickCaptureHide, () => options.windowManager.hideQuickCapture());
 	ipcMain.handle(IPC_CHANNELS.quickCaptureDraftGet, () => options.settingsService.getQuickCaptureDraft());
 	ipcMain.handle(IPC_CHANNELS.quickCaptureDraftSave, (_event, draft) => {
@@ -5621,6 +5643,7 @@ var ApplicationSettingsService = class {
 			theme: "system",
 			quickCaptureShortcut: this.defaultShortcut,
 			closeBehavior: "tray",
+			confirmBeforeClose: true,
 			notificationSound: true,
 			missedReminderPolicy: "last-24-hours"
 		};
@@ -5629,6 +5652,7 @@ var ApplicationSettingsService = class {
 			theme: stored.theme === "system" || stored.theme === "light" || stored.theme === "dark" ? stored.theme : defaults.theme,
 			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
 			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
+			confirmBeforeClose: typeof stored.confirmBeforeClose === "boolean" ? stored.confirmBeforeClose : defaults.confirmBeforeClose,
 			notificationSound: typeof stored.notificationSound === "boolean" ? stored.notificationSound : defaults.notificationSound,
 			missedReminderPolicy: stored.missedReminderPolicy === "last-24-hours" || stored.missedReminderPolicy === "all" || stored.missedReminderPolicy === "ignore" ? stored.missedReminderPolicy : defaults.missedReminderPolicy
 		};
@@ -6948,6 +6972,7 @@ var WindowManager = class {
 	stickyWindows = /* @__PURE__ */ new Map();
 	stickySaveTimers = /* @__PURE__ */ new Map();
 	mainWindowSaveTimer;
+	isCloseConfirmationPending = false;
 	isQuitting = false;
 	constructor(settingsService, stickyWindowService, quitApplication) {
 		this.settingsService = settingsService;
@@ -6985,21 +7010,14 @@ var WindowManager = class {
 			this.saveMainWindowState();
 			if (this.isQuitting) return;
 			event.preventDefault();
-			if (this.settingsService.getApplicationSettings().closeBehavior === "quit") {
-				this.quitApplication();
+			const settings = this.settingsService.getApplicationSettings();
+			if (!settings.confirmBeforeClose) {
+				this.applyMainWindowCloseBehavior(settings.closeBehavior);
 				return;
 			}
-			this.mainWindow?.hide();
-			if (!this.settingsService.hasShownCloseToTrayHint()) {
-				this.settingsService.markCloseToTrayHintShown();
-				dialog.showMessageBox({
-					type: "info",
-					title: "桌面工作台仍在后台运行",
-					message: "主窗口已隐藏到系统托盘。",
-					detail: "提醒和全局快捷键会继续工作，可在设置中修改默认关闭行为。",
-					buttons: ["知道了"]
-				});
-			}
+			if (this.isCloseConfirmationPending) return;
+			this.isCloseConfirmationPending = true;
+			this.mainWindow?.webContents.send(IPC_CHANNELS.windowCloseRequested, settings.closeBehavior);
 		});
 		this.mainWindow.on("closed", () => {
 			this.mainWindow = void 0;
@@ -7023,6 +7041,12 @@ var WindowManager = class {
 			else targetWindow.maximize();
 			return targetWindow.isMaximized();
 		}
+	}
+	resolveMainWindowClose(action) {
+		if (!this.isCloseConfirmationPending) return;
+		this.isCloseConfirmationPending = false;
+		if (action === "cancel") return;
+		this.applyMainWindowCloseBehavior(action);
 	}
 	openQuickCapture() {
 		if (this.quickCaptureWindow) {
@@ -7145,6 +7169,13 @@ var WindowManager = class {
 		if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer);
 		this.mainWindowSaveTimer = setTimeout(() => this.saveMainWindowState(), 300);
 	};
+	applyMainWindowCloseBehavior(behavior) {
+		if (behavior === "quit") {
+			this.quitApplication();
+			return;
+		}
+		this.mainWindow?.hide();
+	}
 	saveMainWindowState() {
 		const mainWindow = this.mainWindow;
 		if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -7323,6 +7354,7 @@ function startDesktopApplication() {
 				theme: "system",
 				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
 				closeBehavior: "tray",
+				confirmBeforeClose: true,
 				notificationSound: true,
 				missedReminderPolicy: "last-24-hours"
 			},
