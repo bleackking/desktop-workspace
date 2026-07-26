@@ -2,6 +2,7 @@
 /**
  * 提醒确认面板：自然语言解析结果只作为候选，必须由用户明确选择后才创建提醒。
  */
+import { BellOutlined, CalendarOutlined, ThunderboltOutlined } from '@antdv-next/icons'
 import { computed, ref, watch } from 'vue'
 import { Button, DatePicker, Input } from 'antdv-next'
 import type {
@@ -182,18 +183,23 @@ watch(
 
 <template>
   <section class="reminder-panel">
-    <div class="panel-heading">
+    <header class="panel-heading">
+      <span class="panel-icon" aria-hidden="true"><BellOutlined /></span>
       <div>
         <h3>提醒</h3>
-        <p>解析结果需要确认后才会保存。</p>
+        <p>用自然语言快速识别，也可以直接选择准确时间。</p>
       </div>
-    </div>
-    <div class="natural-input">
-      <Input
-        v-model:value="reminderText"
-        placeholder="例如：明天下午三点提醒我跟进"
-        @press-enter="parseReminder"
-      /><Button :loading="isParsing" @click="parseReminder">解析</Button>
+    </header>
+    <div class="reminder-field">
+      <label><ThunderboltOutlined />智能解析</label>
+      <div class="natural-input">
+        <Input
+          v-model:value="reminderText"
+          placeholder="例如：明天下午三点提醒我跟进"
+          @press-enter="parseReminder"
+        /><Button type="primary" ghost :loading="isParsing" @click="parseReminder">解析</Button>
+      </div>
+      <small>输入后按回车即可解析，确认候选时间后再创建提醒。</small>
     </div>
     <div v-if="parseResult" class="parse-result">
       <p class="parse-title">{{ parseResult.title || '提醒事项' }}</p>
@@ -222,9 +228,9 @@ watch(
         >
       </div>
     </div>
-    <div class="manual-row">
-      <label>手动时间</label
-      ><DatePicker
+    <div class="reminder-field manual-row">
+      <label><CalendarOutlined />手动选择</label>
+      <DatePicker
         v-model:value="manualAt"
         show-time
         value-format="YYYY-MM-DDTHH:mm"
@@ -276,91 +282,154 @@ watch(
         </div>
       </div>
     </section>
-    <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
-    <p v-if="successMessage" class="message success">{{ successMessage }}</p>
-    <Button type="primary" :disabled="!hasCandidate" :loading="isSaving" @click="saveReminder"
-      >确认创建提醒</Button
-    >
+    <footer class="reminder-footer">
+      <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
+      <p v-if="successMessage" class="message success">{{ successMessage }}</p>
+      <Button type="primary" :disabled="!hasCandidate" :loading="isSaving" @click="saveReminder">
+        确认创建提醒
+      </Button>
+    </footer>
   </section>
 </template>
 
 <style scoped lang="scss">
 .reminder-panel {
   display: grid;
-  gap: 12px;
-  margin-top: 18px;
-  padding: 16px;
-  border: 1px solid #dce5f0;
-  border-radius: 10px;
-  background: #fafcff;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 14px;
+  background: linear-gradient(
+    145deg,
+    var(--dw-color-surface-muted),
+    color-mix(in srgb, var(--dw-color-surface) 88%, var(--dw-color-primary))
+  );
 }
+
 .panel-heading {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
 }
+
+.panel-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--dw-color-primary);
+  background: color-mix(in srgb, var(--dw-color-primary) 12%, transparent);
+  font-size: 18px;
+}
+
 .panel-heading h3,
 .panel-heading p {
   margin: 0;
 }
+
 .panel-heading h3 {
-  color: #22314a;
+  color: var(--dw-color-text);
   font-size: 16px;
 }
+
 .panel-heading p {
   margin-top: 4px;
-  color: #8a96a7;
+  color: var(--dw-color-text-secondary);
   font-size: 12px;
+  line-height: 1.5;
 }
+
+.reminder-field {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface);
+}
+
+.reminder-field label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dw-color-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.reminder-field label :deep(svg) {
+  color: var(--dw-color-primary);
+}
+
+.reminder-field small {
+  color: var(--dw-color-text-secondary);
+  font-size: 11px;
+}
+
 .natural-input {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
+
 .natural-input :deep(.ant-input),
 .manual-row :deep(.ant-picker) {
   min-width: 0;
-  color: #334155;
+  color: var(--dw-color-text);
+  background: var(--dw-color-surface-muted);
 }
 .parse-result {
-  padding: 10px;
-  border-radius: 7px;
-  background: #f0f5ff;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--dw-color-primary) 22%, var(--dw-color-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dw-color-primary) 8%, var(--dw-color-surface));
 }
+
 .parse-title,
 .parse-warning {
   margin: 0;
 }
+
 .parse-title {
-  color: #40506a;
+  color: var(--dw-color-text);
   font-size: 13px;
+  font-weight: 650;
 }
+
 .parse-warning {
-  margin-top: 4px;
-  color: #a27000;
+  margin-top: 5px;
+  color: #c28a16;
   font-size: 12px;
 }
+
 .candidate-list {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
-  margin-top: 9px;
+  margin-top: 10px;
 }
+
 .candidate {
+  border-radius: 999px;
   font-size: 12px;
 }
+
 .recurrence-preview {
   margin: 8px 0 0;
-  color: #315fba;
+  color: var(--dw-color-primary);
   font-size: 12px;
 }
 
 .recurring-rules {
   display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid #dce5f0;
-  border-radius: 8px;
-  background: #fff;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface);
 }
 
 .recurring-heading,
@@ -376,13 +445,13 @@ watch(
 
 .recurring-heading strong,
 .recurring-rule strong {
-  color: #334155;
+  color: var(--dw-color-text);
   font-size: 13px;
 }
 
 .recurring-heading span,
 .recurring-rule span {
-  color: #7c899a;
+  color: var(--dw-color-text-secondary);
   font-size: 11px;
 }
 
@@ -390,8 +459,8 @@ watch(
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding-top: 8px;
-  border-top: 1px solid #edf1f6;
+  padding-top: 10px;
+  border-top: 1px solid var(--dw-color-border);
 }
 
 .recurring-actions {
@@ -400,24 +469,38 @@ watch(
 }
 
 .manual-row {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  color: #7c899a;
-  font-size: 13px;
+  grid-template-columns: minmax(0, 1fr);
 }
+
 .manual-row :deep(.ant-picker) {
   width: 100%;
 }
+
+.reminder-footer {
+  display: grid;
+  gap: 9px;
+}
+
+.reminder-footer :deep(.ant-btn) {
+  width: 100%;
+  height: 40px;
+  font-weight: 650;
+}
+
 .message {
   margin: 0;
+  padding: 9px 11px;
+  border-radius: 8px;
   font-size: 12px;
 }
+
 .message.error {
-  color: #df4f4f;
+  color: #e25a5a;
+  background: rgb(226 90 90 / 9%);
 }
+
 .message.success {
-  color: #319563;
+  color: #35a16b;
+  background: rgb(53 161 107 / 9%);
 }
 </style>

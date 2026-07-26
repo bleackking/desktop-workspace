@@ -1,5 +1,14 @@
 <script setup lang="ts">
 /** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
+import {
+  DeleteOutlined,
+  DownloadOutlined,
+  InboxOutlined,
+  PushpinOutlined,
+  StarFilled,
+  StarOutlined,
+  TagsOutlined,
+} from '@antdv-next/icons'
 import { computed, ref, watch } from 'vue'
 import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '../../../../shared/items'
@@ -89,45 +98,79 @@ function handleDueAt(value: string | null) {
     <div v-if="item" class="editor-content">
       <header class="editor-toolbar">
         <Button
-          class="status"
+          class="status-pill"
           :class="saveState"
           type="text"
+          size="small"
           :auto-insert-space="false"
           @click="saveState === 'failed' && emit('retry')"
         >
+          <span class="status-dot" aria-hidden="true"></span>
           {{ saveText }}
         </Button>
         <div class="toolbar-actions">
-          <Button type="text" aria-label="导出 Markdown" @click="exportCurrentMarkdown">
-            导出
-          </Button>
-          <Button type="text" aria-label="打开桌面便签" @click="emit('openSticky')"> 便签 </Button>
           <Button
+            class="toolbar-button"
             type="text"
-            :class="{ active: item.isFavorite }"
-            aria-label="收藏"
+            size="small"
+            aria-label="导出 Markdown"
+            @click="exportCurrentMarkdown"
+          >
+            <DownloadOutlined />
+            <span>导出</span>
+          </Button>
+          <Button
+            class="toolbar-button"
+            type="text"
+            size="small"
+            aria-label="打开桌面便签"
+            @click="emit('openSticky')"
+          >
+            <PushpinOutlined />
+            <span>便签</span>
+          </Button>
+          <Button
+            :class="['toolbar-icon-button', { active: item.isFavorite }]"
+            type="text"
+            size="small"
+            :aria-label="item.isFavorite ? '取消收藏' : '收藏'"
+            :title="item.isFavorite ? '取消收藏' : '收藏'"
             @click="emit('update', { isFavorite: !item.isFavorite })"
           >
-            ★
+            <StarFilled v-if="item.isFavorite" />
+            <StarOutlined v-else />
           </Button>
           <Button
+            class="toolbar-icon-button"
             type="text"
-            aria-label="归档"
+            size="small"
+            :aria-label="item.status === 'archived' ? '取消归档' : '归档'"
+            :title="item.status === 'archived' ? '取消归档' : '归档'"
             @click="
               emit('update', {
                 status: item.status === 'archived' ? 'active' : 'archived',
               })
             "
           >
-            ▱
+            <InboxOutlined />
           </Button>
-          <Button danger type="text" aria-label="删除" @click="emit('remove')"> 删除 </Button>
+          <Button
+            class="toolbar-button delete-button"
+            danger
+            type="text"
+            size="small"
+            aria-label="删除"
+            @click="emit('remove')"
+          >
+            <DeleteOutlined />
+            <span>删除</span>
+          </Button>
         </div>
       </header>
       <Input
         class="editor-title"
         :value="item.title"
-        variant="borderless"
+        variant="underlined"
         placeholder="无标题"
         aria-label="条目标题"
         @update:value="emit('update', { title: $event })"
@@ -143,88 +186,107 @@ function handleDueAt(value: string | null) {
           @change="emit('update', { type: $event as ItemDetail['type'] })"
         />
       </div>
-      <div class="content-toolbar">
-        <Segmented
-          v-model:value="editorMode"
-          size="small"
-          :options="[
-            { label: '编辑', value: 'edit' },
-            { label: '预览', value: 'preview' },
-          ]"
-        />
-        <span v-if="exportMessage" class="export-message">{{ exportMessage }}</span>
-      </div>
-      <Input.TextArea
-        v-if="editorMode === 'edit'"
-        class="editor-textarea"
-        :value="item.content"
-        :auto-size="{ minRows: 10 }"
-        placeholder="输入内容，支持基础 Markdown 格式…"
-        aria-label="条目正文"
-        @update:value="emit('update', { content: $event })"
-      />
-      <article
-        v-else
-        class="markdown-preview"
-        aria-label="Markdown 预览"
-        @click="handleMarkdownLink"
-        v-html="renderedContent"
-      ></article>
-      <section class="properties">
-        <div class="property">
-          <label>分类</label>
-          <Select
-            :value="item.categoryId ?? undefined"
-            allow-clear
-            placeholder="未分类"
-            :options="
-              categories.map((category) => ({
-                value: category.id,
-                label: category.name,
-              }))
-            "
-            @change="emit('update', { categoryId: ($event ?? null) as string | null })"
-          />
-        </div>
-        <div class="property">
-          <label>标签</label>
-          <Select
-            mode="multiple"
-            :value="selectedTagIds"
-            :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
-            placeholder="添加标签"
-            @change="handleTagsChange($event as string[])"
-          />
-        </div>
-        <div class="new-tag">
-          <Input v-model:value="newTagName" placeholder="新建标签" @press-enter="handleCreateTag" />
-          <Button size="small" @click="handleCreateTag">添加</Button>
-        </div>
-        <div v-if="item.type === 'todo'" class="property">
-          <label>到期时间</label>
-          <DatePicker
-            :value="formatDueAt(item.dueAt)"
-            show-time
-            value-format="YYYY-MM-DDTHH:mm"
-            format="YYYY-MM-DD HH:mm"
-            placeholder="请选择到期时间"
-            @update:value="handleDueAt"
-          />
-        </div>
-        <div v-if="item.type === 'todo'" class="property">
-          <label>完成状态</label>
-          <Button
-            class="complete-button"
-            :class="{ completed: item.todoStatus === 'completed' }"
+      <section class="content-card">
+        <div class="content-toolbar">
+          <Segmented
+            v-model:value="editorMode"
             size="small"
-            @click="
-              emit('update', {
-                todoStatus: item.todoStatus === 'completed' ? 'pending' : 'completed',
-              })
-            "
-          >
-            {{ item.todoStatus === 'completed' ? '已完成' : '未完成' }}
-          </Button>
+            :options="[
+              { label: '编辑', value: 'edit' },
+              { label: '预览', value: 'preview' },
+            ]"
+          />
+          <span v-if="exportMessage" class="export-message">{{ exportMessage }}</span>
+        </div>
+        <Input.TextArea
+          v-if="editorMode === 'edit'"
+          class="editor-textarea"
+          :value="item.content"
+          variant="borderless"
+          :auto-size="{ minRows: 12 }"
+          placeholder="输入内容，支持基础 Markdown 格式…"
+          aria-label="条目正文"
+          @update:value="emit('update', { content: $event })"
+        />
+        <article
+          v-else
+          class="markdown-preview"
+          aria-label="Markdown 预览"
+          @click="handleMarkdownLink"
+          v-html="renderedContent"
+        ></article>
+      </section>
+      <section class="properties">
+        <header class="properties-heading">
+          <div>
+            <h2>整理信息</h2>
+            <p>通过分类与标签，让记录更容易查找和归档。</p>
+          </div>
+          <TagsOutlined aria-hidden="true" />
+        </header>
+        <div class="properties-grid">
+          <div class="property">
+            <label>分类</label>
+            <Select
+              :value="item.categoryId ?? undefined"
+              allow-clear
+              placeholder="未分类"
+              :options="
+                categories.map((category) => ({
+                  value: category.id,
+                  label: category.name,
+                }))
+              "
+              @change="emit('update', { categoryId: ($event ?? null) as string | null })"
+            />
+          </div>
+          <div class="property">
+            <label>标签</label>
+            <Select
+              mode="multiple"
+              :value="selectedTagIds"
+              :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
+              placeholder="添加标签"
+              @change="handleTagsChange($event as string[])"
+            />
+          </div>
+          <div class="property new-tag">
+            <label>新建标签</label>
+            <div class="new-tag-editor">
+              <Input
+                v-model:value="newTagName"
+                placeholder="输入标签名称"
+                @press-enter="handleCreateTag"
+              />
+              <Button @click="handleCreateTag">添加</Button>
+            </div>
+          </div>
+          <div v-if="item.type === 'todo'" class="property">
+            <label>到期时间</label>
+            <DatePicker
+              :value="formatDueAt(item.dueAt)"
+              show-time
+              value-format="YYYY-MM-DDTHH:mm"
+              format="YYYY-MM-DD HH:mm"
+              placeholder="请选择到期时间"
+              @update:value="handleDueAt"
+            />
+          </div>
+          <div v-if="item.type === 'todo'" class="property">
+            <label>完成状态</label>
+            <Button
+              class="complete-button"
+              :class="{ completed: item.todoStatus === 'completed' }"
+              size="small"
+              @click="
+                emit('update', {
+                  todoStatus: item.todoStatus === 'completed' ? 'pending' : 'completed',
+                })
+              "
+            >
+              {{ item.todoStatus === 'completed' ? '已完成' : '未完成' }}
+            </Button>
+          </div>
         </div>
       </section>
       <ReminderConfirmPanel :item-id="item.id" @created="emit('reminderCreated')" />
@@ -271,89 +333,157 @@ function handleDueAt(value: string | null) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 35px;
-  padding: 28px 0 12px;
+  min-height: 60px;
+  gap: 16px;
+  padding: 28px 0 14px;
+  border-bottom: 1px solid var(--dw-color-border);
   background: var(--dw-color-surface);
 }
 
-.status {
-  padding: 0;
+.status-pill {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 11px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 999px;
   color: var(--dw-color-text-secondary);
-  font-size: 13px;
+  background: var(--dw-color-surface-muted);
+  font-size: 12px;
 }
 
-.status.saving {
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8b97a8;
+  box-shadow: 0 0 0 3px rgb(139 151 168 / 14%);
+}
+
+.status-pill.saving {
   color: var(--dw-color-primary);
 }
 
-.status.failed {
-  color: #e65353;
-  text-decoration: underline;
+.status-pill.saving .status-dot {
+  background: var(--dw-color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dw-color-primary) 18%, transparent);
+}
+
+.status-pill.saved .status-dot {
+  background: #35a16b;
+  box-shadow: 0 0 0 3px rgb(53 161 107 / 15%);
+}
+
+.status-pill.failed {
+  color: #e25a5a;
+}
+
+.status-pill.failed .status-dot {
+  background: #e25a5a;
+  box-shadow: 0 0 0 3px rgb(226 90 90 / 15%);
 }
 
 .toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface-muted);
+}
+
+.toolbar-actions :deep(.ant-btn) {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding-inline: 9px;
+  border-radius: 7px;
+  color: var(--dw-color-text-secondary);
+}
+
+.toolbar-actions :deep(.ant-btn:hover) {
+  color: var(--dw-color-text);
+  background: var(--dw-color-hover);
+}
+
+.toolbar-actions :deep(.toolbar-icon-button) {
+  width: 32px;
+  padding-inline: 0;
 }
 
 .toolbar-actions :deep(.active) {
-  color: #f0a500;
+  color: #e8a008;
+  background: rgb(232 160 8 / 10%);
 }
 
 .editor-title {
   width: 100%;
-  margin-top: 40px;
-  padding: 0 0 9px;
-  border-bottom: 1px solid transparent;
+  margin-top: 24px;
+  padding: 2px 0 10px;
   color: var(--dw-color-text);
+  background: transparent;
   font-size: 31px;
   font-weight: 750;
-}
-
-.editor-title:focus-within {
-  border-bottom-color: var(--dw-color-primary);
 }
 
 .type-row,
 .property {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .type-row {
-  margin-top: 22px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface-muted);
 }
 
 .type-row label,
 .property label {
   color: var(--dw-color-text-secondary);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.content-card {
+  margin-top: 20px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 14px;
+  background: var(--dw-color-surface-muted);
 }
 
 .editor-textarea {
   width: 100%;
-  flex: 1;
-  margin: 12px 0 24px;
   color: var(--dw-color-text);
+  background: transparent;
   font-size: 16px;
-  line-height: 1.7;
+  line-height: 1.75;
 }
 
 .editor-textarea :deep(textarea) {
-  min-height: 230px;
+  min-height: 280px;
+  padding: 14px 4px 6px;
+  background: transparent;
   resize: vertical;
 }
 
 .content-toolbar {
   display: flex;
-  min-height: 32px;
+  min-height: 36px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 24px;
+  padding: 0 2px 10px;
+  border-bottom: 1px solid var(--dw-color-border);
 }
 
 .export-message {
@@ -363,13 +493,13 @@ function handleDueAt(value: string | null) {
 
 .markdown-preview {
   min-height: 260px;
-  margin: 12px 0 24px;
-  padding: 18px 20px;
+  margin: 0;
+  padding: 18px 4px 6px;
   overflow-wrap: anywhere;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 0;
   color: var(--dw-color-text);
-  background: var(--dw-color-surface-muted);
+  background: transparent;
   font-size: 15px;
   line-height: 1.75;
 }
@@ -422,24 +552,73 @@ function handleDueAt(value: string | null) {
 
 .properties {
   display: grid;
-  gap: 15px;
-  padding-top: 18px;
-  border-top: 1px solid var(--dw-color-border);
+  gap: 18px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 14px;
+  background: var(--dw-color-surface-muted);
 }
 
-.new-tag {
+.properties-heading {
   display: flex;
-  margin-left: 100px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--dw-color-border);
+}
+
+.properties-heading h2,
+.properties-heading p {
+  margin: 0;
+}
+
+.properties-heading h2 {
+  color: var(--dw-color-text);
+  font-size: 15px;
+}
+
+.properties-heading p {
+  margin-top: 4px;
+  color: var(--dw-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.properties-heading > :deep(.anticon) {
+  color: var(--dw-color-primary);
+  font-size: 18px;
+}
+
+.properties-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.property {
+  min-height: 40px;
+}
+
+.new-tag-editor {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 
-.new-tag :deep(.ant-input),
+.new-tag-editor :deep(.ant-input),
 .property :deep(.ant-input) {
   min-width: 0;
 }
 
-.property :deep(.ant-picker) {
+.property :deep(.ant-picker),
+.property :deep(.ant-select) {
   width: 100%;
+}
+
+.complete-button {
+  justify-self: start;
 }
 
 .complete-button.completed {
@@ -451,7 +630,9 @@ function handleDueAt(value: string | null) {
   display: flex;
   flex: 0 0 auto;
   justify-content: space-between;
-  margin: 20px 0 4px;
+  margin: 18px 4px 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--dw-color-border);
   color: var(--dw-color-text-secondary);
   font-size: 12px;
 }
@@ -469,26 +650,33 @@ function handleDueAt(value: string | null) {
 
   .editor-toolbar {
     top: -22px;
+    gap: 10px;
     padding: 22px 0 10px;
   }
 
   .editor-title {
-    margin-top: 28px;
+    margin-top: 20px;
     font-size: 26px;
   }
 
   .type-row,
   .property {
-    grid-template-columns: 70px minmax(0, 1fr);
+    grid-template-columns: 76px minmax(0, 1fr);
     gap: 8px;
   }
 
-  .new-tag {
-    margin-left: 78px;
+  .content-card,
+  .properties {
+    padding: 14px;
   }
 
-  .editor-textarea {
-    margin: 18px 0;
+  .toolbar-button > span:last-child {
+    display: none;
+  }
+
+  .toolbar-actions :deep(.toolbar-button) {
+    width: 32px;
+    padding-inline: 0;
   }
 }
 </style>

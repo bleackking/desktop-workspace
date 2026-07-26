@@ -16,11 +16,19 @@ async function handleWindowControl(action: WindowControlAction) {
 <template>
   <header :class="['title-bar', { macos: isMacOS }]">
     <div class="brand">
-      <span class="brand-icon"
-        ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+      <span class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <rect x="4" y="6" width="16" height="13" rx="3" />
-          <path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" /></svg></span
-      ><span>桌面工作台</span>
+          <path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" />
+        </svg>
+      </span>
+      <span class="brand-title" aria-label="桌面工作台，你的专属桌面助手">
+        <span class="brand-title-track" aria-hidden="true">
+          <span>桌面工作台</span>
+          <span>你的专属桌面助手</span>
+          <span>桌面工作台</span>
+        </span>
+      </span>
     </div>
     <div v-if="!isMacOS" class="window-controls" aria-label="窗口控制">
       <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')">
@@ -75,6 +83,14 @@ async function handleWindowControl(action: WindowControlAction) {
   display: none;
 }
 
+.title-bar.macos .brand-title {
+  width: 150px;
+}
+
+.title-bar.macos .brand-title-track {
+  font-size: 14px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -98,6 +114,27 @@ async function handleWindowControl(action: WindowControlAction) {
   width: 17px;
   height: 17px;
 }
+
+.brand-title {
+  display: block;
+  width: 180px;
+  height: 26px;
+  overflow: hidden;
+  line-height: 26px;
+}
+
+.brand-title-track {
+  display: flex;
+  flex-direction: column;
+  animation: brand-title-roll 7s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  will-change: transform;
+}
+
+.brand-title-track > span {
+  height: 26px;
+  flex: 0 0 26px;
+  white-space: nowrap;
+}
 .window-controls {
   display: flex;
   align-self: stretch;
@@ -109,20 +146,54 @@ async function handleWindowControl(action: WindowControlAction) {
   padding: 0;
   place-items: center;
   border: 0;
-  color: #1d2b42;
+  color: var(--dw-color-text);
   background: transparent;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
 }
 .window-controls button:hover {
-  background: #eaf0fb;
+  background: var(--dw-color-hover);
 }
+.window-controls button:active {
+  background: var(--dw-color-selected);
+}
+
 .window-controls .close-button:hover {
   color: #fff;
   background: #e64545;
 }
+
+.window-controls .close-button:active {
+  background: #c93434;
+}
+
 .window-icon {
   display: block;
   color: currentColor;
   font-size: 16px;
   line-height: 1;
+}
+
+@keyframes brand-title-roll {
+  0%,
+  38% {
+    transform: translateY(0);
+  }
+
+  50%,
+  88% {
+    transform: translateY(-26px);
+  }
+
+  100% {
+    transform: translateY(-52px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-title-track {
+    animation: none;
+  }
 }
 </style>

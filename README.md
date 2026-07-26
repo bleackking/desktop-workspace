@@ -2,7 +2,15 @@
 
 Desktop Workspace 是一款本地优先的 Electron 桌面工作台，用于记录笔记与待办、创建中文自然语言提醒，并把重要内容固定为桌面便签。
 
-当前版本：`1.1.0`（Milestone 5，等待目标环境验收）。
+当前版本：`1.1.1`（界面体验优化补丁）。
+
+## 1.1.1 体验优化
+
+- 深色模式下提升窗口控制图标的对比度与悬停反馈。
+- 标题栏品牌文案支持“桌面工作台 / 你的专属桌面助手”纵向轮播。
+- 快捷键输入改为键盘录制，按下新组合后自动注册并即时反馈结果。
+- 条目编辑器采用 underlined 标题输入，重新设计操作栏、正文、整理信息与提醒区域。
+- 编辑器新样式统一使用主题语义色，同时适配浅色与深色模式。
 
 ## 1.1.0 增强能力
 
@@ -36,5 +44,6 @@ pnpm electron:build:win
 - [升级与回滚说明](docs/upgrade-and-rollback.md)
 - [macOS 使用与发布说明](docs/macos.md)
 - [已知问题](docs/known-issues.md)
+- [1.1.1 发布说明](docs/release-notes/1.1.1.md)
 - [1.1.0 发布说明](docs/release-notes/1.1.0.md)
 - [Milestone 5 验收记录](docs/validation/milestone-5.md)
