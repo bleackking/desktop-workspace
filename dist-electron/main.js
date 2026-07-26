@@ -6629,6 +6629,17 @@ var NUMBER_MAP = {
 	"九": 9,
 	"十": 10
 };
+function parseNumberToken(value) {
+	if (!value) return 0;
+	if (/^\d+$/.test(value)) return Number(value);
+	if (NUMBER_MAP[value] !== void 0) return NUMBER_MAP[value];
+	const parts = value.split("十");
+	if (parts.length !== 2) return NaN;
+	const tens = parts[0] ? NUMBER_MAP[parts[0]] : 1;
+	const units = parts[1] ? NUMBER_MAP[parts[1]] : 0;
+	if (tens === void 0 || units === void 0) return NaN;
+	return tens * 10 + units;
+}
 function parseChineseReminder(text, now, timezone) {
 	const normalized = text.replace(/[：]/g, ":").replace(/\s+/g, " ").trim();
 	const matchedText = [];
@@ -6727,11 +6738,11 @@ function parseDate(text, now, timezone, warnings) {
 	}
 }
 function parseTime(text, now, timezone, alternatives) {
-	const match = text.match(/(早上|早晨|上午|中午|下午|晚上|凌晨)?\s*(\d{1,2})(?:点|:)(?:(半|一刻|三刻)|(\d{1,2}))?(?:分)?/);
+	const match = text.match(/(早上|早晨|上午|中午|下午|晚上|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:点|:)(?:(半|一刻|三刻)|(\d{1,2}|[一二两三四五六七八九十]{1,3}))?(?:分)?/);
 	if (!match) return void 0;
 	const period = match[1];
-	let hour = Number(match[2]);
-	const minute = match[3] === "半" ? 30 : match[3] === "一刻" ? 15 : match[3] === "三刻" ? 45 : Number(match[4] ?? 0);
+	let hour = parseNumberToken(match[2]);
+	const minute = match[3] === "半" ? 30 : match[3] === "一刻" ? 15 : match[3] === "三刻" ? 45 : parseNumberToken(match[4]);
 	if (hour > 23 || minute > 59) return {
 		matched: match[0],
 		time: {

@@ -9,6 +9,20 @@ import type { ReminderParseAlternative, ReminderParseResult, RecurrenceRule } fr
 const WEEKDAY_MAP: Record<string, number> = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 0, '天': 0 }
 const NUMBER_MAP: Record<string, number> = { '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10 }
 
+function parseNumberToken(value: string | undefined): number {
+  if (!value) return 0
+  if (/^\d+$/.test(value)) return Number(value)
+  if (NUMBER_MAP[value] !== undefined) return NUMBER_MAP[value]
+
+  // “十、十二、二十三”按十位和个位拆分，覆盖时间表达需要的 0～59。
+  const parts = value.split('十')
+  if (parts.length !== 2) return Number.NaN
+  const tens = parts[0] ? NUMBER_MAP[parts[0]] : 1
+  const units = parts[1] ? NUMBER_MAP[parts[1]] : 0
+  if (tens === undefined || units === undefined) return Number.NaN
+  return tens * 10 + units
+}
+
 export function parseChineseReminder(text: string, now: Date, timezone: string): ReminderParseResult {
   const normalized = text.replace(/[：]/g, ':').replace(/\s+/g, ' ').trim()
   const matchedText: string[] = []
@@ -95,9 +109,20 @@ function parseDate(text: string, now: Date, timezone: string, warnings: string[]
 }
 
 function parseTime(text: string, now: Date, timezone: string, alternatives: ReminderParseAlternative[]) {
-  const match = text.match(/(早上|早晨|上午|中午|下午|晚上|凌晨)?\s*(\d{1,2})(?:点|:)(?:(半|一刻|三刻)|(\d{1,2}))?(?:分)?/)
+  const match = text.match(
+    /(早上|早晨|上午|中午|下午|晚上|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:点|:)(?:(半|一刻|三刻)|(\d{1,2}|[一二两三四五六七八九十]{1,3}))?(?:分)?/,
+  )
   if (!match) return undefined
-  const period = match[1]; let hour = Number(match[2]); const minute = match[3] === '半' ? 30 : match[3] === '一刻' ? 15 : match[3] === '三刻' ? 45 : Number(match[4] ?? 0)
+  const period = match[1]
+  let hour = parseNumberToken(match[2])
+  const minute =
+    match[3] === '半'
+      ? 30
+      : match[3] === '一刻'
+        ? 15
+        : match[3] === '三刻'
+          ? 45
+          : parseNumberToken(match[4])
   if (hour > 23 || minute > 59) return { matched: match[0], time: { hour, minute }, ambiguous: false }
   if (!period && hour <= 12) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
