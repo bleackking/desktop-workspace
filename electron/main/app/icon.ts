@@ -9,9 +9,20 @@ import { fileURLToPath } from 'node:url'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+function resolvePublicAssetPath(fileName: string) {
+  const packagedAssetPath = path.join(__dirname, '../dist', fileName)
+  if (existsSync(packagedAssetPath)) return packagedAssetPath
+  return path.join(__dirname, '../public', fileName)
+}
+
 /** 返回开发与打包环境均可访问的应用图标路径。 */
 export function resolveApplicationIconPath() {
-  const packagedIconPath = path.join(__dirname, '../dist/tray-icon.ico')
-  if (existsSync(packagedIconPath)) return packagedIconPath
-  return path.join(__dirname, '../public/tray-icon.ico')
+  return resolvePublicAssetPath('tray-icon.ico')
+}
+
+/** macOS 菜单栏使用透明模板图标，其他平台沿用彩色应用图标。 */
+export function resolveTrayIconPath() {
+  return resolvePublicAssetPath(
+    process.platform === 'darwin' ? 'tray-iconTemplate.png' : 'tray-icon.ico',
+  )
 }

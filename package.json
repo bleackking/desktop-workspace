@@ -13,7 +13,7 @@
     "electron:dev": "vite",
     "electron:build": "vue-tsc && vite build && electron-builder",
     "electron:build:win": "vue-tsc && vite build && electron-builder --win --publish never",
-    "electron:build:mac": "vue-tsc && vite build && electron-builder --mac --publish never",
+    "electron:build:mac": "vue-tsc && vite build && electron-builder --mac --x64 --arm64 --publish never",
     "rebuild:native": "electron-builder install-app-deps"
   },
   "build": {
@@ -36,6 +36,14 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.svg"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "nsis": {
       "oneClick": false,

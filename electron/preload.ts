@@ -8,8 +8,15 @@ import {
   type WindowControlAction,
 } from '../shared/ipc'
 
+function resolveDesktopPlatform(): DesktopWorkspaceApi['app']['platform'] {
+  if (process.platform === 'darwin') return 'macos'
+  if (process.platform === 'win32') return 'windows'
+  return 'linux'
+}
+
 const desktopWorkspaceApi: DesktopWorkspaceApi = {
   app: {
+    platform: resolveDesktopPlatform(),
     getHealth: () => ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
     updateSettings: (input) =>
@@ -26,6 +33,14 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       const handler = () => listener()
       ipcRenderer.on(IPC_CHANNELS.applicationDataRestored, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationDataRestored, handler)
+    },
+    onMenuAction: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        action: Parameters<typeof listener>[0],
+      ) => listener(action)
+      ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler)
     },
   },
   dataSafety: {

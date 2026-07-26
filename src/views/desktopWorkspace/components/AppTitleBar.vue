@@ -1,9 +1,10 @@
-﻿<script setup lang="ts">
-/** 自定义标题栏：在无边框 Electron 窗口中保留窗口拖动与基础控制能力。 */
+<script setup lang="ts">
+/** 跨平台标题栏：macOS 使用原生交通灯，其他平台保留自定义窗口控制。 */
 import { ref } from 'vue'
 import { BorderOutlined, CloseOutlined, CopyOutlined, MinusOutlined } from '@antdv-next/icons'
 import type { WindowControlAction } from '../../../../shared/ipc'
 
+const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const isMaximized = ref(false)
 
 async function handleWindowControl(action: WindowControlAction) {
@@ -13,7 +14,7 @@ async function handleWindowControl(action: WindowControlAction) {
 </script>
 
 <template>
-  <header class="title-bar">
+  <header :class="['title-bar', { macos: isMacOS }]">
     <div class="brand">
       <span class="brand-icon"
         ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -21,7 +22,7 @@ async function handleWindowControl(action: WindowControlAction) {
           <path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" /></svg></span
       ><span>桌面工作台</span>
     </div>
-    <div class="window-controls" aria-label="窗口控制">
+    <div v-if="!isMacOS" class="window-controls" aria-label="窗口控制">
       <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')">
         <MinusOutlined class="window-icon" />
       </button>
@@ -59,6 +60,21 @@ async function handleWindowControl(action: WindowControlAction) {
   user-select: none;
   -webkit-app-region: drag;
 }
+.title-bar.macos {
+  justify-content: center;
+  padding: 0 88px;
+}
+
+.title-bar.macos .brand {
+  gap: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.title-bar.macos .brand-icon {
+  display: none;
+}
+
 .brand {
   display: flex;
   align-items: center;

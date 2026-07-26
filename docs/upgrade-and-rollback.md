@@ -30,7 +30,7 @@ before-migration-v{目标版本}-{时间}.db
 
 人工替换数据库文件属于维护操作，必须先完全退出应用。
 
-1. 在托盘菜单中退出应用，确认没有 Desktop Workspace 进程。
+1. 在 Windows 托盘菜单中选择退出，或在 macOS 按 `Command + Q`，确认没有 Desktop Workspace 进程。
 2. 复制整个当前数据目录到其他安全位置。
 3. 找到与失败升级对应的 `before-migration-*.db`。
 4. 由维护者确认版本对应关系后，再替换数据库文件。

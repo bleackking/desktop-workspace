@@ -12,6 +12,7 @@ import {
 } from 'antdv-next'
 import type { MainWindowCloseBehavior } from '../../../../shared/settings'
 
+const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const isOpen = ref(false)
 const isSubmitting = ref(false)
 const selectedBehavior = ref<MainWindowCloseBehavior>('quit')
@@ -100,7 +101,7 @@ onBeforeUnmount(() => {
 <template>
   <Modal
     v-model:open="isOpen"
-    title="温馨提示"
+    :title="isMacOS ? '关闭桌面工作台' : '温馨提示'"
     centered
     destroy-on-hidden
     :width="500"
@@ -123,8 +124,10 @@ onBeforeUnmount(() => {
         class="behavior-options"
         name="main-window-close-behavior"
       >
-        <Radio value="quit">退出应用</Radio>
-        <Radio value="tray">最小化到托盘</Radio>
+        <Radio value="quit">{{ isMacOS ? '退出桌面工作台' : '退出应用' }}</Radio>
+        <Radio value="tray">
+          {{ isMacOS ? '关闭窗口，应用继续运行' : '最小化到托盘' }}
+        </Radio>
       </RadioGroup>
 
       <Checkbox v-model:checked="doNotAskAgain" class="remember-choice">
@@ -135,6 +138,14 @@ onBeforeUnmount(() => {
     <template #footer>
       <div class="confirmation-actions">
         <Button
+          v-if="isMacOS"
+          size="large"
+          :disabled="isSubmitting"
+          @click="handleCancel"
+        >
+          取消
+        </Button>
+        <Button
           type="primary"
           size="large"
           :loading="isSubmitting"
@@ -142,7 +153,12 @@ onBeforeUnmount(() => {
         >
           确定
         </Button>
-        <Button size="large" :disabled="isSubmitting" @click="handleCancel">
+        <Button
+          v-if="!isMacOS"
+          size="large"
+          :disabled="isSubmitting"
+          @click="handleCancel"
+        >
           取消
         </Button>
       </div>

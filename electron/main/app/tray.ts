@@ -4,20 +4,32 @@
  */
 import { Menu, Tray, nativeImage } from 'electron'
 import type { WindowManager } from '../windows/windowManager'
-import { resolveApplicationIconPath } from './icon'
+import { resolveTrayIconPath } from './icon'
 
 export function createTray(windowManager: WindowManager, quitApplication: () => void) {
-  const tray = new Tray(nativeImage.createFromPath(resolveApplicationIconPath()))
+  const trayIcon = nativeImage.createFromPath(resolveTrayIconPath())
+  if (process.platform === 'darwin') trayIcon.setTemplateImage(true)
+
+  const tray = new Tray(trayIcon)
   tray.setToolTip('桌面工作台')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '显示工作台', click: () => windowManager.showMainWindow() },
       { label: '快速记录', click: () => windowManager.openQuickCapture() },
-      { label: '今日事项', click: () => windowManager.showMainWindow() },
+      {
+        label: '今日事项',
+        click: () => windowManager.dispatchApplicationMenuAction('show-today'),
+      },
+      {
+        label: '设置…',
+        click: () => windowManager.dispatchApplicationMenuAction('show-settings'),
+      },
       { type: 'separator' },
-      { label: '退出', click: quitApplication },
+      { label: '退出桌面工作台', click: quitApplication },
     ]),
   )
-  tray.on('click', () => windowManager.showMainWindow())
+  if (process.platform !== 'darwin') {
+    tray.on('click', () => windowManager.showMainWindow())
+  }
   return tray
 }

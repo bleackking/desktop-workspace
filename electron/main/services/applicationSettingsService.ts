@@ -47,6 +47,7 @@ export class ApplicationSettingsService {
     private readonly defaultShortcut: string,
     private readonly toggleQuickCapture: () => void,
     private readonly logger?: LocalLogger,
+    private readonly confirmBeforeCloseByDefault = true,
   ) {
     this.shortcutStatus = {
       accelerator: defaultShortcut,
@@ -70,7 +71,7 @@ export class ApplicationSettingsService {
       theme: 'system',
       quickCaptureShortcut: this.defaultShortcut,
       closeBehavior: 'tray',
-      confirmBeforeClose: true,
+      confirmBeforeClose: this.confirmBeforeCloseByDefault,
       notificationSound: true,
       missedReminderPolicy: 'last-24-hours',
     }

@@ -26,6 +26,10 @@ const isParsing = ref(false)
 const isSaving = ref(false)
 const feedbackMessage = ref('')
 const errorMessage = ref('')
+const saveShortcutHint =
+  window.desktopWorkspace.app.platform === 'macos'
+    ? '⌘ + Enter 保存 · Esc 隐藏'
+    : 'Ctrl + Enter 保存 · Esc 隐藏'
 let parseTimer: ReturnType<typeof setTimeout> | undefined
 let draftTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -302,7 +306,7 @@ onBeforeUnmount(() => {
 
     <footer>
       <span :class="{ error: errorMessage }">
-        {{ errorMessage || feedbackMessage || 'Ctrl/Cmd + Enter 保存 · Esc 隐藏' }}
+        {{ errorMessage || feedbackMessage || saveShortcutHint }}
       </span>
       <Button
         type="primary"

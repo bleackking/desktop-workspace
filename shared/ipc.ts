@@ -42,6 +42,7 @@ export const IPC_CHANNELS = {
   applicationSettingsUpdate: 'application:settings:update',
   applicationSettingsChanged: 'application:settings:changed',
   applicationDataRestored: 'application:data-restored',
+  applicationMenuAction: 'application:menu-action',
   dataSafetyStatus: 'data-safety:status',
   backupExport: 'data-safety:backup:export',
   backupSelectRestore: 'data-safety:backup:select-restore',
@@ -81,6 +82,11 @@ export const IPC_CHANNELS = {
 } as const
 
 export type MainWindowCloseAction = MainWindowCloseBehavior | 'cancel'
+export type DesktopPlatform = 'windows' | 'macos' | 'linux'
+export type ApplicationMenuAction =
+  | 'create-item'
+  | 'show-settings'
+  | 'show-today'
 
 export interface MainWindowCloseDecision {
   action: MainWindowCloseAction
@@ -98,6 +104,7 @@ export interface ApplicationHealth {
 
 export interface DesktopWorkspaceApi {
   app: {
+    platform: DesktopPlatform
     getHealth: () => Promise<ApplicationHealth>
     getSettings: () => Promise<ApplicationSettingsSnapshot>
     updateSettings: (
@@ -105,6 +112,7 @@ export interface DesktopWorkspaceApi {
     ) => Promise<ApplicationSettingsSnapshot>
     onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void
     onDataRestored: (listener: () => void) => () => void
+    onMenuAction: (listener: (action: ApplicationMenuAction) => void) => () => void
   }
   dataSafety: {
     getStatus: () => Promise<DataSafetyStatus>

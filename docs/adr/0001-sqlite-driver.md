@@ -1,4 +1,4 @@
-﻿# ADR-0001：本地数据使用 better-sqlite3
+# ADR-0001：本地数据使用 better-sqlite3
 
 - 状态：已采纳
 - 日期：2026-07-23
@@ -13,4 +13,4 @@ MVP 需要可靠的本地持久化、事务、迁移和备份能力。`better-sq
 
 ## 后果
 
-该依赖包含原生模块，开发与打包环境必须执行原生构建；Electron Builder 需解包 `.node` 文件。Milestone 0 的开发、打包和安装后读写验证必须在目标 Windows 环境中完成。
+该依赖包含原生模块，开发与打包环境必须执行原生构建；Electron Builder 需解包 `.node` 文件。Milestone 0 的开发、打包和安装后读写验证必须分别在目标 Windows、Intel Mac 与 Apple Silicon Mac 环境中完成。

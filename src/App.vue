@@ -10,6 +10,12 @@ import { useApplicationStore } from './stores/application'
 import DesktopWorkspace from './views/desktopWorkspace/index.vue'
 
 const applicationStore = useApplicationStore()
+const desktopPlatform = window.desktopWorkspace.app.platform
+const interfaceFontFamily =
+  desktopPlatform === 'macos'
+    ? "-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif"
+    : "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+document.documentElement.dataset.platform = desktopPlatform
 const windowMode = computed(() => new URLSearchParams(window.location.search).get('window'))
 const systemPrefersDark = ref(window.matchMedia('(prefers-color-scheme: dark)').matches)
 const waveConfig = { disabled: true }
@@ -22,7 +28,7 @@ const themeConfig = computed(() => ({
   token: {
     colorPrimary: '#3574f6',
     borderRadius: 8,
-    fontFamily: "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif",
+    fontFamily: interfaceFontFamily,
   },
 }))
 const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)')

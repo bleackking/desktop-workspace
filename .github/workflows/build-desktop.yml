@@ -53,7 +53,7 @@ jobs:
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-workspace-${{ matrix.platform }}
+          name: desktop-workspace-${{ matrix.name }}
           path: |
             release/*.exe
             release/*.dmg

@@ -4,6 +4,7 @@
  * 负责协调导航查询、条目选择、多窗口同步与独立自动保存队列。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { ApplicationMenuAction } from '../../../shared/ipc'
 import type { ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '../../../shared/items'
 import type { ReminderAgendaEntry } from '../../../shared/reminders'
 import { useItemAutoSave } from '../../composables/useItemAutoSave'
@@ -34,6 +35,7 @@ const viewTitle = computed(
 let removeItemChangedListener: (() => void) | undefined
 let removeItemRemovedListener: (() => void) | undefined
 let removeDataRestoredListener: (() => void) | undefined
+let removeMenuActionListener: (() => void) | undefined
 
 const autoSave = useItemAutoSave({
   getItem: (itemId) => itemStore.itemCache[itemId],
@@ -82,6 +84,20 @@ async function handleViewChange(view: WorkspaceView) {
   activeView.value = view
   activeCategoryId.value = ''
   if (view !== 'settings') await refreshItems()
+}
+
+async function handleApplicationMenuAction(action: ApplicationMenuAction) {
+  if (action === 'show-settings') {
+    await handleViewChange('settings')
+    return
+  }
+  if (action === 'show-today') {
+    await handleViewChange('today')
+    return
+  }
+
+  await handleViewChange('all')
+  await handleCreate()
 }
 
 async function handleCategoryChange(categoryId: string) {
@@ -184,6 +200,9 @@ onMounted(async () => {
   removeDataRestoredListener = window.desktopWorkspace.app.onDataRestored(() => {
     void reloadRestoredData()
   })
+  removeMenuActionListener = window.desktopWorkspace.app.onMenuAction((action) => {
+    void handleApplicationMenuAction(action)
+  })
   await itemStore.initialize(buildQuery())
   await refreshTodayReminders()
   if (itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
@@ -194,6 +213,7 @@ onBeforeUnmount(() => {
   removeItemChangedListener?.()
   removeItemRemovedListener?.()
   removeDataRestoredListener?.()
+  removeMenuActionListener?.()
 })
 </script>
 

@@ -6,6 +6,7 @@ var IPC_CHANNELS = {
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
 	applicationDataRestored: "application:data-restored",
+	applicationMenuAction: "application:menu-action",
 	dataSafetyStatus: "data-safety:status",
 	backupExport: "data-safety:backup:export",
 	backupSelectRestore: "data-safety:backup:select-restore",
@@ -48,8 +49,14 @@ var IPC_CHANNELS = {
 /**
 * 预加载脚本：仅暴露共享契约中声明的最小、类型化 API。
 */
-electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
+function resolveDesktopPlatform() {
+	if (process.platform === "darwin") return "macos";
+	if (process.platform === "win32") return "windows";
+	return "linux";
+}
+var desktopWorkspaceApi = {
 	app: {
+		platform: resolveDesktopPlatform(),
 		getHealth: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
 		getSettings: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
 		updateSettings: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
@@ -62,6 +69,11 @@ electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
 			const handler = () => listener();
 			electron.ipcRenderer.on(IPC_CHANNELS.applicationDataRestored, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationDataRestored, handler);
+		},
+		onMenuAction: (listener) => {
+			const handler = (_event, action) => listener(action);
+			electron.ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler);
 		}
 	},
 	dataSafety: {
@@ -126,5 +138,6 @@ electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
 		openSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),
 		closeSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyClose, itemId)
 	}
-});
+};
+electron.contextBridge.exposeInMainWorld("desktopWorkspace", desktopWorkspaceApi);
 //#endregion

@@ -17,6 +17,9 @@ import DataSafetySettings from './DataSafetySettings.vue'
 type SettingsGroup = 'general' | 'notifications' | 'data' | 'about'
 
 const applicationStore = useApplicationStore()
+const isMacOS = window.desktopWorkspace.app.platform === 'macos'
+const keepRunningLabel = isMacOS ? '关闭窗口，保留应用运行' : '隐藏到系统托盘'
+const shortcutExample = isMacOS ? 'Command+Option+Space' : 'Control+Alt+Space'
 const activeGroup = ref<SettingsGroup>('general')
 const shortcutInput = ref('')
 const isSavingShortcut = ref(false)
@@ -116,12 +119,18 @@ async function handleShortcutSave() {
         <div class="setting-card">
           <div>
             <strong>关闭主窗口时</strong>
-            <span>关闭确认弹窗会默认选中这里设置的操作。</span>
+            <span>
+              {{
+                isMacOS
+                  ? '点击红色关闭按钮后，应用可继续在程序坞和菜单栏中运行。'
+                  : '关闭确认弹窗会默认选中这里设置的操作。'
+              }}
+            </span>
           </div>
           <Select
             :value="settings?.closeBehavior"
             :options="[
-              { value: 'tray', label: '隐藏到系统托盘' },
+              { value: 'tray', label: keepRunningLabel },
               { value: 'quit', label: '退出应用' },
             ]"
             @change="
@@ -133,7 +142,13 @@ async function handleShortcutSave() {
         <div class="setting-card">
           <div>
             <strong>关闭前确认</strong>
-            <span>关闭主窗口时，询问是退出应用还是最小化到托盘。</span>
+            <span>
+              {{
+                isMacOS
+                  ? '默认关闭以符合 macOS 习惯；需要时可在关闭窗口前再次询问。'
+                  : '关闭主窗口时，询问是退出应用还是最小化到托盘。'
+              }}
+            </span>
           </div>
           <Switch
             :checked="settings?.confirmBeforeClose"
@@ -144,12 +159,12 @@ async function handleShortcutSave() {
         <div class="setting-card shortcut-card">
           <div>
             <strong>快速记录快捷键</strong>
-            <span>使用 Electron accelerator 格式，例如 Control+Alt+Space。</span>
+            <span>快捷键格式示例：{{ shortcutExample }}。</span>
           </div>
           <div class="shortcut-editor">
             <Input
               v-model:value="shortcutInput"
-              placeholder="Control+Alt+Space"
+              :placeholder="shortcutExample"
               @press-enter="handleShortcutSave"
             />
             <Button type="primary" :loading="isSavingShortcut" @click="handleShortcutSave">

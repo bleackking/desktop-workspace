@@ -4573,6 +4573,7 @@ var IPC_CHANNELS = {
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
 	applicationDataRestored: "application:data-restored",
+	applicationMenuAction: "application:menu-action",
 	dataSafetyStatus: "data-safety:status",
 	backupExport: "data-safety:backup:export",
 	backupSelectRestore: "data-safety:backup:select-restore",
@@ -5617,13 +5618,15 @@ var ApplicationSettingsService = class {
 	defaultShortcut;
 	toggleQuickCapture;
 	logger;
+	confirmBeforeCloseByDefault;
 	activeShortcut = "";
 	shortcutStatus;
-	constructor(repository, defaultShortcut, toggleQuickCapture, logger) {
+	constructor(repository, defaultShortcut, toggleQuickCapture, logger, confirmBeforeCloseByDefault = true) {
 		this.repository = repository;
 		this.defaultShortcut = defaultShortcut;
 		this.toggleQuickCapture = toggleQuickCapture;
 		this.logger = logger;
+		this.confirmBeforeCloseByDefault = confirmBeforeCloseByDefault;
 		this.shortcutStatus = {
 			accelerator: defaultShortcut,
 			registered: false,
@@ -5643,7 +5646,7 @@ var ApplicationSettingsService = class {
 			theme: "system",
 			quickCaptureShortcut: this.defaultShortcut,
 			closeBehavior: "tray",
-			confirmBeforeClose: true,
+			confirmBeforeClose: this.confirmBeforeCloseByDefault,
 			notificationSound: true,
 			missedReminderPolicy: "last-24-hours"
 		};
@@ -6943,11 +6946,18 @@ var StickyWindowService = class {
 */
 var __filename$1 = fileURLToPath(import.meta.url);
 var __dirname$1 = path.dirname(__filename$1);
+function resolvePublicAssetPath(fileName) {
+	const packagedAssetPath = path.join(__dirname$1, "../dist", fileName);
+	if (existsSync(packagedAssetPath)) return packagedAssetPath;
+	return path.join(__dirname$1, "../public", fileName);
+}
 /** 返回开发与打包环境均可访问的应用图标路径。 */
 function resolveApplicationIconPath() {
-	const packagedIconPath = path.join(__dirname$1, "../dist/tray-icon.ico");
-	if (existsSync(packagedIconPath)) return packagedIconPath;
-	return path.join(__dirname$1, "../public/tray-icon.ico");
+	return resolvePublicAssetPath("tray-icon.ico");
+}
+/** macOS 菜单栏使用透明模板图标，其他平台沿用彩色应用图标。 */
+function resolveTrayIconPath() {
+	return resolvePublicAssetPath(process.platform === "darwin" ? "tray-iconTemplate.png" : "tray-icon.ico");
 }
 //#endregion
 //#region electron/main/windows/windowManager.ts
@@ -7001,7 +7011,7 @@ var WindowManager = class {
 			...restoredBounds,
 			minWidth: 960,
 			minHeight: 640
-		});
+		}, true);
 		this.loadRenderer(this.mainWindow);
 		if (savedState?.isMaximized) this.mainWindow.once("ready-to-show", () => this.mainWindow?.maximize());
 		this.mainWindow.on("move", this.scheduleMainWindowStateSave);
@@ -7025,11 +7035,23 @@ var WindowManager = class {
 		return this.mainWindow;
 	}
 	showMainWindow() {
+		if (process.platform === "darwin") app.show();
 		if (!this.mainWindow) return this.createMainWindow();
 		if (this.mainWindow.isMinimized()) this.mainWindow.restore();
 		this.mainWindow.show();
 		this.mainWindow.focus();
 		return this.mainWindow;
+	}
+	dispatchApplicationMenuAction(action) {
+		const mainWindow = this.showMainWindow();
+		const dispatch = () => {
+			if (!mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.applicationMenuAction, action);
+		};
+		if (mainWindow.webContents.isLoading()) {
+			mainWindow.webContents.once("did-finish-load", dispatch);
+			return;
+		}
+		dispatch();
 	}
 	async controlMainWindow(action) {
 		const targetWindow = this.mainWindow;
@@ -7049,6 +7071,7 @@ var WindowManager = class {
 		this.applyMainWindowCloseBehavior(action);
 	}
 	openQuickCapture() {
+		if (process.platform === "darwin") app.show();
 		if (this.quickCaptureWindow) {
 			this.quickCaptureWindow.show();
 			this.quickCaptureWindow.focus();
@@ -7235,10 +7258,18 @@ var WindowManager = class {
 			if (!window.isDestroyed() && window.webContents.id !== excludedWebContentsId) window.webContents.send(channel, payload);
 		});
 	}
-	createWindow(options) {
+	createWindow(options, useNativeMacOSTitleBar = false) {
+		const platformWindowOptions = process.platform === "darwin" && useNativeMacOSTitleBar ? {
+			frame: true,
+			titleBarStyle: "hiddenInset",
+			trafficLightPosition: {
+				x: 18,
+				y: 19
+			}
+		} : { frame: false };
 		const window = new BrowserWindow({
 			...options,
-			frame: false,
+			...platformWindowOptions,
 			show: false,
 			backgroundColor: "#f7f9fd",
 			icon: resolveApplicationIconPath(),
@@ -7267,13 +7298,119 @@ var WindowManager = class {
 	}
 };
 //#endregion
+//#region electron/main/app/applicationMenu.ts
+/**
+* macOS 原生应用菜单与程序坞菜单。
+* 菜单动作统一交给窗口管理器转发，避免菜单层直接依赖渲染进程状态。
+*/
+var APPLICATION_NAME = "桌面工作台";
+function configureMacOSApplicationMenus(windowManager) {
+	if (process.platform !== "darwin") return;
+	const dispatch = (action) => {
+		windowManager.dispatchApplicationMenuAction(action);
+	};
+	const template = [
+		{
+			label: APPLICATION_NAME,
+			submenu: [
+				{
+					role: "about",
+					label: `关于${APPLICATION_NAME}`
+				},
+				{ type: "separator" },
+				{
+					label: "设置…",
+					accelerator: "Command+,",
+					click: () => dispatch("show-settings")
+				},
+				{ type: "separator" },
+				{ role: "services" },
+				{ type: "separator" },
+				{
+					role: "hide",
+					label: `隐藏${APPLICATION_NAME}`
+				},
+				{
+					role: "hideOthers",
+					label: "隐藏其他应用"
+				},
+				{
+					role: "unhide",
+					label: "全部显示"
+				},
+				{ type: "separator" },
+				{
+					role: "quit",
+					label: `退出${APPLICATION_NAME}`
+				}
+			]
+		},
+		{
+			label: "文件",
+			submenu: [
+				{
+					label: "新建笔记",
+					accelerator: "Command+N",
+					click: () => dispatch("create-item")
+				},
+				{
+					label: "显示今天",
+					accelerator: "Command+1",
+					click: () => dispatch("show-today")
+				},
+				{ type: "separator" },
+				{
+					role: "close",
+					label: "关闭窗口"
+				}
+			]
+		},
+		{
+			role: "editMenu",
+			label: "编辑"
+		},
+		{
+			role: "windowMenu",
+			label: "窗口"
+		}
+	];
+	app.setAboutPanelOptions({
+		applicationName: APPLICATION_NAME,
+		applicationVersion: app.getVersion(),
+		version: app.getVersion(),
+		copyright: "© 2026 Desktop Workspace"
+	});
+	Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+	app.dock?.setMenu(Menu.buildFromTemplate([
+		{
+			label: "显示工作台",
+			click: () => dispatch("show-today")
+		},
+		{
+			label: "新建笔记",
+			click: () => dispatch("create-item")
+		},
+		{
+			label: "快速记录",
+			click: () => windowManager.openQuickCapture()
+		},
+		{ type: "separator" },
+		{
+			label: "设置…",
+			click: () => dispatch("show-settings")
+		}
+	]));
+}
+//#endregion
 //#region electron/main/app/tray.ts
 /**
 * 系统托盘入口。
 * 托盘只负责平台动作分发，业务规则仍由各领域服务负责。
 */
 function createTray(windowManager, quitApplication) {
-	const tray = new Tray(nativeImage.createFromPath(resolveApplicationIconPath()));
+	const trayIcon = nativeImage.createFromPath(resolveTrayIconPath());
+	if (process.platform === "darwin") trayIcon.setTemplateImage(true);
+	const tray = new Tray(trayIcon);
 	tray.setToolTip("桌面工作台");
 	tray.setContextMenu(Menu.buildFromTemplate([
 		{
@@ -7286,15 +7423,19 @@ function createTray(windowManager, quitApplication) {
 		},
 		{
 			label: "今日事项",
-			click: () => windowManager.showMainWindow()
+			click: () => windowManager.dispatchApplicationMenuAction("show-today")
+		},
+		{
+			label: "设置…",
+			click: () => windowManager.dispatchApplicationMenuAction("show-settings")
 		},
 		{ type: "separator" },
 		{
-			label: "退出",
+			label: "退出桌面工作台",
 			click: quitApplication
 		}
 	]));
-	tray.on("click", () => windowManager.showMainWindow());
+	if (process.platform !== "darwin") tray.on("click", () => windowManager.showMainWindow());
 	return tray;
 }
 //#endregion
@@ -7344,9 +7485,10 @@ function startDesktopApplication() {
 		const itemService = new ItemService(new ItemRepository(connection));
 		const reminderService = new ReminderService(new ReminderRepository(connection));
 		const stickyWindowService = new StickyWindowService(new StickyWindowRepository(connection));
-		settingsService = new ApplicationSettingsService(new SettingRepository(connection), DEFAULT_QUICK_CAPTURE_SHORTCUT, () => windowManager?.toggleQuickCapture(), logger);
+		settingsService = new ApplicationSettingsService(new SettingRepository(connection), DEFAULT_QUICK_CAPTURE_SHORTCUT, () => windowManager?.toggleQuickCapture(), logger, process.platform !== "darwin");
 		windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit());
 		windowManager.registerDisplayListeners();
+		configureMacOSApplicationMenus(windowManager);
 		settingsService.initializeShortcut();
 		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours", logger);
 		const getSettingsSnapshot = () => ({
@@ -7354,7 +7496,7 @@ function startDesktopApplication() {
 				theme: "system",
 				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
 				closeBehavior: "tray",
-				confirmBeforeClose: true,
+				confirmBeforeClose: process.platform !== "darwin",
 				notificationSound: true,
 				missedReminderPolicy: "last-24-hours"
 			},

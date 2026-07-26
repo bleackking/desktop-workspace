@@ -19,6 +19,7 @@ import { ItemService } from '../services/itemService'
 import { ReminderService } from '../services/reminderService'
 import { StickyWindowService } from '../services/stickyWindowService'
 import { WindowManager } from '../windows/windowManager'
+import { configureMacOSApplicationMenus } from './applicationMenu'
 import { createTray } from './tray'
 
 const DEFAULT_QUICK_CAPTURE_SHORTCUT =
@@ -85,6 +86,7 @@ export function startDesktopApplication() {
       DEFAULT_QUICK_CAPTURE_SHORTCUT,
       () => windowManager?.toggleQuickCapture(),
       logger,
+      process.platform !== 'darwin',
     )
     windowManager = new WindowManager(
       settingsService,
@@ -92,6 +94,7 @@ export function startDesktopApplication() {
       () => app.quit(),
     )
     windowManager.registerDisplayListeners()
+    configureMacOSApplicationMenus(windowManager)
     settingsService.initializeShortcut()
 
     const notify = createReminderNotifier(
@@ -113,7 +116,7 @@ export function startDesktopApplication() {
         theme: 'system' as const,
         quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
         closeBehavior: 'tray' as const,
-        confirmBeforeClose: true,
+        confirmBeforeClose: process.platform !== 'darwin',
         notificationSound: true,
         missedReminderPolicy: 'last-24-hours' as const,
       },

@@ -19,6 +19,14 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+:root[data-platform='macos'] {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+}
+
+:root[data-platform='macos'] button {
+  cursor: default;
+}
+
 :root[data-theme='dark'] {
   color-scheme: dark;
   --dw-color-primary: #6f9cff;

@@ -2,11 +2,12 @@
  * 主窗口与辅助窗口管理。
  * 所有窗口都通过该模块创建，确保导航限制、安全参数与状态恢复保持一致。
  */
-import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { app, BrowserWindow, screen, type Rectangle } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   IPC_CHANNELS,
+  type ApplicationMenuAction,
   type MainWindowCloseAction,
 } from '../../../shared/ipc'
 import type { ItemDetail } from '../../../shared/items'
@@ -69,11 +70,14 @@ export class WindowManager {
       defaultBounds,
     )
 
-    this.mainWindow = this.createWindow({
-      ...restoredBounds,
-      minWidth: 960,
-      minHeight: 640,
-    })
+    this.mainWindow = this.createWindow(
+      {
+        ...restoredBounds,
+        minWidth: 960,
+        minHeight: 640,
+      },
+      true,
+    )
     this.loadRenderer(this.mainWindow)
     if (savedState?.isMaximized) {
       this.mainWindow.once('ready-to-show', () => this.mainWindow?.maximize())
@@ -105,11 +109,27 @@ export class WindowManager {
   }
 
   showMainWindow() {
+    if (process.platform === 'darwin') app.show()
     if (!this.mainWindow) return this.createMainWindow()
     if (this.mainWindow.isMinimized()) this.mainWindow.restore()
     this.mainWindow.show()
     this.mainWindow.focus()
     return this.mainWindow
+  }
+
+  dispatchApplicationMenuAction(action: ApplicationMenuAction) {
+    const mainWindow = this.showMainWindow()
+    const dispatch = () => {
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.applicationMenuAction, action)
+      }
+    }
+
+    if (mainWindow.webContents.isLoading()) {
+      mainWindow.webContents.once('did-finish-load', dispatch)
+      return
+    }
+    dispatch()
   }
 
   async controlMainWindow(action: 'minimize' | 'toggle-maximize' | 'close') {
@@ -132,6 +152,7 @@ export class WindowManager {
   }
 
   openQuickCapture() {
+    if (process.platform === 'darwin') app.show()
     if (this.quickCaptureWindow) {
       this.quickCaptureWindow.show()
       this.quickCaptureWindow.focus()
@@ -378,10 +399,21 @@ export class WindowManager {
     })
   }
 
-  private createWindow(options: Electron.BrowserWindowConstructorOptions) {
+  private createWindow(
+    options: Electron.BrowserWindowConstructorOptions,
+    useNativeMacOSTitleBar = false,
+  ) {
+    const platformWindowOptions: Electron.BrowserWindowConstructorOptions =
+      process.platform === 'darwin' && useNativeMacOSTitleBar
+        ? {
+            frame: true,
+            titleBarStyle: 'hiddenInset',
+            trafficLightPosition: { x: 18, y: 19 },
+          }
+        : { frame: false }
     const window = new BrowserWindow({
       ...options,
-      frame: false,
+      ...platformWindowOptions,
       show: false,
       backgroundColor: '#f7f9fd',
       icon: resolveApplicationIconPath(),
