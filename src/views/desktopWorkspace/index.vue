@@ -242,17 +242,21 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .workspace-shell {
+  display: grid;
   width: 100%;
   height: 100%;
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
+  grid-template-rows: 56px minmax(0, 1fr);
   background: var(--dw-color-canvas);
 }
 
 .workspace-content {
   display: grid;
   min-width: 0;
-  height: calc(100% - 56px);
+  min-height: 0;
+  overflow: hidden;
   grid-template-columns: clamp(200px, 20vw, 280px) minmax(300px, 0.9fr) minmax(
       360px,
       1.2fr

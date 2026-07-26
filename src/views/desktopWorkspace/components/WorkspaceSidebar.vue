@@ -87,6 +87,8 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
 .sidebar {
   display: flex;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   flex-direction: column;
   padding: 21px 18px 30px;
   border-right: 1px solid var(--dw-color-border);
@@ -95,6 +97,7 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
 
 .navigation {
   display: grid;
+  flex: 0 0 auto;
   gap: 8px;
 }
 
@@ -173,8 +176,11 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
 }
 
 .category-panel {
+  flex: 1 1 auto;
+  min-height: 0;
   margin-top: 40px;
   padding: 0 14px;
+  overflow-y: auto;
 }
 
 .category-heading {
@@ -199,10 +205,11 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
 }
 
 .settings-button {
+  flex: 0 0 50px;
   justify-content: flex-start;
   gap: 17px;
   height: 50px;
-  margin-top: auto;
+  margin-top: 16px;
   padding: 0 15px;
   border-radius: 8px;
   font-size: 17px;

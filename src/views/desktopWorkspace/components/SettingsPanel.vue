@@ -257,7 +257,9 @@ async function handleShortcutSave() {
 .settings-panel {
   display: grid;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  overflow: hidden;
   grid-column: span 2;
   grid-template-columns: 190px minmax(0, 1fr);
   background: var(--dw-color-surface);
@@ -265,6 +267,8 @@ async function handleShortcutSave() {
 
 .settings-groups {
   display: flex;
+  min-height: 0;
+  overflow-y: auto;
   flex-direction: column;
   gap: 6px;
   padding: 30px 16px;
@@ -294,8 +298,13 @@ async function handleShortcutSave() {
 
 .settings-content {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 42px clamp(32px, 6vw, 80px);
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .settings-content header {
