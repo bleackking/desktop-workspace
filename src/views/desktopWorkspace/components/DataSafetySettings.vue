@@ -1,0 +1,342 @@
+<script setup lang="ts">
+/**
+ * 数据与安全设置。
+ * 文件读写全部由主进程处理，本组件只负责展示状态、风险确认和操作结果。
+ */
+import { onMounted, ref } from 'vue'
+import { Alert, Button, Modal } from 'antdv-next'
+import type {
+  BackupPreview,
+  DataOperationResult,
+  DataSafetyStatus,
+} from '../../../../shared/dataSafety'
+
+type OperationNotice = {
+  type: 'success' | 'info' | 'warning' | 'error'
+  message: string
+}
+
+const dataStatus = ref<DataSafetyStatus>()
+const selectedBackup = ref<BackupPreview>()
+const operationNotice = ref<OperationNotice>()
+const restoreModalOpen = ref(false)
+const activeOperation = ref<
+  'export' | 'select' | 'restore' | 'diagnostics' | 'open-data' | 'open-backup' | ''
+>('')
+
+function formatDateTime(value: string | null | undefined) {
+  if (!value) return '尚无自动快照'
+  return new Intl.DateTimeFormat('zh-CN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value))
+}
+
+function showOperationResult(result: DataOperationResult<unknown>) {
+  operationNotice.value = {
+    type:
+      result.status === 'success'
+        ? 'success'
+        : result.status === 'cancelled'
+          ? 'info'
+          : 'error',
+    message: result.message,
+  }
+}
+
+async function loadStatus() {
+  try {
+    dataStatus.value = await window.desktopWorkspace.dataSafety.getStatus()
+  } catch {
+    operationNotice.value = {
+      type: 'error',
+      message: '无法读取本地数据状态，请导出诊断日志后重试。',
+    }
+  }
+}
+
+async function exportBackup() {
+  activeOperation.value = 'export'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.exportBackup()
+    showOperationResult(result)
+    if (result.status === 'success') await loadStatus()
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function selectRestoreFile() {
+  activeOperation.value = 'select'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.selectRestoreFile()
+    showOperationResult(result)
+    if (result.status === 'success' && result.data) {
+      selectedBackup.value = result.data
+      restoreModalOpen.value = true
+    }
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function restoreBackup() {
+  if (!selectedBackup.value) return
+  activeOperation.value = 'restore'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.restore(
+      selectedBackup.value.selectionId,
+    )
+    showOperationResult(result)
+    if (result.status === 'success') {
+      restoreModalOpen.value = false
+      selectedBackup.value = undefined
+      await loadStatus()
+    }
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function exportDiagnostics() {
+  activeOperation.value = 'diagnostics'
+  try {
+    showOperationResult(
+      await window.desktopWorkspace.dataSafety.exportDiagnostics(),
+    )
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function openDirectory(type: 'data' | 'backup') {
+  activeOperation.value = type === 'data' ? 'open-data' : 'open-backup'
+  try {
+    const result =
+      type === 'data'
+        ? await window.desktopWorkspace.dataSafety.openDataDirectory()
+        : await window.desktopWorkspace.dataSafety.openBackupDirectory()
+    showOperationResult(result)
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+onMounted(loadStatus)
+</script>
+
+<template>
+  <div class="data-safety-settings">
+    <Alert
+      v-if="operationNotice"
+      :type="operationNotice.type"
+      show-icon
+      :title="operationNotice.message"
+      :closable="{ onClose: () => (operationNotice = undefined) }"
+    />
+
+    <section class="data-card">
+      <div class="card-copy">
+        <strong>完整 JSON 备份</strong>
+        <span>包含条目、分类、标签、提醒、应用设置和便签窗口状态。</span>
+      </div>
+      <div class="card-actions">
+        <Button
+          type="primary"
+          :loading="activeOperation === 'export'"
+          :disabled="Boolean(activeOperation && activeOperation !== 'export')"
+          @click="exportBackup"
+        >
+          导出备份
+        </Button>
+        <Button
+          danger
+          :loading="activeOperation === 'select'"
+          :disabled="Boolean(activeOperation && activeOperation !== 'select')"
+          @click="selectRestoreFile"
+        >
+          从备份恢复
+        </Button>
+      </div>
+    </section>
+
+    <section class="data-card">
+      <div class="card-copy">
+        <strong>本地数据目录</strong>
+        <code>{{ dataStatus?.dataDirectory || '正在读取…' }}</code>
+      </div>
+      <Button
+        :loading="activeOperation === 'open-data'"
+        :disabled="Boolean(activeOperation && activeOperation !== 'open-data')"
+        @click="openDirectory('data')"
+      >
+        打开目录
+      </Button>
+    </section>
+
+    <section class="data-card">
+      <div class="card-copy">
+        <strong>恢复前快照目录</strong>
+        <code>{{ dataStatus?.backupDirectory || '正在读取…' }}</code>
+        <span>最近快照：{{ formatDateTime(dataStatus?.recentBackupAt) }}</span>
+      </div>
+      <Button
+        :loading="activeOperation === 'open-backup'"
+        :disabled="Boolean(activeOperation && activeOperation !== 'open-backup')"
+        @click="openDirectory('backup')"
+      >
+        打开目录
+      </Button>
+    </section>
+
+    <section class="data-card diagnostics-card">
+      <div class="card-copy">
+        <strong>脱敏诊断日志</strong>
+        <span>仅包含迁移、提醒调度、快捷键和错误类型，不记录正文、标题、标签或完整提醒原文。</span>
+      </div>
+      <Button
+        :loading="activeOperation === 'diagnostics'"
+        :disabled="Boolean(activeOperation && activeOperation !== 'diagnostics')"
+        @click="exportDiagnostics"
+      >
+        导出诊断日志
+      </Button>
+    </section>
+
+    <Alert
+      type="info"
+      show-icon
+      title="隐私说明"
+      description="所有业务数据默认仅保存在本机，不上传正文、标题、标签或提醒原文。备份文件由你自行保管，请避免发送给不受信任的人。"
+    />
+
+    <Modal
+      v-model:open="restoreModalOpen"
+      title="确认覆盖当前数据"
+      ok-text="生成快照并恢复"
+      cancel-text="取消"
+      :ok-button-props="{ danger: true }"
+      :confirm-loading="activeOperation === 'restore'"
+      :mask="{ closable: false }"
+      :keyboard="activeOperation !== 'restore'"
+      @ok="restoreBackup"
+      @cancel="selectedBackup = undefined"
+    >
+      <div v-if="selectedBackup" class="restore-confirmation">
+        <Alert
+          type="warning"
+          show-icon
+          title="恢复会覆盖当前工作台数据"
+          description="应用会先把当前完整数据保存到备份目录；恢复过程在单一事务中执行，失败时会自动回滚。"
+        />
+        <dl>
+          <div>
+            <dt>备份文件</dt>
+            <dd>{{ selectedBackup.fileName }}</dd>
+          </div>
+          <div>
+            <dt>导出时间</dt>
+            <dd>{{ formatDateTime(selectedBackup.exportedAt) }}</dd>
+          </div>
+          <div>
+            <dt>数据版本</dt>
+            <dd>{{ selectedBackup.schemaVersion }}</dd>
+          </div>
+          <div>
+            <dt>内容概览</dt>
+            <dd>
+              {{ selectedBackup.counts.items }} 个条目，
+              {{ selectedBackup.counts.reminders }} 个提醒，
+              {{ selectedBackup.counts.stickyWindows }} 个便签配置
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </Modal>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.data-safety-settings {
+  display: grid;
+  gap: 14px;
+}
+
+.data-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 20px 22px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 10px;
+  background: var(--dw-color-surface);
+}
+
+.card-copy {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.card-copy strong {
+  color: var(--dw-color-text);
+  font-size: 15px;
+}
+
+.card-copy span {
+  color: var(--dw-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.card-copy code {
+  overflow-wrap: anywhere;
+  color: var(--dw-color-primary);
+  font-size: 12px;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.restore-confirmation {
+  display: grid;
+  gap: 18px;
+}
+
+.restore-confirmation dl {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.restore-confirmation dl > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.restore-confirmation dt {
+  color: var(--dw-color-text-secondary);
+}
+
+.restore-confirmation dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--dw-color-text);
+}
+
+@media (max-width: 900px) {
+  .data-card {
+    grid-template-columns: 1fr;
+  }
+
+  .card-actions {
+    justify-content: flex-start;
+  }
+}
+</style>

@@ -3,8 +3,11 @@
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
 import { app, dialog, Notification, type Tray } from 'electron'
+import { DataSafetyService } from '../backups/dataSafetyService'
 import { SqliteDatabase } from '../database/sqliteDatabase'
+import { registerDataSafetyIpcHandlers } from '../ipc/registerDataSafetyIpcHandlers'
 import { registerIpcHandlers } from '../ipc/registerIpcHandlers'
+import { LocalLogger } from '../logging/localLogger'
 import { createReminderNotifier } from '../notifications/reminderNotifier'
 import { ItemRepository } from '../repositories/itemRepository'
 import { ReminderRepository } from '../repositories/reminderRepository'
@@ -34,25 +37,40 @@ export function startDesktopApplication() {
 
   if (process.platform === 'win32') app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID)
 
-  const database = new SqliteDatabase()
+  const userDataPath = app.getPath('userData')
+  const logger = new LocalLogger(userDataPath)
+  logger.initialize()
+  const database = new SqliteDatabase(logger)
   let reminderScheduler: ReminderScheduler | undefined
   let settingsService: ApplicationSettingsService | undefined
   let windowManager: WindowManager | undefined
   let isQuitting = false
 
+  const handleUncaughtException = (error: Error) => {
+    logger.error('application.uncaught-exception', error)
+  }
+  const handleUnhandledRejection = (reason: unknown) => {
+    logger.error('application.unhandled-rejection', reason)
+  }
+  process.on('uncaughtExceptionMonitor', handleUncaughtException)
+  process.on('unhandledRejection', handleUnhandledRejection)
+
   app.on('second-instance', () => windowManager?.showMainWindow())
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     try {
-      database.initialize(app.getPath('userData'))
+      await database.initialize(userDataPath)
+      logger.info('database.initialized', {
+        schemaVersion: database.getHealth().schemaVersion,
+      })
     } catch (error) {
       // 迁移失败时不打开业务窗口，避免未知结构继续被写入。
-      const errorMessage = error instanceof Error ? error.message : String(error)
-      console.error('[Desktop Workspace] 本地数据库初始化失败：', error)
+      logger.error('database.initialization.failed', error)
       dialog.showErrorBox(
         '本地数据库启动失败',
-        `无法完成本地数据迁移，应用未进入读写模式。\n\n错误详情：${errorMessage}`,
+        '无法完成本地数据迁移，应用未进入读写模式。请保留数据目录并导出日志后联系维护者。',
       )
+      app.quit()
       return
     }
 
@@ -66,6 +84,7 @@ export function startDesktopApplication() {
       new SettingRepository(connection),
       DEFAULT_QUICK_CAPTURE_SHORTCUT,
       () => windowManager?.toggleQuickCapture(),
+      logger,
     )
     windowManager = new WindowManager(
       settingsService,
@@ -87,6 +106,7 @@ export function startDesktopApplication() {
       () =>
         settingsService?.getApplicationSettings().missedReminderPolicy ??
         'last-24-hours',
+      logger,
     )
     const getSettingsSnapshot = () => ({
       settings: settingsService?.getApplicationSettings() ?? {
@@ -106,6 +126,15 @@ export function startDesktopApplication() {
       databasePath: database.getHealth().path,
     })
 
+    const databaseHealth = database.getHealth()
+    const dataSafetyService = new DataSafetyService(
+      connection,
+      databaseHealth.path,
+      userDataPath,
+      app.getVersion(),
+      databaseHealth.schemaVersion,
+      logger,
+    )
     registerIpcHandlers({
       database,
       itemService,
@@ -115,6 +144,19 @@ export function startDesktopApplication() {
       stickyWindowService,
       windowManager,
       getSettingsSnapshot,
+    })
+    registerDataSafetyIpcHandlers({
+      dataSafetyService,
+      logger,
+      applicationVersion: app.getVersion(),
+      schemaVersion: databaseHealth.schemaVersion,
+      onRestored: () => {
+        if (!reminderScheduler || !windowManager) return
+        reminderScheduler.stop()
+        settingsService?.initializeShortcut()
+        windowManager.synchronizeAfterDataRestore(getSettingsSnapshot())
+        reminderScheduler.start()
+      },
     })
     reminderScheduler.start()
     tray = createTray(windowManager, () => app.quit())
@@ -126,6 +168,7 @@ export function startDesktopApplication() {
     isQuitting = true
     windowManager?.setQuitting()
     reminderScheduler?.stop()
+    logger.info('application.stopping')
   })
 
   app.on('will-quit', () => {
@@ -134,6 +177,8 @@ export function startDesktopApplication() {
     settingsService?.dispose()
     windowManager?.dispose()
     database.close()
+    process.removeListener('uncaughtExceptionMonitor', handleUncaughtException)
+    process.removeListener('unhandledRejection', handleUnhandledRejection)
   })
 
   app.on('window-all-closed', (event) => {

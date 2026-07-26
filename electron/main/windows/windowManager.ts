@@ -198,7 +198,9 @@ export class WindowManager {
       const timer = this.stickySaveTimers.get(itemId)
       if (timer) clearTimeout(timer)
       this.stickySaveTimers.delete(itemId)
-      this.stickyWindows.delete(itemId)
+      if (this.stickyWindows.get(itemId) === stickyWindow) {
+        this.stickyWindows.delete(itemId)
+      }
     })
   }
 
@@ -231,6 +233,21 @@ export class WindowManager {
 
   broadcastSettingsChanged(snapshot: ApplicationSettingsSnapshot) {
     this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot)
+  }
+
+  synchronizeAfterDataRestore(snapshot: ApplicationSettingsSnapshot) {
+    // 强制销毁旧便签，避免关闭事件把恢复前的窗口状态重新写回数据库。
+    for (const timer of this.stickySaveTimers.values()) {
+      clearTimeout(timer)
+    }
+    this.stickySaveTimers.clear()
+    for (const stickyWindow of this.stickyWindows.values()) {
+      if (!stickyWindow.isDestroyed()) stickyWindow.destroy()
+    }
+    this.stickyWindows.clear()
+    this.broadcastSettingsChanged(snapshot)
+    this.broadcast(IPC_CHANNELS.applicationDataRestored, null)
+    this.restoreStickyWindows()
   }
 
   setQuitting() {

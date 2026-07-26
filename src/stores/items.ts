@@ -121,6 +121,15 @@ export const useItemStore = defineStore('items', {
       delete this.itemCache[id]
       if (this.selectedItemId === id) this.selectedItemId = ''
     },
+    resetAfterRestore() {
+      this.items = []
+      this.itemCache = {}
+      this.categories = []
+      this.tags = []
+      this.selectedItemId = ''
+      this.errorMessage = ''
+      this.query = {}
+    },
     async remove(id: string) {
       await window.desktopWorkspace.items.remove(id)
       this.applyRemoved(id)

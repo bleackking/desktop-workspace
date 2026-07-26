@@ -1,131 +1,9 @@
 import { createRequire } from "node:module";
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from "electron";
-import { existsSync, mkdirSync } from "node:fs";
-import path from "node:path";
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
 import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
-//#region electron/main/database/migrations.ts
-var DATABASE_MIGRATIONS = [
-	{
-		version: 1,
-		description: "创建应用迁移记录表",
-		migrate(database) {
-			database.exec("CREATE TABLE IF NOT EXISTS app_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL);");
-		}
-	},
-	{
-		version: 2,
-		description: "创建条目、分类、标签及关联表",
-		migrate(database) {
-			database.exec(`CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, color TEXT NOT NULL, sort_order INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE, color TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE items (id TEXT PRIMARY KEY, type TEXT NOT NULL CHECK(type IN ('note', 'todo')), title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', content_format TEXT NOT NULL DEFAULT 'markdown', status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'archived', 'deleted')), todo_status TEXT CHECK(todo_status IN ('pending', 'completed')), priority TEXT NOT NULL DEFAULT 'none' CHECK(priority IN ('none', 'low', 'medium', 'high')), category_id TEXT REFERENCES categories(id) ON DELETE SET NULL, is_favorite INTEGER NOT NULL DEFAULT 0, due_at TEXT, completed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, revision INTEGER NOT NULL DEFAULT 1); CREATE TABLE item_tags (item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE, created_at TEXT NOT NULL, PRIMARY KEY (item_id, tag_id)); CREATE INDEX idx_items_status_updated_at ON items(status, updated_at DESC); CREATE INDEX idx_items_category_id ON items(category_id); CREATE INDEX idx_items_due_at ON items(due_at); CREATE INDEX idx_item_tags_tag_id ON item_tags(tag_id);`);
-			const now = (/* @__PURE__ */ new Date()).toISOString();
-			const insert = database.prepare("INSERT OR IGNORE INTO categories (id, name, color, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
-			insert.run("4e5435f8-f980-4e12-86cc-62a529497591", "工作", "#3978f6", 1, now, now);
-			insert.run("f678ef0b-4d66-4e86-9f18-50a340b6b0ee", "学习", "#4fc18f", 2, now, now);
-			insert.run("36cad037-64be-4ea6-a7c5-68bc3fb2bfad", "生活", "#f4a700", 3, now, now);
-		}
-	},
-	{
-		version: 3,
-		description: "创建提醒规则与提醒实例表",
-		migrate(database) {
-			database.exec(`CREATE TABLE reminder_rules (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('once', 'recurring')), timezone TEXT NOT NULL, scheduled_at TEXT, recurrence_json TEXT, status TEXT NOT NULL CHECK(status IN ('active', 'paused', 'cancelled', 'completed')), source_text TEXT, parse_snapshot TEXT, next_trigger_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE reminder_instances (id TEXT PRIMARY KEY, rule_id TEXT NOT NULL REFERENCES reminder_rules(id) ON DELETE CASCADE, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, trigger_at TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('scheduled', 'fired', 'completed', 'dismissed', 'snoozed', 'cancelled', 'missed')), fired_at TEXT, handled_at TEXT, snoozed_from_id TEXT, notification_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX idx_reminder_instances_schedule ON reminder_instances(status, trigger_at); CREATE INDEX idx_reminder_rules_item ON reminder_rules(item_id);`);
-		}
-	},
-	{
-		version: 4,
-		description: "创建应用设置与桌面便签状态表",
-		migrate(database) {
-			database.exec(`
-        CREATE TABLE settings (
-          key TEXT PRIMARY KEY,
-          value_json TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-        CREATE TABLE sticky_window_states (
-          id TEXT PRIMARY KEY,
-          item_id TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
-          x INTEGER,
-          y INTEGER,
-          width INTEGER NOT NULL,
-          height INTEGER NOT NULL,
-          display_id TEXT,
-          always_on_top INTEGER NOT NULL DEFAULT 1,
-          opacity REAL NOT NULL DEFAULT 1 CHECK(opacity >= 0.8 AND opacity <= 1),
-          theme TEXT NOT NULL DEFAULT 'yellow'
-            CHECK(theme IN ('yellow', 'blue', 'green', 'pink', 'white')),
-          is_minimal INTEGER NOT NULL DEFAULT 0,
-          is_open INTEGER NOT NULL DEFAULT 0,
-          updated_at TEXT NOT NULL
-        );
-        CREATE INDEX idx_sticky_window_states_open ON sticky_window_states(is_open);
-      `);
-		}
-	}
-];
-//#endregion
-//#region electron/main/database/sqliteDatabase.ts
-/**
-* SQLite 连接与迁移管理。
-* 原生驱动使用 createRequire 在主进程运行时加载，避免 Vite 内联后丢失 CommonJS 的 __dirname。
-*/
-var Database = createRequire(import.meta.url)("better-sqlite3");
-var SqliteDatabase = class {
-	database;
-	databasePath = "";
-	initialize(userDataPath) {
-		const databaseDirectory = path.join(userDataPath, "database");
-		mkdirSync(databaseDirectory, { recursive: true });
-		this.databasePath = path.join(databaseDirectory, "desktop-workspace.db");
-		this.database = new Database(this.databasePath);
-		this.database.pragma("journal_mode = WAL");
-		this.database.pragma("foreign_keys = ON");
-		this.database.pragma("busy_timeout = 5000");
-		this.runMigrations();
-		this.database.prepare("SELECT 1").get();
-		return {
-			path: this.databasePath,
-			schemaVersion: this.getSchemaVersion()
-		};
-	}
-	getConnection() {
-		if (!this.database) throw new Error("数据库尚未初始化");
-		return this.database;
-	}
-	getHealth() {
-		return {
-			path: this.databasePath,
-			schemaVersion: this.getSchemaVersion()
-		};
-	}
-	close() {
-		this.database?.close();
-		this.database = void 0;
-	}
-	runMigrations() {
-		const database = this.getConnection();
-		database.exec(`
-      CREATE TABLE IF NOT EXISTS app_migrations (
-        version INTEGER PRIMARY KEY,
-        description TEXT NOT NULL,
-        applied_at TEXT NOT NULL
-      );
-    `);
-		const executedVersions = new Set(database.prepare("SELECT version FROM app_migrations").all().map((row) => Number(row.version)));
-		for (const migration of DATABASE_MIGRATIONS) {
-			if (executedVersions.has(migration.version)) continue;
-			database.transaction(() => {
-				migration.migrate(database);
-				database.prepare("INSERT INTO app_migrations (version, description, applied_at) VALUES (?, ?, ?)").run(migration.version, migration.description, (/* @__PURE__ */ new Date()).toISOString());
-			})();
-		}
-	}
-	getSchemaVersion() {
-		if (!this.database) return 0;
-		return this.database.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM app_migrations").get().version;
-	}
-};
-//#endregion
 //#region node_modules/.pnpm/zod@4.4.3/node_modules/zod/v4/core/core.js
 var _a$1;
 function $constructor(name, initializer, params) {
@@ -2008,6 +1886,24 @@ var $ZodEnum = /*@__PURE__*/ $constructor("$ZodEnum", (inst, def) => {
 		return payload;
 	};
 });
+var $ZodLiteral = /*@__PURE__*/ $constructor("$ZodLiteral", (inst, def) => {
+	$ZodType.init(inst, def);
+	if (def.values.length === 0) throw new Error("Cannot create literal schema with no valid values");
+	const values = new Set(def.values);
+	inst._zod.values = values;
+	inst._zod.pattern = new RegExp(`^(${def.values.map((o) => typeof o === "string" ? escapeRegex(o) : o ? escapeRegex(o.toString()) : String(o)).join("|")})$`);
+	inst._zod.parse = (payload, _ctx) => {
+		const input = payload.value;
+		if (values.has(input)) return payload;
+		payload.issues.push({
+			code: "invalid_value",
+			values: def.values,
+			input,
+			inst
+		});
+		return payload;
+	};
+});
 var $ZodTransform = /*@__PURE__*/ $constructor("$ZodTransform", (inst, def) => {
 	$ZodType.init(inst, def);
 	inst._zod.optin = "optional";
@@ -3144,6 +3040,27 @@ var enumProcessor = (schema, _ctx, json, _params) => {
 	if (values.every((v) => typeof v === "string")) json.type = "string";
 	json.enum = values;
 };
+var literalProcessor = (schema, ctx, json, _params) => {
+	const def = schema._zod.def;
+	const vals = [];
+	for (const val of def.values) if (val === void 0) {
+		if (ctx.unrepresentable === "throw") throw new Error("Literal `undefined` cannot be represented in JSON Schema");
+	} else if (typeof val === "bigint") if (ctx.unrepresentable === "throw") throw new Error("BigInt literals cannot be represented in JSON Schema");
+	else vals.push(Number(val));
+	else vals.push(val);
+	if (vals.length === 0) {} else if (vals.length === 1) {
+		const val = vals[0];
+		json.type = val === null ? "null" : typeof val;
+		if (ctx.target === "draft-04" || ctx.target === "openapi-3.0") json.enum = [val];
+		else json.const = val;
+	} else {
+		if (vals.every((v) => typeof v === "number")) json.type = "number";
+		if (vals.every((v) => typeof v === "string")) json.type = "string";
+		if (vals.every((v) => typeof v === "boolean")) json.type = "boolean";
+		if (vals.every((v) => v === null)) json.type = "null";
+		json.enum = vals;
+	}
+};
 var customProcessor = (_schema, ctx, _json, _params) => {
 	if (ctx.unrepresentable === "throw") throw new Error("Custom types cannot be represented in JSON Schema");
 };
@@ -3945,6 +3862,23 @@ function _enum(values, params) {
 		...normalizeParams(params)
 	});
 }
+var ZodLiteral = /*@__PURE__*/ $constructor("ZodLiteral", (inst, def) => {
+	$ZodLiteral.init(inst, def);
+	ZodType.init(inst, def);
+	inst._zod.processJSONSchema = (ctx, json, params) => literalProcessor(inst, ctx, json, params);
+	inst.values = new Set(def.values);
+	Object.defineProperty(inst, "value", { get() {
+		if (def.values.length > 1) throw new Error("This schema contains multiple valid literal values. Use `.values` instead.");
+		return def.values[0];
+	} });
+});
+function literal(value, params) {
+	return new ZodLiteral({
+		type: "literal",
+		values: Array.isArray(value) ? value : [value],
+		...normalizeParams(params)
+	});
+}
 var ZodTransform = /*@__PURE__*/ $constructor("ZodTransform", (inst, def) => {
 	$ZodTransform.init(inst, def);
 	ZodType.init(inst, def);
@@ -4111,12 +4045,541 @@ function superRefine(fn, params) {
 	return /* @__PURE__ */ _superRefine(fn, params);
 }
 //#endregion
+//#region electron/main/backups/dataSafetyService.ts
+/**
+* 本地数据安全服务。
+* 负责完整 JSON 备份、导入校验、恢复前快照和单事务恢复。
+*/
+var BACKUP_FORMAT = "desktop-workspace-backup";
+var BACKUP_FORMAT_VERSION = 1;
+var MAX_BACKUP_BYTES = 100 * 1024 * 1024;
+var nullableIsoDateSchema = string().datetime().nullable();
+var booleanIntegerSchema = union([literal(0), literal(1)]);
+var categoryRowSchema = object({
+	id: string().uuid(),
+	name: string(),
+	color: string(),
+	sort_order: number().int(),
+	created_at: string().datetime(),
+	updated_at: string().datetime()
+}).strict();
+var tagRowSchema = object({
+	id: string().uuid(),
+	name: string(),
+	normalized_name: string(),
+	color: string().nullable(),
+	created_at: string().datetime(),
+	updated_at: string().datetime()
+}).strict();
+var itemRowSchema = object({
+	id: string().uuid(),
+	type: _enum(["note", "todo"]),
+	title: string(),
+	content: string(),
+	content_format: literal("markdown"),
+	status: _enum([
+		"active",
+		"archived",
+		"deleted"
+	]),
+	todo_status: _enum(["pending", "completed"]).nullable(),
+	priority: _enum([
+		"none",
+		"low",
+		"medium",
+		"high"
+	]),
+	category_id: string().uuid().nullable(),
+	is_favorite: booleanIntegerSchema,
+	due_at: nullableIsoDateSchema,
+	completed_at: nullableIsoDateSchema,
+	created_at: string().datetime(),
+	updated_at: string().datetime(),
+	archived_at: nullableIsoDateSchema,
+	deleted_at: nullableIsoDateSchema,
+	revision: number().int().positive()
+}).strict();
+var itemTagRowSchema = object({
+	item_id: string().uuid(),
+	tag_id: string().uuid(),
+	created_at: string().datetime()
+}).strict();
+var reminderRuleRowSchema = object({
+	id: string().uuid(),
+	item_id: string().uuid(),
+	kind: _enum(["once", "recurring"]),
+	timezone: string(),
+	scheduled_at: nullableIsoDateSchema,
+	recurrence_json: string().nullable(),
+	status: _enum([
+		"active",
+		"paused",
+		"cancelled",
+		"completed"
+	]),
+	source_text: string().nullable(),
+	parse_snapshot: string().nullable(),
+	next_trigger_at: nullableIsoDateSchema,
+	created_at: string().datetime(),
+	updated_at: string().datetime()
+}).strict();
+var reminderInstanceRowSchema = object({
+	id: string().uuid(),
+	rule_id: string().uuid(),
+	item_id: string().uuid(),
+	trigger_at: string().datetime(),
+	status: _enum([
+		"scheduled",
+		"fired",
+		"completed",
+		"dismissed",
+		"snoozed",
+		"cancelled",
+		"missed"
+	]),
+	fired_at: nullableIsoDateSchema,
+	handled_at: nullableIsoDateSchema,
+	snoozed_from_id: string().uuid().nullable(),
+	notification_key: string(),
+	created_at: string().datetime(),
+	updated_at: string().datetime()
+}).strict();
+var settingRowSchema = object({
+	key: string(),
+	value_json: string().refine((value) => {
+		try {
+			JSON.parse(value);
+			return true;
+		} catch {
+			return false;
+		}
+	}),
+	updated_at: string().datetime()
+}).strict();
+var stickyWindowRowSchema = object({
+	id: string().uuid(),
+	item_id: string().uuid(),
+	x: number().int().nullable(),
+	y: number().int().nullable(),
+	width: number().int().min(220),
+	height: number().int().min(140),
+	display_id: string().nullable(),
+	always_on_top: booleanIntegerSchema,
+	opacity: number().min(.8).max(1),
+	theme: _enum([
+		"yellow",
+		"blue",
+		"green",
+		"pink",
+		"white"
+	]),
+	is_minimal: booleanIntegerSchema,
+	is_open: booleanIntegerSchema,
+	updated_at: string().datetime()
+}).strict();
+var backupDocumentSchema = object({
+	format: literal(BACKUP_FORMAT),
+	formatVersion: literal(BACKUP_FORMAT_VERSION),
+	schemaVersion: number().int().positive(),
+	appVersion: string().min(1),
+	exportedAt: string().datetime(),
+	data: object({
+		categories: array(categoryRowSchema),
+		tags: array(tagRowSchema),
+		items: array(itemRowSchema),
+		itemTags: array(itemTagRowSchema),
+		reminderRules: array(reminderRuleRowSchema),
+		reminderInstances: array(reminderInstanceRowSchema),
+		settings: array(settingRowSchema),
+		stickyWindowStates: array(stickyWindowRowSchema)
+	}).strict()
+}).strict();
+var DataSafetyError = class extends Error {
+	code;
+	constructor(code, message) {
+		super(message);
+		this.code = code;
+		this.name = "DataSafetyError";
+	}
+};
+var DataSafetyService = class {
+	database;
+	databasePath;
+	dataDirectory;
+	applicationVersion;
+	schemaVersion;
+	logger;
+	backupDirectory;
+	pendingRestores = /* @__PURE__ */ new Map();
+	constructor(database, databasePath, dataDirectory, applicationVersion, schemaVersion, logger) {
+		this.database = database;
+		this.databasePath = databasePath;
+		this.dataDirectory = dataDirectory;
+		this.applicationVersion = applicationVersion;
+		this.schemaVersion = schemaVersion;
+		this.logger = logger;
+		this.backupDirectory = path.join(dataDirectory, "backups");
+		mkdirSync(this.backupDirectory, { recursive: true });
+	}
+	getStatus() {
+		return {
+			dataDirectory: this.dataDirectory,
+			databasePath: this.databasePath,
+			backupDirectory: this.backupDirectory,
+			logDirectory: this.logger.directory,
+			recentBackupAt: this.getRecentBackupAt()
+		};
+	}
+	exportBackup(targetPath) {
+		const document = this.createBackupDocument();
+		writeFileSync(targetPath, JSON.stringify(document, null, 2), "utf8");
+		this.logger.info("backup.exported", {
+			schemaVersion: document.schemaVersion,
+			itemCount: document.data.items.length,
+			reminderCount: document.data.reminderRules.length
+		});
+	}
+	selectRestoreFile(filePath) {
+		if (!existsSync(filePath) || statSync(filePath).size > MAX_BACKUP_BYTES) throw new DataSafetyError("BACKUP_INVALID", "备份文件不存在或超过 100 MB，请重新选择。");
+		let source;
+		try {
+			source = JSON.parse(readFileSync(filePath, "utf8"));
+		} catch {
+			throw new DataSafetyError("BACKUP_INVALID", "无法读取该文件，请选择由桌面工作台导出的完整 JSON 备份。");
+		}
+		const parsed = backupDocumentSchema.safeParse(source);
+		if (!parsed.success) throw new DataSafetyError("BACKUP_INVALID", "备份结构不完整或字段无效，当前数据未发生任何变化。");
+		if (parsed.data.schemaVersion !== this.schemaVersion) throw new DataSafetyError("BACKUP_INCOMPATIBLE", `备份数据库版本为 ${parsed.data.schemaVersion}，当前应用仅支持版本 ${this.schemaVersion}。`);
+		const selectionId = randomUUID();
+		this.pendingRestores.clear();
+		this.pendingRestores.set(selectionId, parsed.data);
+		this.logger.info("backup.validated", {
+			schemaVersion: parsed.data.schemaVersion,
+			itemCount: parsed.data.data.items.length
+		});
+		return {
+			selectionId,
+			fileName: path.basename(filePath),
+			schemaVersion: parsed.data.schemaVersion,
+			appVersion: parsed.data.appVersion,
+			exportedAt: parsed.data.exportedAt,
+			counts: this.getCounts(parsed.data)
+		};
+	}
+	restoreSelected(selectionId) {
+		const document = this.pendingRestores.get(selectionId);
+		if (!document) throw new DataSafetyError("BACKUP_INVALID", "恢复确认已过期，请重新选择备份文件。");
+		const snapshotPath = path.join(this.backupDirectory, `before-restore-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.json`);
+		const currentDocument = this.createBackupDocument();
+		writeFileSync(snapshotPath, JSON.stringify(currentDocument, null, 2), "utf8");
+		const restore = this.database.transaction(() => {
+			this.database.exec(`
+        DELETE FROM reminder_instances;
+        DELETE FROM reminder_rules;
+        DELETE FROM sticky_window_states;
+        DELETE FROM item_tags;
+        DELETE FROM items;
+        DELETE FROM tags;
+        DELETE FROM categories;
+        DELETE FROM settings;
+      `);
+			this.restoreCategories(document);
+			this.restoreTags(document);
+			this.restoreItems(document);
+			this.restoreItemTags(document);
+			this.restoreReminderRules(document);
+			this.restoreReminderInstances(document);
+			this.restoreSettings(document);
+			this.restoreStickyWindowStates(document);
+		});
+		try {
+			restore();
+			this.pendingRestores.delete(selectionId);
+			this.logger.info("backup.restored", {
+				schemaVersion: document.schemaVersion,
+				itemCount: document.data.items.length,
+				reminderCount: document.data.reminderRules.length
+			});
+			return {
+				snapshotPath,
+				counts: this.getCounts(document)
+			};
+		} catch (error) {
+			this.logger.error("backup.restore.failed", error, { schemaVersion: document.schemaVersion });
+			throw new DataSafetyError("BACKUP_RESTORE_FAILED", "恢复未完成，事务已自动回滚，原有数据保持不变。");
+		}
+	}
+	createBackupDocument() {
+		return backupDocumentSchema.parse({
+			format: BACKUP_FORMAT,
+			formatVersion: BACKUP_FORMAT_VERSION,
+			schemaVersion: this.schemaVersion,
+			appVersion: this.applicationVersion,
+			exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			data: {
+				categories: this.database.prepare("SELECT * FROM categories").all(),
+				tags: this.database.prepare("SELECT * FROM tags").all(),
+				items: this.database.prepare("SELECT * FROM items").all(),
+				itemTags: this.database.prepare("SELECT * FROM item_tags").all(),
+				reminderRules: this.database.prepare("SELECT * FROM reminder_rules").all(),
+				reminderInstances: this.database.prepare("SELECT * FROM reminder_instances").all(),
+				settings: this.database.prepare("SELECT * FROM settings").all(),
+				stickyWindowStates: this.database.prepare("SELECT * FROM sticky_window_states").all()
+			}
+		});
+	}
+	getCounts(document) {
+		return {
+			items: document.data.items.length,
+			categories: document.data.categories.length,
+			tags: document.data.tags.length,
+			reminders: document.data.reminderRules.length,
+			stickyWindows: document.data.stickyWindowStates.length
+		};
+	}
+	getRecentBackupAt() {
+		if (!existsSync(this.backupDirectory)) return null;
+		return readdirSync(this.backupDirectory).filter((fileName) => fileName.endsWith(".json")).map((fileName) => statSync(path.join(this.backupDirectory, fileName)).mtime).sort((left, right) => right.getTime() - left.getTime())[0]?.toISOString() ?? null;
+	}
+	restoreCategories(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO categories
+        (id, name, color, sort_order, created_at, updated_at)
+      VALUES
+        (@id, @name, @color, @sort_order, @created_at, @updated_at)
+    `);
+		document.data.categories.forEach((row) => insert.run(row));
+	}
+	restoreTags(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO tags
+        (id, name, normalized_name, color, created_at, updated_at)
+      VALUES
+        (@id, @name, @normalized_name, @color, @created_at, @updated_at)
+    `);
+		document.data.tags.forEach((row) => insert.run(row));
+	}
+	restoreItems(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO items (
+        id, type, title, content, content_format, status, todo_status, priority,
+        category_id, is_favorite, due_at, completed_at, created_at, updated_at,
+        archived_at, deleted_at, revision
+      ) VALUES (
+        @id, @type, @title, @content, @content_format, @status, @todo_status,
+        @priority, @category_id, @is_favorite, @due_at, @completed_at,
+        @created_at, @updated_at, @archived_at, @deleted_at, @revision
+      )
+    `);
+		document.data.items.forEach((row) => insert.run(row));
+	}
+	restoreItemTags(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO item_tags (item_id, tag_id, created_at)
+      VALUES (@item_id, @tag_id, @created_at)
+    `);
+		document.data.itemTags.forEach((row) => insert.run(row));
+	}
+	restoreReminderRules(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO reminder_rules (
+        id, item_id, kind, timezone, scheduled_at, recurrence_json, status,
+        source_text, parse_snapshot, next_trigger_at, created_at, updated_at
+      ) VALUES (
+        @id, @item_id, @kind, @timezone, @scheduled_at, @recurrence_json,
+        @status, @source_text, @parse_snapshot, @next_trigger_at, @created_at,
+        @updated_at
+      )
+    `);
+		document.data.reminderRules.forEach((row) => insert.run(row));
+	}
+	restoreReminderInstances(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO reminder_instances (
+        id, rule_id, item_id, trigger_at, status, fired_at, handled_at,
+        snoozed_from_id, notification_key, created_at, updated_at
+      ) VALUES (
+        @id, @rule_id, @item_id, @trigger_at, @status, @fired_at, @handled_at,
+        @snoozed_from_id, @notification_key, @created_at, @updated_at
+      )
+    `);
+		document.data.reminderInstances.forEach((row) => insert.run(row));
+	}
+	restoreSettings(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO settings (key, value_json, updated_at)
+      VALUES (@key, @value_json, @updated_at)
+    `);
+		document.data.settings.forEach((row) => insert.run(row));
+	}
+	restoreStickyWindowStates(document) {
+		const insert = this.database.prepare(`
+      INSERT INTO sticky_window_states (
+        id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+        theme, is_minimal, is_open, updated_at
+      ) VALUES (
+        @id, @item_id, @x, @y, @width, @height, @display_id, @always_on_top,
+        @opacity, @theme, @is_minimal, @is_open, @updated_at
+      )
+    `);
+		document.data.stickyWindowStates.forEach((row) => insert.run(row));
+	}
+};
+//#endregion
+//#region electron/main/database/migrations.ts
+var DATABASE_MIGRATIONS = [
+	{
+		version: 1,
+		description: "创建应用迁移记录表",
+		migrate(database) {
+			database.exec("CREATE TABLE IF NOT EXISTS app_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL);");
+		}
+	},
+	{
+		version: 2,
+		description: "创建条目、分类、标签及关联表",
+		migrate(database) {
+			database.exec(`CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, color TEXT NOT NULL, sort_order INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE, color TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE items (id TEXT PRIMARY KEY, type TEXT NOT NULL CHECK(type IN ('note', 'todo')), title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', content_format TEXT NOT NULL DEFAULT 'markdown', status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'archived', 'deleted')), todo_status TEXT CHECK(todo_status IN ('pending', 'completed')), priority TEXT NOT NULL DEFAULT 'none' CHECK(priority IN ('none', 'low', 'medium', 'high')), category_id TEXT REFERENCES categories(id) ON DELETE SET NULL, is_favorite INTEGER NOT NULL DEFAULT 0, due_at TEXT, completed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, revision INTEGER NOT NULL DEFAULT 1); CREATE TABLE item_tags (item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE, created_at TEXT NOT NULL, PRIMARY KEY (item_id, tag_id)); CREATE INDEX idx_items_status_updated_at ON items(status, updated_at DESC); CREATE INDEX idx_items_category_id ON items(category_id); CREATE INDEX idx_items_due_at ON items(due_at); CREATE INDEX idx_item_tags_tag_id ON item_tags(tag_id);`);
+			const now = (/* @__PURE__ */ new Date()).toISOString();
+			const insert = database.prepare("INSERT OR IGNORE INTO categories (id, name, color, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
+			insert.run("4e5435f8-f980-4e12-86cc-62a529497591", "工作", "#3978f6", 1, now, now);
+			insert.run("f678ef0b-4d66-4e86-9f18-50a340b6b0ee", "学习", "#4fc18f", 2, now, now);
+			insert.run("36cad037-64be-4ea6-a7c5-68bc3fb2bfad", "生活", "#f4a700", 3, now, now);
+		}
+	},
+	{
+		version: 3,
+		description: "创建提醒规则与提醒实例表",
+		migrate(database) {
+			database.exec(`CREATE TABLE reminder_rules (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('once', 'recurring')), timezone TEXT NOT NULL, scheduled_at TEXT, recurrence_json TEXT, status TEXT NOT NULL CHECK(status IN ('active', 'paused', 'cancelled', 'completed')), source_text TEXT, parse_snapshot TEXT, next_trigger_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE reminder_instances (id TEXT PRIMARY KEY, rule_id TEXT NOT NULL REFERENCES reminder_rules(id) ON DELETE CASCADE, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, trigger_at TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('scheduled', 'fired', 'completed', 'dismissed', 'snoozed', 'cancelled', 'missed')), fired_at TEXT, handled_at TEXT, snoozed_from_id TEXT, notification_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX idx_reminder_instances_schedule ON reminder_instances(status, trigger_at); CREATE INDEX idx_reminder_rules_item ON reminder_rules(item_id);`);
+		}
+	},
+	{
+		version: 4,
+		description: "创建应用设置与桌面便签状态表",
+		migrate(database) {
+			database.exec(`
+        CREATE TABLE settings (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE sticky_window_states (
+          id TEXT PRIMARY KEY,
+          item_id TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+          x INTEGER,
+          y INTEGER,
+          width INTEGER NOT NULL,
+          height INTEGER NOT NULL,
+          display_id TEXT,
+          always_on_top INTEGER NOT NULL DEFAULT 1,
+          opacity REAL NOT NULL DEFAULT 1 CHECK(opacity >= 0.8 AND opacity <= 1),
+          theme TEXT NOT NULL DEFAULT 'yellow'
+            CHECK(theme IN ('yellow', 'blue', 'green', 'pink', 'white')),
+          is_minimal INTEGER NOT NULL DEFAULT 0,
+          is_open INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_sticky_window_states_open ON sticky_window_states(is_open);
+      `);
+		}
+	}
+];
+//#endregion
+//#region electron/main/database/sqliteDatabase.ts
+/**
+* SQLite 连接与迁移管理。
+* 原生驱动使用 createRequire 在主进程运行时加载，避免 Vite 内联后丢失 CommonJS 的 __dirname。
+*/
+var Database = createRequire(import.meta.url)("better-sqlite3");
+var SqliteDatabase = class {
+	logger;
+	database;
+	databasePath = "";
+	constructor(logger) {
+		this.logger = logger;
+	}
+	async initialize(userDataPath) {
+		const databaseDirectory = path.join(userDataPath, "database");
+		mkdirSync(databaseDirectory, { recursive: true });
+		this.databasePath = path.join(databaseDirectory, "desktop-workspace.db");
+		this.database = new Database(this.databasePath);
+		this.database.pragma("journal_mode = WAL");
+		this.database.pragma("foreign_keys = ON");
+		this.database.pragma("busy_timeout = 5000");
+		await this.runMigrations(userDataPath);
+		this.database.prepare("SELECT 1").get();
+		return {
+			path: this.databasePath,
+			schemaVersion: this.getSchemaVersion()
+		};
+	}
+	getConnection() {
+		if (!this.database) throw new Error("数据库尚未初始化");
+		return this.database;
+	}
+	getHealth() {
+		return {
+			path: this.databasePath,
+			schemaVersion: this.getSchemaVersion()
+		};
+	}
+	close() {
+		this.database?.close();
+		this.database = void 0;
+	}
+	async runMigrations(userDataPath) {
+		const database = this.getConnection();
+		database.exec(`
+      CREATE TABLE IF NOT EXISTS app_migrations (
+        version INTEGER PRIMARY KEY,
+        description TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
+    `);
+		const executedVersions = new Set(database.prepare("SELECT version FROM app_migrations").all().map((row) => Number(row.version)));
+		const pendingMigrations = DATABASE_MIGRATIONS.filter((migration) => !executedVersions.has(migration.version));
+		if (executedVersions.size && pendingMigrations.length) {
+			const backupDirectory = path.join(userDataPath, "backups");
+			mkdirSync(backupDirectory, { recursive: true });
+			const backupPath = path.join(backupDirectory, `before-migration-v${pendingMigrations[0]?.version}-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.db`);
+			await database.backup(backupPath);
+			this.logger?.info("database.migration.snapshot-created", {
+				currentVersion: Math.max(...executedVersions),
+				targetVersion: pendingMigrations.at(-1)?.version ?? 0
+			});
+		}
+		for (const migration of pendingMigrations) try {
+			database.transaction(() => {
+				migration.migrate(database);
+				database.prepare("INSERT INTO app_migrations (version, description, applied_at) VALUES (?, ?, ?)").run(migration.version, migration.description, (/* @__PURE__ */ new Date()).toISOString());
+			})();
+			this.logger?.info("database.migration.completed", { version: migration.version });
+		} catch (error) {
+			this.logger?.error("database.migration.failed", error, { version: migration.version });
+			throw error;
+		}
+	}
+	getSchemaVersion() {
+		if (!this.database) return 0;
+		return this.database.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM app_migrations").get().version;
+	}
+};
+//#endregion
 //#region shared/ipc.ts
 var IPC_CHANNELS = {
 	applicationHealth: "application:health",
 	applicationSettingsGet: "application:settings:get",
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
+	applicationDataRestored: "application:data-restored",
+	dataSafetyStatus: "data-safety:status",
+	backupExport: "data-safety:backup:export",
+	backupSelectRestore: "data-safety:backup:select-restore",
+	backupRestore: "data-safety:backup:restore",
+	dataDirectoryOpen: "data-safety:directory:data:open",
+	backupDirectoryOpen: "data-safety:directory:backup:open",
+	diagnosticExport: "data-safety:diagnostics:export",
 	windowControl: "window:control",
 	quickCapture: "window:quick-capture",
 	quickCaptureHide: "window:quick-capture:hide",
@@ -4145,6 +4608,156 @@ var IPC_CHANNELS = {
 	reminderDismiss: "reminders:dismiss",
 	reminderSnooze: "reminders:snooze"
 };
+//#endregion
+//#region electron/main/ipc/registerDataSafetyIpcHandlers.ts
+/**
+* 数据安全 IPC 边界。
+* 文件选择、目录打开和日志导出均由主进程执行，渲染进程只接收结构化结果。
+*/
+var selectionIdSchema = string().uuid();
+function getParentWindow(event) {
+	return BrowserWindow.fromWebContents(event.sender) ?? void 0;
+}
+async function showSaveDialog(event, options) {
+	const parentWindow = getParentWindow(event);
+	return parentWindow ? dialog.showSaveDialog(parentWindow, options) : dialog.showSaveDialog(options);
+}
+async function showOpenDialog(event, options) {
+	const parentWindow = getParentWindow(event);
+	return parentWindow ? dialog.showOpenDialog(parentWindow, options) : dialog.showOpenDialog(options);
+}
+function createErrorResult(error, fallbackMessage) {
+	if (error instanceof DataSafetyError) return {
+		status: "error",
+		code: error.code,
+		message: error.message
+	};
+	return {
+		status: "error",
+		code: "UNKNOWN",
+		message: fallbackMessage
+	};
+}
+function registerDataSafetyIpcHandlers(options) {
+	ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () => options.dataSafetyService.getStatus());
+	ipcMain.handle(IPC_CHANNELS.backupExport, async (event) => {
+		try {
+			const result = await showSaveDialog(event, {
+				title: "导出完整数据备份",
+				defaultPath: path.join(options.dataSafetyService.backupDirectory, `desktop-workspace-backup-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`),
+				filters: [{
+					name: "JSON 备份",
+					extensions: ["json"]
+				}]
+			});
+			if (result.canceled || !result.filePath) return {
+				status: "cancelled",
+				message: "已取消导出，数据未发生变化。"
+			};
+			options.dataSafetyService.exportBackup(result.filePath);
+			return {
+				status: "success",
+				message: "完整 JSON 备份已导出。"
+			};
+		} catch (error) {
+			options.logger.error("backup.export.failed", error);
+			return createErrorResult(error, "备份导出失败，请检查保存位置后重试。");
+		}
+	});
+	ipcMain.handle(IPC_CHANNELS.backupSelectRestore, async (event) => {
+		try {
+			const result = await showOpenDialog(event, {
+				title: "选择要恢复的备份",
+				properties: ["openFile"],
+				filters: [{
+					name: "JSON 备份",
+					extensions: ["json"]
+				}]
+			});
+			const filePath = result.filePaths[0];
+			if (result.canceled || !filePath) return {
+				status: "cancelled",
+				message: "已取消选择，当前数据未发生变化。"
+			};
+			return {
+				status: "success",
+				message: "备份校验通过，请确认覆盖风险。",
+				data: options.dataSafetyService.selectRestoreFile(filePath)
+			};
+		} catch (error) {
+			options.logger.error("backup.validation.failed", error);
+			return createErrorResult(error, "备份校验失败，当前数据未发生任何变化。");
+		}
+	});
+	ipcMain.handle(IPC_CHANNELS.backupRestore, (_event, selectionId) => {
+		try {
+			const restored = options.dataSafetyService.restoreSelected(selectionIdSchema.parse(selectionId));
+			options.onRestored();
+			return {
+				status: "success",
+				message: "数据恢复完成，恢复前快照已保存在备份目录。",
+				data: { counts: restored.counts }
+			};
+		} catch (error) {
+			options.logger.error("backup.restore.request-failed", error);
+			return createErrorResult(error, "恢复未完成，原有数据保持不变，请导出诊断日志后重试。");
+		}
+	});
+	ipcMain.handle(IPC_CHANNELS.dataDirectoryOpen, async () => {
+		return await shell.openPath(options.dataSafetyService.getStatus().dataDirectory) ? {
+			status: "error",
+			code: "DIRECTORY_OPEN_FAILED",
+			message: "无法打开数据目录，请复制路径后手动访问。"
+		} : {
+			status: "success",
+			message: "数据目录已打开。"
+		};
+	});
+	ipcMain.handle(IPC_CHANNELS.backupDirectoryOpen, async () => {
+		return await shell.openPath(options.dataSafetyService.backupDirectory) ? {
+			status: "error",
+			code: "DIRECTORY_OPEN_FAILED",
+			message: "无法打开备份目录，请复制路径后手动访问。"
+		} : {
+			status: "success",
+			message: "备份目录已打开。"
+		};
+	});
+	ipcMain.handle(IPC_CHANNELS.diagnosticExport, async (event) => {
+		try {
+			const result = await showSaveDialog(event, {
+				title: "导出脱敏诊断日志",
+				defaultPath: path.join(options.dataSafetyService.backupDirectory, `desktop-workspace-diagnostics-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`),
+				filters: [{
+					name: "JSON 诊断日志",
+					extensions: ["json"]
+				}]
+			});
+			if (result.canceled || !result.filePath) return {
+				status: "cancelled",
+				message: "已取消导出诊断日志。"
+			};
+			options.logger.exportDiagnosticBundle(result.filePath, {
+				applicationVersion: options.applicationVersion,
+				schemaVersion: options.schemaVersion,
+				platform: process.platform,
+				architecture: process.arch
+			});
+			options.logger.info("diagnostics.exported");
+			return {
+				status: "success",
+				message: "脱敏诊断日志已导出。"
+			};
+		} catch (error) {
+			options.logger.error("diagnostics.export.failed", error);
+			return {
+				status: "error",
+				code: "DIAGNOSTIC_EXPORT_FAILED",
+				message: "诊断日志导出失败，请检查保存位置后重试。"
+			};
+		}
+	});
+}
 //#endregion
 //#region electron/main/ipc/registerIpcHandlers.ts
 /**
@@ -4323,6 +4936,95 @@ function registerIpcHandlers(options) {
 		return reminder;
 	});
 }
+//#endregion
+//#region electron/main/logging/localLogger.ts
+/**
+* 本地技术日志。
+* 日志字段会在写入前过滤用户正文和敏感文本，并按日期、大小和总文件数轮转。
+*/
+var MAX_LOG_FILE_BYTES = 1024 * 1024;
+var MAX_LOG_FILES = 10;
+var MAX_DIAGNOSTIC_BYTES = 5 * 1024 * 1024;
+var SENSITIVE_KEY_PATTERN = /(content|title|text|body|source|draft|note|tag|clipboard|password|token)/i;
+function toDateStamp(date = /* @__PURE__ */ new Date()) {
+	return date.toISOString().slice(0, 10);
+}
+function sanitizeContext(context) {
+	return Object.fromEntries(Object.entries(context).filter(([key]) => !SENSITIVE_KEY_PATTERN.test(key)).map(([key, value]) => {
+		if (value === null || typeof value === "boolean" || typeof value === "number") return [key, value];
+		return [key, typeof value === "string" ? value.slice(0, 200) : String(value)];
+	}));
+}
+var LocalLogger = class {
+	directory;
+	constructor(userDataPath) {
+		this.directory = path.join(userDataPath, "logs");
+	}
+	initialize() {
+		mkdirSync(this.directory, { recursive: true });
+		this.removeExpiredFiles();
+	}
+	info(event, context = {}) {
+		this.write("info", event, context);
+	}
+	warn(event, context = {}) {
+		this.write("warn", event, context);
+	}
+	error(event, error, context = {}) {
+		this.write("error", event, {
+			...context,
+			errorType: error instanceof Error ? error.name : typeof error
+		});
+	}
+	exportDiagnosticBundle(targetPath, metadata) {
+		const logFiles = this.listLogFiles();
+		let remainingBytes = MAX_DIAGNOSTIC_BYTES;
+		const logs = logFiles.flatMap((fileName) => {
+			if (remainingBytes <= 0) return [];
+			const content = readFileSync(path.join(this.directory, fileName), "utf8").slice(0, remainingBytes);
+			remainingBytes -= Buffer.byteLength(content);
+			return [{
+				fileName,
+				content
+			}];
+		});
+		writeFileSync(targetPath, JSON.stringify({
+			format: "desktop-workspace-diagnostics",
+			exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			metadata,
+			privacy: "该文件仅包含应用版本、数据库版本和经过脱敏的技术日志，不包含笔记正文、标题、标签或完整提醒原文。",
+			logs
+		}, null, 2), "utf8");
+	}
+	write(level, event, context) {
+		try {
+			mkdirSync(this.directory, { recursive: true });
+			let filePath = path.join(this.directory, `${toDateStamp()}.log`);
+			if (existsSync(filePath) && statSync(filePath).size >= MAX_LOG_FILE_BYTES) {
+				const rotatedPath = path.join(this.directory, `${toDateStamp()}-${Date.now()}.log`);
+				renameSync(filePath, rotatedPath);
+			}
+			filePath = path.join(this.directory, `${toDateStamp()}.log`);
+			appendFileSync(filePath, `${JSON.stringify({
+				timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+				level,
+				event: event.slice(0, 120),
+				context: sanitizeContext(context)
+			})}\n`, "utf8");
+			this.removeExpiredFiles();
+		} catch {}
+	}
+	listLogFiles() {
+		if (!existsSync(this.directory)) return [];
+		return readdirSync(this.directory).filter((fileName) => fileName.endsWith(".log")).sort((left, right) => {
+			const leftTime = statSync(path.join(this.directory, left)).mtimeMs;
+			return statSync(path.join(this.directory, right)).mtimeMs - leftTime;
+		});
+	}
+	removeExpiredFiles() {
+		this.listLogFiles().slice(MAX_LOG_FILES).forEach((fileName) => unlinkSync(path.join(this.directory, fileName)));
+	}
+};
 //#endregion
 //#region electron/main/notifications/reminderNotifier.ts
 /**
@@ -4824,14 +5526,17 @@ var ReminderScheduler = class {
 	service;
 	notify;
 	getMissedReminderPolicy;
+	logger;
 	timer;
-	constructor(service, notify, getMissedReminderPolicy) {
+	constructor(service, notify, getMissedReminderPolicy, logger) {
 		this.service = service;
 		this.notify = notify;
 		this.getMissedReminderPolicy = getMissedReminderPolicy;
+		this.logger = logger;
 	}
 	start() {
-		this.service.recoverMissed((/* @__PURE__ */ new Date()).toISOString(), this.getMissedReminderPolicy());
+		const recovered = this.service.recoverMissed((/* @__PURE__ */ new Date()).toISOString(), this.getMissedReminderPolicy());
+		this.logger?.info("reminder.scheduler.started", { recoveredCount: recovered.length });
 		this.scheduleNext();
 	}
 	stop() {
@@ -4848,8 +5553,20 @@ var ReminderScheduler = class {
 		this.timer = setTimeout(() => this.fireDue(), delay);
 	}
 	fireDue() {
-		for (const reminder of this.service.claimDue((/* @__PURE__ */ new Date()).toISOString())) this.notify(reminder.title, reminder.id);
-		this.scheduleNext();
+		try {
+			for (const reminder of this.service.claimDue((/* @__PURE__ */ new Date()).toISOString())) {
+				this.notify(reminder.title, reminder.id);
+				this.logger?.info("reminder.notification.triggered", {
+					instanceId: reminder.id,
+					ruleId: reminder.ruleId,
+					triggerAt: reminder.triggerAt
+				});
+			}
+		} catch (error) {
+			this.logger?.error("reminder.scheduler.failed", error);
+		} finally {
+			this.scheduleNext();
+		}
 	}
 };
 //#endregion
@@ -4877,12 +5594,14 @@ var ApplicationSettingsService = class {
 	repository;
 	defaultShortcut;
 	toggleQuickCapture;
+	logger;
 	activeShortcut = "";
 	shortcutStatus;
-	constructor(repository, defaultShortcut, toggleQuickCapture) {
+	constructor(repository, defaultShortcut, toggleQuickCapture, logger) {
 		this.repository = repository;
 		this.defaultShortcut = defaultShortcut;
 		this.toggleQuickCapture = toggleQuickCapture;
+		this.logger = logger;
 		this.shortcutStatus = {
 			accelerator: defaultShortcut,
 			registered: false,
@@ -4964,6 +5683,10 @@ var ApplicationSettingsService = class {
 				registered: true,
 				errorMessage: ""
 			};
+			this.logger?.info("shortcut.registration.completed", {
+				accelerator,
+				reused: true
+			});
 			return true;
 		}
 		try {
@@ -4973,6 +5696,7 @@ var ApplicationSettingsService = class {
 					registered: false,
 					errorMessage: "快捷键已被其他应用占用，请更换后重试。"
 				};
+				this.logger?.warn("shortcut.registration.conflict", { accelerator });
 				return false;
 			}
 			if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
@@ -4982,13 +5706,18 @@ var ApplicationSettingsService = class {
 				registered: true,
 				errorMessage: ""
 			};
+			this.logger?.info("shortcut.registration.completed", {
+				accelerator,
+				reused: false
+			});
 			return true;
-		} catch {
+		} catch (error) {
 			this.shortcutStatus = {
 				accelerator,
 				registered: false,
 				errorMessage: "快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。"
 			};
+			this.logger?.error("shortcut.registration.failed", error, { accelerator });
 			return false;
 		}
 	}
@@ -6356,7 +7085,7 @@ var WindowManager = class {
 			const timer = this.stickySaveTimers.get(itemId);
 			if (timer) clearTimeout(timer);
 			this.stickySaveTimers.delete(itemId);
-			this.stickyWindows.delete(itemId);
+			if (this.stickyWindows.get(itemId) === stickyWindow) this.stickyWindows.delete(itemId);
 		});
 	}
 	restoreStickyWindows() {
@@ -6379,6 +7108,15 @@ var WindowManager = class {
 	}
 	broadcastSettingsChanged(snapshot) {
 		this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot);
+	}
+	synchronizeAfterDataRestore(snapshot) {
+		for (const timer of this.stickySaveTimers.values()) clearTimeout(timer);
+		this.stickySaveTimers.clear();
+		for (const stickyWindow of this.stickyWindows.values()) if (!stickyWindow.isDestroyed()) stickyWindow.destroy();
+		this.stickyWindows.clear();
+		this.broadcastSettingsChanged(snapshot);
+		this.broadcast(IPC_CHANNELS.applicationDataRestored, null);
+		this.restoreStickyWindows();
 	}
 	setQuitting() {
 		this.isQuitting = true;
@@ -6533,30 +7271,42 @@ function startDesktopApplication() {
 		return;
 	}
 	if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
-	const database = new SqliteDatabase();
+	const userDataPath = app.getPath("userData");
+	const logger = new LocalLogger(userDataPath);
+	logger.initialize();
+	const database = new SqliteDatabase(logger);
 	let reminderScheduler;
 	let settingsService;
 	let windowManager;
 	let isQuitting = false;
+	const handleUncaughtException = (error) => {
+		logger.error("application.uncaught-exception", error);
+	};
+	const handleUnhandledRejection = (reason) => {
+		logger.error("application.unhandled-rejection", reason);
+	};
+	process.on("uncaughtExceptionMonitor", handleUncaughtException);
+	process.on("unhandledRejection", handleUnhandledRejection);
 	app.on("second-instance", () => windowManager?.showMainWindow());
-	app.whenReady().then(() => {
+	app.whenReady().then(async () => {
 		try {
-			database.initialize(app.getPath("userData"));
+			await database.initialize(userDataPath);
+			logger.info("database.initialized", { schemaVersion: database.getHealth().schemaVersion });
 		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error);
-			console.error("[Desktop Workspace] 本地数据库初始化失败：", error);
-			dialog.showErrorBox("本地数据库启动失败", `无法完成本地数据迁移，应用未进入读写模式。\n\n错误详情：${errorMessage}`);
+			logger.error("database.initialization.failed", error);
+			dialog.showErrorBox("本地数据库启动失败", "无法完成本地数据迁移，应用未进入读写模式。请保留数据目录并导出日志后联系维护者。");
+			app.quit();
 			return;
 		}
 		const connection = database.getConnection();
 		const itemService = new ItemService(new ItemRepository(connection));
 		const reminderService = new ReminderService(new ReminderRepository(connection));
 		const stickyWindowService = new StickyWindowService(new StickyWindowRepository(connection));
-		settingsService = new ApplicationSettingsService(new SettingRepository(connection), DEFAULT_QUICK_CAPTURE_SHORTCUT, () => windowManager?.toggleQuickCapture());
+		settingsService = new ApplicationSettingsService(new SettingRepository(connection), DEFAULT_QUICK_CAPTURE_SHORTCUT, () => windowManager?.toggleQuickCapture(), logger);
 		windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit());
 		windowManager.registerDisplayListeners();
 		settingsService.initializeShortcut();
-		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours");
+		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours", logger);
 		const getSettingsSnapshot = () => ({
 			settings: settingsService?.getApplicationSettings() ?? {
 				theme: "system",
@@ -6574,6 +7324,8 @@ function startDesktopApplication() {
 			applicationVersion: app.getVersion(),
 			databasePath: database.getHealth().path
 		});
+		const databaseHealth = database.getHealth();
+		const dataSafetyService = new DataSafetyService(connection, databaseHealth.path, userDataPath, app.getVersion(), databaseHealth.schemaVersion, logger);
 		registerIpcHandlers({
 			database,
 			itemService,
@@ -6584,6 +7336,19 @@ function startDesktopApplication() {
 			windowManager,
 			getSettingsSnapshot
 		});
+		registerDataSafetyIpcHandlers({
+			dataSafetyService,
+			logger,
+			applicationVersion: app.getVersion(),
+			schemaVersion: databaseHealth.schemaVersion,
+			onRestored: () => {
+				if (!reminderScheduler || !windowManager) return;
+				reminderScheduler.stop();
+				settingsService?.initializeShortcut();
+				windowManager.synchronizeAfterDataRestore(getSettingsSnapshot());
+				reminderScheduler.start();
+			}
+		});
 		reminderScheduler.start();
 		tray = createTray(windowManager, () => app.quit());
 		windowManager.createMainWindow();
@@ -6593,6 +7358,7 @@ function startDesktopApplication() {
 		isQuitting = true;
 		windowManager?.setQuitting();
 		reminderScheduler?.stop();
+		logger.info("application.stopping");
 	});
 	app.on("will-quit", () => {
 		tray?.destroy();
@@ -6600,6 +7366,8 @@ function startDesktopApplication() {
 		settingsService?.dispose();
 		windowManager?.dispose();
 		database.close();
+		process.removeListener("uncaughtExceptionMonitor", handleUncaughtException);
+		process.removeListener("unhandledRejection", handleUnhandledRejection);
 	});
 	app.on("window-all-closed", (event) => {
 		if (!isQuitting) event.preventDefault();

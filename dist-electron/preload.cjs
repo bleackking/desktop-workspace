@@ -5,6 +5,14 @@ var IPC_CHANNELS = {
 	applicationSettingsGet: "application:settings:get",
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
+	applicationDataRestored: "application:data-restored",
+	dataSafetyStatus: "data-safety:status",
+	backupExport: "data-safety:backup:export",
+	backupSelectRestore: "data-safety:backup:select-restore",
+	backupRestore: "data-safety:backup:restore",
+	dataDirectoryOpen: "data-safety:directory:data:open",
+	backupDirectoryOpen: "data-safety:directory:backup:open",
+	diagnosticExport: "data-safety:diagnostics:export",
 	windowControl: "window:control",
 	quickCapture: "window:quick-capture",
 	quickCaptureHide: "window:quick-capture:hide",
@@ -47,7 +55,21 @@ electron.contextBridge.exposeInMainWorld("desktopWorkspace", {
 			const handler = (_event, snapshot) => listener(snapshot);
 			electron.ipcRenderer.on(IPC_CHANNELS.applicationSettingsChanged, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationSettingsChanged, handler);
+		},
+		onDataRestored: (listener) => {
+			const handler = () => listener();
+			electron.ipcRenderer.on(IPC_CHANNELS.applicationDataRestored, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationDataRestored, handler);
 		}
+	},
+	dataSafety: {
+		getStatus: () => electron.ipcRenderer.invoke(IPC_CHANNELS.dataSafetyStatus),
+		exportBackup: () => electron.ipcRenderer.invoke(IPC_CHANNELS.backupExport),
+		selectRestoreFile: () => electron.ipcRenderer.invoke(IPC_CHANNELS.backupSelectRestore),
+		restore: (selectionId) => electron.ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
+		openDataDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryOpen),
+		openBackupDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.backupDirectoryOpen),
+		exportDiagnostics: () => electron.ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport)
 	},
 	items: {
 		list: (query) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemList, query),

@@ -18,6 +18,21 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       ipcRenderer.on(IPC_CHANNELS.applicationSettingsChanged, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationSettingsChanged, handler)
     },
+    onDataRestored: (listener) => {
+      const handler = () => listener()
+      ipcRenderer.on(IPC_CHANNELS.applicationDataRestored, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationDataRestored, handler)
+    },
+  },
+  dataSafety: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.dataSafetyStatus),
+    exportBackup: () => ipcRenderer.invoke(IPC_CHANNELS.backupExport),
+    selectRestoreFile: () => ipcRenderer.invoke(IPC_CHANNELS.backupSelectRestore),
+    restore: (selectionId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
+    openDataDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryOpen),
+    openBackupDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.backupDirectoryOpen),
+    exportDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport),
   },
   items: {
     list: (query) => ipcRenderer.invoke(IPC_CHANNELS.itemList, query),

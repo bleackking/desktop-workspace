@@ -107,5 +107,11 @@ export function useItemAutoSave(options: {
     })
   }
 
-  return { saveStates, schedule, syncExternal, retry, flush, dispose }
+  function reset() {
+    dispose()
+    queues.clear()
+    Object.keys(saveStates).forEach((itemId) => delete saveStates[itemId])
+  }
+
+  return { saveStates, schedule, syncExternal, retry, flush, reset, dispose }
 }

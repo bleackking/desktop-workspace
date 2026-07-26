@@ -3,6 +3,12 @@
  * 仅描述允许调用的业务能力，禁止向渲染进程暴露任意通道或原生对象。
  */
 import type {
+  BackupDataCounts,
+  BackupPreview,
+  DataOperationResult,
+  DataSafetyStatus,
+} from './dataSafety'
+import type {
   Category,
   CreateCategoryInput,
   CreateItemInput,
@@ -34,6 +40,14 @@ export const IPC_CHANNELS = {
   applicationSettingsGet: 'application:settings:get',
   applicationSettingsUpdate: 'application:settings:update',
   applicationSettingsChanged: 'application:settings:changed',
+  applicationDataRestored: 'application:data-restored',
+  dataSafetyStatus: 'data-safety:status',
+  backupExport: 'data-safety:backup:export',
+  backupSelectRestore: 'data-safety:backup:select-restore',
+  backupRestore: 'data-safety:backup:restore',
+  dataDirectoryOpen: 'data-safety:directory:data:open',
+  backupDirectoryOpen: 'data-safety:directory:backup:open',
+  diagnosticExport: 'data-safety:diagnostics:export',
   windowControl: 'window:control',
   quickCapture: 'window:quick-capture',
   quickCaptureHide: 'window:quick-capture:hide',
@@ -80,6 +94,18 @@ export interface DesktopWorkspaceApi {
       input: UpdateApplicationSettingsInput,
     ) => Promise<ApplicationSettingsSnapshot>
     onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void
+    onDataRestored: (listener: () => void) => () => void
+  }
+  dataSafety: {
+    getStatus: () => Promise<DataSafetyStatus>
+    exportBackup: () => Promise<DataOperationResult>
+    selectRestoreFile: () => Promise<DataOperationResult<BackupPreview>>
+    restore: (
+      selectionId: string,
+    ) => Promise<DataOperationResult<{ counts: BackupDataCounts }>>
+    openDataDirectory: () => Promise<DataOperationResult>
+    openBackupDirectory: () => Promise<DataOperationResult>
+    exportDiagnostics: () => Promise<DataOperationResult>
   }
   items: {
     list: (query: ItemQuery) => Promise<ItemSummary[]>

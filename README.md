@@ -1,5 +1,27 @@
-# Vue 3 + TypeScript + Vite
+# Desktop Workspace
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Desktop Workspace 是一款本地优先的 Electron 桌面工作台，用于记录笔记与待办、创建中文自然语言提醒，并把重要内容固定为桌面便签。
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+## 技术栈
+
+- Electron、Vue 3、TypeScript、Vite
+- Antdv Next
+- Pinia
+- SQLite（better-sqlite3）
+- Vitest
+
+## 常用命令
+
+```bash
+pnpm install
+pnpm dev
+pnpm test
+pnpm electron:build:win
+```
+
+## 数据安全与发布文档
+
+- [隐私说明](docs/privacy.md)
+- [数据备份与恢复指南](docs/backup-and-recovery.md)
+- [升级与回滚说明](docs/upgrade-and-rollback.md)
+- [已知问题](docs/known-issues.md)

@@ -12,8 +12,9 @@ import type {
   UpdateApplicationSettingsInput,
 } from '../../../../shared/settings'
 import { useApplicationStore } from '../../../stores/application'
+import DataSafetySettings from './DataSafetySettings.vue'
 
-type SettingsGroup = 'general' | 'notifications' | 'about'
+type SettingsGroup = 'general' | 'notifications' | 'data' | 'about'
 
 const applicationStore = useApplicationStore()
 const activeGroup = ref<SettingsGroup>('general')
@@ -72,6 +73,13 @@ async function handleShortcutSave() {
         @click="activeGroup = 'notifications'"
       >
         通知与提醒
+      </Button>
+      <Button
+        type="text"
+        :class="{ active: activeGroup === 'data' }"
+        @click="activeGroup = 'data'"
+      >
+        数据与安全
       </Button>
       <Button
         type="text"
@@ -194,6 +202,15 @@ async function handleShortcutSave() {
         </div>
       </template>
 
+      <template v-else-if="activeGroup === 'data'">
+        <header>
+          <h1>数据与安全</h1>
+          <p>管理完整本地备份、恢复前快照与脱敏诊断日志。</p>
+        </header>
+
+        <DataSafetySettings />
+      </template>
+
       <template v-else>
         <header>
           <h1>状态与关于</h1>
@@ -222,7 +239,7 @@ async function handleShortcutSave() {
         <div class="data-path">
           <strong>本地数据库目录</strong>
           <code>{{ snapshot?.databasePath || '正在读取…' }}</code>
-          <span>备份与恢复功能将在 Milestone 4 接入。</span>
+          <span>可在“数据与安全”中导出备份、恢复数据或打开目录。</span>
         </div>
       </template>
 

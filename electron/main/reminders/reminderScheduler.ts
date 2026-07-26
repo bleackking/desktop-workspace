@@ -3,6 +3,7 @@
  * 数据库实例为事实来源，内存只持有最近一次触发。
  */
 import type { MissedReminderPolicy } from '../../../shared/settings'
+import type { LocalLogger } from '../logging/localLogger'
 import type { ReminderService } from '../services/reminderService'
 
 export class ReminderScheduler {
@@ -12,13 +13,17 @@ export class ReminderScheduler {
     private readonly service: ReminderService,
     private readonly notify: (title: string, instanceId: string) => void,
     private readonly getMissedReminderPolicy: () => MissedReminderPolicy,
+    private readonly logger?: LocalLogger,
   ) {}
 
   start() {
-    this.service.recoverMissed(
+    const recovered = this.service.recoverMissed(
       new Date().toISOString(),
       this.getMissedReminderPolicy(),
     )
+    this.logger?.info('reminder.scheduler.started', {
+      recoveredCount: recovered.length,
+    })
     this.scheduleNext()
   }
 
@@ -41,9 +46,19 @@ export class ReminderScheduler {
   }
 
   private fireDue() {
-    for (const reminder of this.service.claimDue(new Date().toISOString())) {
-      this.notify(reminder.title, reminder.id)
+    try {
+      for (const reminder of this.service.claimDue(new Date().toISOString())) {
+        this.notify(reminder.title, reminder.id)
+        this.logger?.info('reminder.notification.triggered', {
+          instanceId: reminder.id,
+          ruleId: reminder.ruleId,
+          triggerAt: reminder.triggerAt,
+        })
+      }
+    } catch (error) {
+      this.logger?.error('reminder.scheduler.failed', error)
+    } finally {
+      this.scheduleNext()
     }
-    this.scheduleNext()
   }
 }

@@ -32,6 +32,7 @@ const viewTitle = computed(
 )
 let removeItemChangedListener: (() => void) | undefined
 let removeItemRemovedListener: (() => void) | undefined
+let removeDataRestoredListener: (() => void) | undefined
 
 const autoSave = useItemAutoSave({
   getItem: (itemId) => itemStore.itemCache[itemId],
@@ -166,11 +167,22 @@ function handleExternalItemRemove(itemId: string) {
   itemStore.applyRemoved(itemId)
 }
 
+async function reloadRestoredData() {
+  autoSave.reset()
+  itemStore.resetAfterRestore()
+  await itemStore.initialize(buildQuery())
+  await refreshTodayReminders()
+  if (itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
+}
+
 onMounted(async () => {
   removeItemChangedListener =
     window.desktopWorkspace.items.onChanged(handleExternalItemChange)
   removeItemRemovedListener =
     window.desktopWorkspace.items.onRemoved(handleExternalItemRemove)
+  removeDataRestoredListener = window.desktopWorkspace.app.onDataRestored(() => {
+    void reloadRestoredData()
+  })
   await itemStore.initialize(buildQuery())
   await refreshTodayReminders()
   if (itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
@@ -180,6 +192,7 @@ onBeforeUnmount(() => {
   autoSave.dispose()
   removeItemChangedListener?.()
   removeItemRemovedListener?.()
+  removeDataRestoredListener?.()
 })
 </script>
 

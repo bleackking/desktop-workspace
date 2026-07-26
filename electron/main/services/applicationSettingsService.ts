@@ -9,6 +9,7 @@ import type {
   ShortcutRegistrationStatus,
   UpdateApplicationSettingsInput,
 } from '../../../shared/settings'
+import type { LocalLogger } from '../logging/localLogger'
 import { SettingRepository } from '../repositories/settingRepository'
 
 const SETTING_KEYS = {
@@ -45,6 +46,7 @@ export class ApplicationSettingsService {
     private readonly repository: SettingRepository,
     private readonly defaultShortcut: string,
     private readonly toggleQuickCapture: () => void,
+    private readonly logger?: LocalLogger,
   ) {
     this.shortcutStatus = {
       accelerator: defaultShortcut,
@@ -177,6 +179,10 @@ export class ApplicationSettingsService {
       globalShortcut.isRegistered(accelerator)
     ) {
       this.shortcutStatus = { accelerator, registered: true, errorMessage: '' }
+      this.logger?.info('shortcut.registration.completed', {
+        accelerator,
+        reused: true,
+      })
       return true
     }
 
@@ -188,20 +194,30 @@ export class ApplicationSettingsService {
           registered: false,
           errorMessage: '快捷键已被其他应用占用，请更换后重试。',
         }
+        this.logger?.warn('shortcut.registration.conflict', {
+          accelerator,
+        })
         return false
       }
 
       if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut)
       this.activeShortcut = accelerator
       this.shortcutStatus = { accelerator, registered: true, errorMessage: '' }
+      this.logger?.info('shortcut.registration.completed', {
+        accelerator,
+        reused: false,
+      })
       return true
-    } catch {
+    } catch (error) {
       this.shortcutStatus = {
         accelerator,
         registered: false,
         errorMessage:
           '快捷键格式无效，请使用 Control、Alt、Shift 与字母或功能键组合。',
       }
+      this.logger?.error('shortcut.registration.failed', error, {
+        accelerator,
+      })
       return false
     }
   }

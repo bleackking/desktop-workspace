@@ -27,6 +27,7 @@ const themeConfig = computed(() => ({
 }))
 const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)')
 let removeSettingsListener: (() => void) | undefined
+let removeDataRestoredListener: (() => void) | undefined
 
 function handleSystemThemeChange(event: MediaQueryListEvent) {
   systemPrefersDark.value = event.matches
@@ -46,11 +47,16 @@ onMounted(async () => {
   removeSettingsListener = window.desktopWorkspace.app.onSettingsChanged((snapshot) => {
     applicationStore.applySettingsSnapshot(snapshot)
   })
+  removeDataRestoredListener = window.desktopWorkspace.app.onDataRestored(() => {
+    // 快速记录窗口保留独立草稿，恢复后重新载入以读取备份中的最新状态。
+    if (windowMode.value === 'quick-capture') window.location.reload()
+  })
   darkModeQuery.addEventListener('change', handleSystemThemeChange)
 })
 
 onBeforeUnmount(() => {
   removeSettingsListener?.()
+  removeDataRestoredListener?.()
   darkModeQuery.removeEventListener('change', handleSystemThemeChange)
 })
 </script>
