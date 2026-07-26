@@ -208,9 +208,14 @@ function handleDueAt(value: string | null) {
   box-sizing: border-box;
   flex-direction: column;
   overflow-y: auto;
+  -ms-overflow-style: none;
   padding: 28px;
   background: var(--dw-color-surface);
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
+}
+
+.editor-content::-webkit-scrollbar {
+  display: none;
 }
 
 .editor-toolbar {

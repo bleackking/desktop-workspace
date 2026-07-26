@@ -181,6 +181,12 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
   margin-top: 40px;
   padding: 0 14px;
   overflow-y: auto;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.category-panel::-webkit-scrollbar {
+  display: none;
 }
 
 .category-heading {

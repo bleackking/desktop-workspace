@@ -214,10 +214,16 @@ watch(searchValue, (keyword) => emit('search', keyword.trim()))
 }
 .item-list {
   overflow: auto;
+  -ms-overflow-style: none;
   max-height: calc(100vh - 205px);
   border: 1px solid #dde5ef;
   border-radius: var(--dw-radius);
   background: #fff;
+  scrollbar-width: none;
+}
+
+.item-list::-webkit-scrollbar {
+  display: none;
 }
 .item-row {
   --ant-btn-border-width: 1px;

@@ -269,11 +269,17 @@ async function handleShortcutSave() {
   display: flex;
   min-height: 0;
   overflow-y: auto;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
   flex-direction: column;
   gap: 6px;
   padding: 30px 16px;
   border-right: 1px solid var(--dw-color-border);
   background: var(--dw-color-surface-muted);
+}
+
+.settings-groups::-webkit-scrollbar {
+  display: none;
 }
 
 .settings-groups p {
@@ -302,9 +308,14 @@ async function handleShortcutSave() {
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  -ms-overflow-style: none;
   padding: 42px clamp(32px, 6vw, 80px);
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
+}
+
+.settings-content::-webkit-scrollbar {
+  display: none;
 }
 
 .settings-content header {
