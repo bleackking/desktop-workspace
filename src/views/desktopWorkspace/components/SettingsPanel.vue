@@ -381,6 +381,10 @@ async function handleShortcutSave() {
   gap: 5px;
 }
 
+.setting-card > :deep(.ant-switch) {
+  justify-self: start;
+}
+
 .setting-card strong {
   color: var(--dw-color-text);
   font-size: 15px;

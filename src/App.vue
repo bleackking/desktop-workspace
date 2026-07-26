@@ -30,6 +30,15 @@ const themeConfig = computed(() => ({
     borderRadius: 8,
     fontFamily: interfaceFontFamily,
   },
+  components: {
+    Switch: {
+      trackHeight: 25,
+      trackMinWidth: 50,
+      trackPadding: 2,
+      handleSize: 21,
+      handleShadow: 'none',
+    },
+  },
 }))
 const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)')
 let removeSettingsListener: (() => void) | undefined

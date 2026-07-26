@@ -6,6 +6,26 @@
   display: none !important;
 }
 
+/* 全局开关采用紧凑矩形轨道，开启颜色继续跟随组件库主题主色。 */
+.ant-switch {
+  width: 50px;
+  min-width: 50px;
+  flex: 0 0 50px;
+  border-radius: 3px;
+}
+
+.ant-switch .ant-switch-inner {
+  border-radius: 3px;
+}
+
+.ant-switch .ant-switch-handle::before {
+  border-radius: 2px;
+}
+
+.ant-switch:not(.ant-switch-disabled):active .ant-switch-handle::before {
+  inset-inline: 0;
+}
+
 /* 存量工作台仍有局部浅色背景，暗色主题在统一入口覆盖这些稳定业务类名。 */
 html[data-theme='dark'] body #app .title-bar,
 html[data-theme='dark'] body #app .sidebar,
