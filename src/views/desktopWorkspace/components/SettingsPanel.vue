@@ -209,11 +209,11 @@
 
         <div class="application-update">
           <div>
-            <strong>????</strong>
-            <span>{{ updateCheckMessage || '???????????????????' }}</span>
+            <strong>应用更新</strong>
+            <span>{{ updateCheckMessage || '检查新版本后，由您决定是否下载和安装。' }}</span>
           </div>
           <Button type="primary" :loading="isCheckingUpdate" @click="handleCheckForUpdates">
-            ????
+            检查更新
           </Button>
         </div>
 
@@ -298,12 +298,12 @@ async function handleCheckForUpdates() {
     const status = await window.desktopWorkspace.app.checkForUpdates()
     updateCheckMessage.value =
       status.phase === 'not-available'
-        ? '?????????'
+        ? '当前已是最新版本。'
         : status.phase === 'error'
-          ? status.errorMessage || '???????????????'
+          ? status.errorMessage || '暂时无法检查更新，请稍后重试。'
           : status.phase === 'available'
-            ? `????? v${status.availableVersion}?????????????`
-            : '???????'
+            ? `发现新版本 v${status.availableVersion}，请在更新弹窗中确认下载。`
+            : '正在检查更新…'
   } finally {
     isCheckingUpdate.value = false
   }

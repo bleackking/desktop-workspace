@@ -12,8 +12,8 @@
   >
     <template #title>
       <div class="update-dialog-title">
-        <span>????</span>
-        <span class="update-channel">???</span>
+        <span>应用更新</span>
+        <span class="update-channel">稳定版</span>
       </div>
     </template>
 
@@ -23,41 +23,24 @@
         <CloudDownloadOutlined v-else />
       </div>
 
-      <template v-if="updateStatus.phase === 'available'">
-        <h2>????? v{{ updateStatus.availableVersion }}</h2>
-        <p class="update-description">?????????????????????????</p>
-      </template>
-
-      <template v-else-if="updateStatus.phase === 'downloading'">
-        <h2>???????</h2>
-        <p class="update-description">???????????????????</p>
-      </template>
-
-      <template v-else-if="updateStatus.phase === 'downloaded'">
-        <h2>????????</h2>
-        <p class="update-description">???????? v{{ updateStatus.availableVersion }}???????????</p>
-      </template>
-
-      <template v-else>
-        <h2>??????</h2>
-        <p class="update-description">{{ updateStatus.errorMessage }}</p>
-      </template>
+      <h2>{{ dialogTitle }}</h2>
+      <p class="update-description">{{ dialogDescription }}</p>
 
       <div class="version-comparison">
         <div>
-          <span>????</span>
+          <span>当前版本</span>
           <strong>v{{ updateStatus.currentVersion }}</strong>
         </div>
-        <span class="version-arrow">?</span>
+        <span class="version-arrow">→</span>
         <div>
-          <span>????</span>
-          <strong>v{{ updateStatus.availableVersion || '?' }}</strong>
+          <span>最新版本</span>
+          <strong>v{{ updateStatus.availableVersion || '—' }}</strong>
         </div>
       </div>
 
       <div v-if="updateStatus.phase === 'downloading'" class="download-progress">
         <div class="progress-heading">
-          <span>????</span>
+          <span>下载进度</span>
           <strong>{{ progressPercent }}%</strong>
         </div>
         <Progress
@@ -74,24 +57,26 @@
     <template #footer>
       <div class="update-actions">
         <template v-if="updateStatus.phase === 'available'">
-          <Button size="large" @click="handleDismiss">????</Button>
+          <Button size="large" @click="handleDismiss">稍后更新</Button>
           <Button type="primary" size="large" :loading="isStartingDownload" @click="handleDownload">
-            ????
+            下载更新
           </Button>
         </template>
 
         <Button v-else-if="updateStatus.phase === 'downloading'" size="large" disabled>
-          ?????
+          正在下载…
         </Button>
 
         <template v-else-if="updateStatus.phase === 'downloaded'">
-          <Button size="large" @click="handleDismiss">????</Button>
-          <Button type="primary" size="large" @click="handleInstall">?????</Button>
+          <Button size="large" @click="handleDismiss">稍后重启</Button>
+          <Button type="primary" size="large" @click="handleInstall">重启并安装</Button>
         </template>
 
         <template v-else>
-          <Button size="large" @click="handleDismiss">??</Button>
-          <Button type="primary" size="large" :loading="isRetrying" @click="handleRetry">????</Button>
+          <Button size="large" @click="handleDismiss">关闭</Button>
+          <Button type="primary" size="large" :loading="isRetrying" @click="handleRetry">
+            重新检查
+          </Button>
         </template>
       </div>
     </template>
@@ -99,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-/** ??????????????????????????????? */
+/** 更新确认弹窗：仅在用户确认后下载，并在下载过程中持续反馈进度。 */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CheckCircleFilled, CloudDownloadOutlined } from '@antdv-next/icons'
 import { Button, Modal, Progress, type ModalProps } from 'antdv-next'
@@ -120,15 +105,29 @@ const isVisible = computed(() => {
   if (['available', 'downloading', 'downloaded'].includes(updateStatus.value.phase)) return true
   return updateStatus.value.phase === 'error' && hasStartedDownload.value
 })
+const dialogTitle = computed(() => {
+  if (updateStatus.value.phase === 'available') {
+    return `发现新版本 v${updateStatus.value.availableVersion}`
+  }
+  if (updateStatus.value.phase === 'downloading') return '正在下载新版本'
+  if (updateStatus.value.phase === 'downloaded') return '新版本已下载完成'
+  return '更新暂未完成'
+})
+const dialogDescription = computed(() => {
+  if (updateStatus.value.phase === 'available') return '新版已准备就绪。下载完成后，重启应用即可完成安装。'
+  if (updateStatus.value.phase === 'downloading') return '下载将在后台继续进行，请保持网络连接。'
+  if (updateStatus.value.phase === 'downloaded') {
+    return `重启后将自动安装 v${updateStatus.value.availableVersion}，未保存的内容会保留。`
+  }
+  return updateStatus.value.errorMessage || '暂时无法完成更新，请稍后重试。'
+})
 const downloadSizeText = computed(() => {
   const transferred = formatBytes(updateStatus.value.transferredBytes)
   const total = formatBytes(updateStatus.value.totalBytes)
-  return transferred && total ? `${transferred} / ${total}` : '??????????'
+  return transferred && total ? `${transferred} / ${total}` : '正在计算剩余下载量…'
 })
 const modalStyles: ModalProps['styles'] = {
-  mask: {
-    background: 'rgb(6 12 22 / 58%)',
-  },
+  mask: { background: 'rgb(6 12 22 / 58%)' },
   container: {
     overflow: 'hidden',
     padding: 0,
@@ -137,20 +136,9 @@ const modalStyles: ModalProps['styles'] = {
     background: 'var(--dw-color-surface)',
     boxShadow: '0 24px 64px rgb(0 0 0 / 30%)',
   },
-  header: {
-    margin: 0,
-    padding: '22px 28px 14px',
-    background: 'var(--dw-color-surface)',
-  },
-  body: {
-    padding: '2px 28px 0',
-    background: 'var(--dw-color-surface)',
-  },
-  footer: {
-    margin: 0,
-    padding: '24px 28px 28px',
-    background: 'var(--dw-color-surface)',
-  },
+  header: { margin: 0, padding: '22px 28px 14px', background: 'var(--dw-color-surface)' },
+  body: { padding: '2px 28px 0', background: 'var(--dw-color-surface)' },
+  footer: { margin: 0, padding: '24px 28px 28px', background: 'var(--dw-color-surface)' },
 }
 let removeUpdateStatusListener: (() => void) | undefined
 
@@ -279,9 +267,7 @@ h2 {
   background: var(--dw-color-surface-muted);
   text-align: left;
 
-  div:last-child {
-    text-align: right;
-  }
+  div:last-child { text-align: right; }
 
   span:not(.version-arrow) {
     display: block;
@@ -323,9 +309,7 @@ h2 {
   color: var(--dw-color-text-secondary);
   font-size: 13px;
 
-  strong {
-    color: #2765e7;
-  }
+  strong { color: #2765e7; }
 }
 
 .update-actions {
