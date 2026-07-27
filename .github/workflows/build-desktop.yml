@@ -2,6 +2,11 @@ name: Build desktop packages
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '需要构建和发布的 Git 标签，例如 v1.2.0'
+        required: true
+        type: string
   push:
     tags:
       - 'v*'
@@ -27,6 +32,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -60,3 +67,60 @@ jobs:
             release/*.zip
           if-no-files-found: error
           retention-days: 14
+
+  publish-gitee-release:
+    name: Publish Gitee release
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GITEE_OWNER: baidihai
+      GITEE_REPOSITORY: desktop-workspace
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Download desktop packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-workspace-*
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Sync source and tag to Gitee
+        shell: bash
+        run: |
+          # 先同步发布对应的源码和标签，确保 Gitee Release 可追溯到相同版本。
+          git remote add gitee "https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPOSITORY}.git"
+          git push gitee HEAD:refs/heads/main
+          git push gitee "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+
+      - name: Create Gitee release and upload packages
+        shell: bash
+        run: |
+          # 用 Release API 创建发行版，再上传两个平台的安装包附件。
+          release_response="$(curl --fail-with-body --silent --show-error --request POST \
+            --header "Authorization: Bearer ${GITEE_TOKEN}" \
+            --form "tag_name=${RELEASE_TAG}" \
+            --form "name=${RELEASE_TAG}" \
+            --form "body=Desktop Workspace ${RELEASE_TAG}" \
+            --form "target_commitish=main" \
+            "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases")"
+          release_id="$(jq -r '.id' <<< "${release_response}")"
+
+          if [[ -z "${release_id}" || "${release_id}" == "null" ]]; then
+            echo "未能创建 Gitee Release：${release_response}" >&2
+            exit 1
+          fi
+
+          find release-artifacts -type f -print0 | while IFS= read -r -d '' package; do
+            curl --fail-with-body --silent --show-error --request POST \
+              --header "Authorization: Bearer ${GITEE_TOKEN}" \
+              --form "file=@${package}" \
+              "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases/${release_id}/attach_files"
+          done
