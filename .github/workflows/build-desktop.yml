@@ -143,9 +143,13 @@ jobs:
           fi
 
           find release-artifacts -type f -print0 | while IFS= read -r -d '' package; do
-            echo "正在上传 $(basename "${package}")，失败时最多重试 2 次。"
-            curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 900 --retry 2 --retry-delay 5 --request POST \
-              --header "Authorization: Bearer ${GITEE_TOKEN}" \
+            echo "正在上传 $(basename "${package}")，单次最长等待 5 分钟，失败时最多重试 1 次。"
+            curl --fail-with-body --silent --show-error --http1.1 --connect-timeout 20 --max-time 300 --retry 1 --retry-delay 5 --request POST \
+              --header "Expect:" \
+              --form "access_token=${GITEE_TOKEN}" \
+              --form "owner=${GITEE_OWNER}" \
+              --form "repo=${GITEE_REPOSITORY}" \
+              --form "release_id=${release_id}" \
               --form "file=@${package}" \
               "${release_api}/${release_id}/attach_files"
           done
