@@ -207,6 +207,16 @@
           </div>
         </div>
 
+        <div class="application-update">
+          <div>
+            <strong>????</strong>
+            <span>{{ updateCheckMessage || '???????????????????' }}</span>
+          </div>
+          <Button type="primary" :loading="isCheckingUpdate" @click="handleCheckForUpdates">
+            ????
+          </Button>
+        </div>
+
         <div class="data-path">
           <strong>本地数据库目录</strong>
           <code>{{ snapshot?.databasePath || '正在读取…' }}</code>
@@ -255,6 +265,8 @@ const shortcutRecordingPrompt = '请直接按下新的快捷键组合'
 const isSavingShortcut = ref(false)
 const snapshot = computed(() => applicationStore.settingsSnapshot)
 const settings = computed(() => snapshot.value?.settings)
+const isCheckingUpdate = ref(false)
+const updateCheckMessage = ref('')
 const shortcutStatusText = computed(() => {
   const status = snapshot.value?.shortcut
   if (!status) return '正在检测快捷键…'
@@ -276,6 +288,24 @@ async function updateSetting(input: UpdateApplicationSettingsInput) {
   } catch {
     // Store 已保存统一错误文案，设置项保留当前输入供用户重试。
     return undefined
+  }
+}
+
+async function handleCheckForUpdates() {
+  isCheckingUpdate.value = true
+  updateCheckMessage.value = ''
+  try {
+    const status = await window.desktopWorkspace.app.checkForUpdates()
+    updateCheckMessage.value =
+      status.phase === 'not-available'
+        ? '?????????'
+        : status.phase === 'error'
+          ? status.errorMessage || '???????????????'
+          : status.phase === 'available'
+            ? `????? v${status.availableVersion}?????????????`
+            : '???????'
+  } finally {
+    isCheckingUpdate.value = false
   }
 }
 
@@ -589,6 +619,33 @@ function handleShortcutBlur() {
   padding: 22px;
   border: 1px solid var(--dw-color-border);
   border-radius: 10px;
+}
+
+.application-update {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  margin-top: 18px;
+  padding: 20px 22px;
+  border: 1px solid rgb(53 116 246 / 20%);
+  border-radius: 10px;
+  background: rgb(53 116 246 / 5%);
+
+  div {
+    display: grid;
+    gap: 5px;
+  }
+
+  strong {
+    color: var(--dw-color-text);
+    font-size: 15px;
+  }
+}
+
+.application-update span {
+  color: var(--dw-color-text-secondary);
+  font-size: 12px;
 }
 
 .data-path code {

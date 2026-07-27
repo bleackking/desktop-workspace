@@ -38,6 +38,11 @@ import type { StickyWindowState, UpdateStickyWindowInput } from '@shared/stickyW
 
 export const IPC_CHANNELS = {
   applicationHealth: 'application:health',
+  applicationUpdateStatusGet: 'application:update:status:get',
+  applicationUpdateCheck: 'application:update:check',
+  applicationUpdateDownload: 'application:update:download',
+  applicationUpdateInstall: 'application:update:install',
+  applicationUpdateStatusChanged: 'application:update:status:changed',
   applicationSettingsGet: 'application:settings:get',
   applicationSettingsUpdate: 'application:settings:update',
   applicationSettingsChanged: 'application:settings:changed',
@@ -104,10 +109,35 @@ export interface ApplicationHealth {
   shortcutRegistered: boolean
 }
 
+/** ??????????????????????????? */
+export type ApplicationUpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+
+export interface ApplicationUpdateStatus {
+  phase: ApplicationUpdatePhase
+  currentVersion: string
+  availableVersion?: string
+  progressPercent?: number
+  transferredBytes?: number
+  totalBytes?: number
+  errorMessage?: string
+}
+
 export interface DesktopWorkspaceApi {
   app: {
     platform: DesktopPlatform
     getHealth: () => Promise<ApplicationHealth>
+    getUpdateStatus: () => Promise<ApplicationUpdateStatus>
+    checkForUpdates: () => Promise<ApplicationUpdateStatus>
+    downloadUpdate: () => Promise<ApplicationUpdateStatus>
+    installUpdate: () => Promise<void>
+    onUpdateStatusChanged: (listener: (status: ApplicationUpdateStatus) => void) => () => void
     getSettings: () => Promise<ApplicationSettingsSnapshot>
     updateSettings: (input: UpdateApplicationSettingsInput) => Promise<ApplicationSettingsSnapshot>
     onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void

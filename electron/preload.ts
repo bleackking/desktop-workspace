@@ -14,6 +14,16 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
   app: {
     platform: resolveDesktopPlatform(),
     getHealth: () => ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
+    getUpdateStatus: () => ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateStatusGet),
+    checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateCheck),
+    downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateDownload),
+    installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateInstall),
+    onUpdateStatusChanged: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) =>
+        listener(status)
+      ipcRenderer.on(IPC_CHANNELS.applicationUpdateStatusChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationUpdateStatusChanged, handler)
+    },
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
     updateSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
     onSettingsChanged: (listener) => {

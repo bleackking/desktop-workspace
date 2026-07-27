@@ -13,6 +13,7 @@ import type { ApplicationSettingsService } from '../services/applicationSettings
 import type { ItemService } from '../services/itemService'
 import type { ReminderService } from '../services/reminderService'
 import type { StickyWindowService } from '../services/stickyWindowService'
+import type { ApplicationUpdateService } from '../updater/applicationUpdateService'
 import type { WindowManager } from '../windows/windowManager'
 
 const idSchema = z.string().uuid()
@@ -157,6 +158,7 @@ export function registerIpcHandlers(options: {
   reminderScheduler: ReminderScheduler
   settingsService: ApplicationSettingsService
   stickyWindowService: StickyWindowService
+  updateService: ApplicationUpdateService
   windowManager: WindowManager
   getSettingsSnapshot: () => ApplicationSettingsSnapshot
 }) {
@@ -170,6 +172,10 @@ export function registerIpcHandlers(options: {
     }
   })
   ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot())
+  ipcMain.handle(IPC_CHANNELS.applicationUpdateStatusGet, () => options.updateService.getStatus())
+  ipcMain.handle(IPC_CHANNELS.applicationUpdateCheck, () => options.updateService.checkForUpdates())
+  ipcMain.handle(IPC_CHANNELS.applicationUpdateDownload, () => options.updateService.downloadUpdate())
+  ipcMain.handle(IPC_CHANNELS.applicationUpdateInstall, () => options.updateService.installUpdate())
   ipcMain.handle(IPC_CHANNELS.externalOpen, (_event, url: unknown) =>
     shell.openExternal(externalUrlSchema.parse(url)),
   )

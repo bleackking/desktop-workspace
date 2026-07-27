@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   IPC_CHANNELS,
+  type ApplicationUpdateStatus,
   type ApplicationMenuAction,
   type MainWindowCloseAction,
 } from '@shared/ipc'
@@ -261,6 +262,10 @@ export class WindowManager {
 
   broadcastSettingsChanged(snapshot: ApplicationSettingsSnapshot) {
     this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot)
+  }
+
+  broadcastApplicationUpdateStatus(status: ApplicationUpdateStatus) {
+    this.broadcast(IPC_CHANNELS.applicationUpdateStatusChanged, status)
   }
 
   synchronizeAfterDataRestore(snapshot: ApplicationSettingsSnapshot) {

@@ -65,6 +65,8 @@ jobs:
             release/*.exe
             release/*.dmg
             release/*.zip
+            release/*.yml
+            release/*.blockmap
           if-no-files-found: error
           retention-days: 14
 
@@ -91,4 +93,16 @@ jobs:
             gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
           else
             gh release create "${RELEASE_TAG}" release-artifacts/* --title "${RELEASE_TAG}" --generate-notes --repo "${GITHUB_REPOSITORY}"
+          fi
+
+      - name: Publish update assets
+        shell: bash
+        env:
+          UPDATE_REPOSITORY: bleackking/tool-assistant-updates
+          GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
+        run: |
+          if gh release view "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" > /dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${UPDATE_REPOSITORY}"
+          else
+            gh release create "${RELEASE_TAG}" release-artifacts/* --title "${RELEASE_TAG}" --generate-notes --repo "${UPDATE_REPOSITORY}"
           fi

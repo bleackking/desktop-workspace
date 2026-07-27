@@ -2,6 +2,7 @@
   <div class="workspace-shell">
     <AppTitleBar />
     <CloseConfirmationModal />
+    <UpdateDialog />
     <DeleteItemConfirmationModal
       :item="pendingRemoveItem"
       @confirm="handleConfirmRemove"
@@ -62,6 +63,7 @@ import { useItemStore } from '@/stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
 import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
+import UpdateDialog from './components/UpdateDialog.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
 import ItemListPane from './components/ItemListPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'

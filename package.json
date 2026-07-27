@@ -2,7 +2,7 @@
   "name": "desktop-workspace",
   "description": "本地优先的桌面记录、提醒与便签工作台",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -29,6 +29,14 @@
       "buildResources": "build"
     },
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "bleackking",
+        "repo": "tool-assistant-updates",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "dist/**/*",
       "dist-electron/**/*"
@@ -59,6 +67,7 @@
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "dayjs": "^1.11.21",
+    "electron-updater": "^6.8.9",
     "markdown-it": "^14.3.0",
     "pinia": "^4.0.2",
     "vue": "^3.5.39",

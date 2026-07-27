@@ -19,6 +19,7 @@ import { ApplicationSettingsService } from '../services/applicationSettingsServi
 import { ItemService } from '../services/itemService'
 import { ReminderService } from '../services/reminderService'
 import { StickyWindowService } from '../services/stickyWindowService'
+import { ApplicationUpdateService } from '../updater/applicationUpdateService'
 import { WindowManager } from '../windows/windowManager'
 import { configureMacOSApplicationMenus } from './applicationMenu'
 import { createTray } from './tray'
@@ -46,6 +47,7 @@ export function startDesktopApplication() {
   let automaticBackupScheduler: AutomaticBackupScheduler | undefined
   let reminderScheduler: ReminderScheduler | undefined
   let settingsService: ApplicationSettingsService | undefined
+  let updateService: ApplicationUpdateService | undefined
   let windowManager: WindowManager | undefined
   let isQuitting = false
 
@@ -90,6 +92,9 @@ export function startDesktopApplication() {
     )
     windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit())
     windowManager.registerDisplayListeners()
+    updateService = new ApplicationUpdateService(logger, (status) => {
+      windowManager?.broadcastApplicationUpdateStatus(status)
+    })
     configureMacOSApplicationMenus(windowManager)
     settingsService.initializeShortcut()
 
@@ -149,6 +154,7 @@ export function startDesktopApplication() {
       reminderScheduler,
       settingsService,
       stickyWindowService,
+      updateService,
       windowManager,
       getSettingsSnapshot,
     })
@@ -171,6 +177,7 @@ export function startDesktopApplication() {
     automaticBackupScheduler.start()
     windowManager.createMainWindow()
     windowManager.restoreStickyWindows()
+    updateService.start()
   })
 
   app.on('before-quit', () => {
@@ -185,6 +192,7 @@ export function startDesktopApplication() {
     tray?.destroy()
     tray = undefined
     settingsService?.dispose()
+    updateService?.dispose()
     windowManager?.dispose()
     database.close()
     process.removeListener('uncaughtExceptionMonitor', handleUncaughtException)
