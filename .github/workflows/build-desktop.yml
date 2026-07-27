@@ -104,7 +104,8 @@ jobs:
         shell: bash
         run: |
           # 用 Release API 创建发行版，再上传两个平台的安装包附件。
-          release_response="$(curl --fail-with-body --silent --show-error --request POST \
+          echo "正在创建 Gitee Release，连接最长等待 20 秒，请求最长等待 60 秒。"
+          release_response="$(curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 60 --request POST \
             --header "Authorization: Bearer ${GITEE_TOKEN}" \
             --form "tag_name=${RELEASE_TAG}" \
             --form "name=${RELEASE_TAG}" \
@@ -119,7 +120,8 @@ jobs:
           fi
 
           find release-artifacts -type f -print0 | while IFS= read -r -d '' package; do
-            curl --fail-with-body --silent --show-error --request POST \
+            echo "正在上传 $(basename "${package}")，失败时最多重试 2 次。"
+            curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 900 --retry 2 --retry-delay 5 --request POST \
               --header "Authorization: Bearer ${GITEE_TOKEN}" \
               --form "file=@${package}" \
               "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases/${release_id}/attach_files"
