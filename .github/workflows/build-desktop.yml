@@ -103,19 +103,42 @@ jobs:
       - name: Create Gitee release and upload packages
         shell: bash
         run: |
-          # 用 Release API 创建发行版，再上传两个平台的安装包附件。
-          echo "正在创建 Gitee Release，连接最长等待 20 秒，请求最长等待 60 秒。"
-          release_response="$(curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 60 --request POST \
+          # 先查询同标签的 Release，支持因网络重试而重复执行流程。
+          release_api="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases"
+          if ! existing_response="$(curl --silent --show-error --connect-timeout 20 --max-time 60 \
             --header "Authorization: Bearer ${GITEE_TOKEN}" \
-            --form "tag_name=${RELEASE_TAG}" \
-            --form "name=${RELEASE_TAG}" \
-            --form "body=Desktop Workspace ${RELEASE_TAG}" \
-            --form "target_commitish=main" \
-            "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases")"
-          release_id="$(jq -r '.id' <<< "${release_response}")"
+            --write-out $'\n%{http_code}' \
+            "${release_api}/tags/${RELEASE_TAG}")"; then
+            echo "查询 Gitee Release 失败。" >&2
+            exit 1
+          fi
+
+          response_status="${existing_response##*$'\n'}"
+          response_body="${existing_response%$'\n'*}"
+
+          if [[ "${response_status}" == "200" ]]; then
+            echo "Gitee Release 已存在，复用 ${RELEASE_TAG}。"
+            release_id="$(jq -r '.id' <<< "${response_body}")"
+          elif [[ "${response_status}" == "404" ]]; then
+            echo "正在创建 Gitee Release，连接最长等待 20 秒，请求最长等待 60 秒。"
+            if ! release_response="$(curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 60 --request POST \
+              --header "Authorization: Bearer ${GITEE_TOKEN}" \
+              --form "tag_name=${RELEASE_TAG}" \
+              --form "name=${RELEASE_TAG}" \
+              --form "body=Desktop Workspace ${RELEASE_TAG}" \
+              --form "target_commitish=main" \
+              "${release_api}")"; then
+              echo "创建 Gitee Release 失败：${release_response}" >&2
+              exit 1
+            fi
+            release_id="$(jq -r '.id' <<< "${release_response}")"
+          else
+            echo "查询 Gitee Release 返回 HTTP ${response_status}：${response_body}" >&2
+            exit 1
+          fi
 
           if [[ -z "${release_id}" || "${release_id}" == "null" ]]; then
-            echo "未能创建 Gitee Release：${release_response}" >&2
+            echo "未能解析 Gitee Release 编号。" >&2
             exit 1
           fi
 
@@ -124,5 +147,5 @@ jobs:
             curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 900 --retry 2 --retry-delay 5 --request POST \
               --header "Authorization: Bearer ${GITEE_TOKEN}" \
               --form "file=@${package}" \
-              "https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases/${release_id}/attach_files"
+              "${release_api}/${release_id}/attach_files"
           done
