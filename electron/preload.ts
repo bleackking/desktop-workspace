@@ -2,7 +2,7 @@
  * 预加载脚本：仅暴露共享契约中声明的最小、类型化 API。
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC_CHANNELS, type DesktopWorkspaceApi, type WindowControlAction } from '../shared/ipc'
+import { IPC_CHANNELS, type DesktopWorkspaceApi, type WindowControlAction } from '@shared/ipc'
 
 function resolveDesktopPlatform(): DesktopWorkspaceApi['app']['platform'] {
   if (process.platform === 'darwin') return 'macos'

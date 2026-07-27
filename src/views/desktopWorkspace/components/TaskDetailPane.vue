@@ -1,20 +1,3 @@
-﻿<script setup lang="ts">
-/** 任务详情编辑器，承载任务标题、分类、提醒时间与 Markdown 正文的就地编辑。 */
-import { computed } from 'vue'
-import type { WorkspaceTask } from '../../../types/workspace'
-
-const props = defineProps<{ task: WorkspaceTask | undefined }>()
-const emit = defineEmits<{
-  updateTask: [taskId: string, patch: Partial<WorkspaceTask>]
-  toggleFavorite: [taskId: string]
-  togglePinned: [taskId: string]
-}>()
-const wordCount = computed(() => props.task?.content?.replace(/\s/g, '').length ?? 0)
-function handleTaskUpdate(patch: Partial<WorkspaceTask>) {
-  if (props.task) emit('updateTask', props.task.id, patch)
-}
-</script>
-
 <template>
   <aside v-if="task" class="detail-pane">
     <div class="detail-toolbar">
@@ -72,9 +55,10 @@ function handleTaskUpdate(patch: Partial<WorkspaceTask>) {
     <div class="reminder-line">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
         <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v5l3 2" /></svg
-      ><span>{{ task.dueText || '今天 18:00' }}</span
-      ><button type="button" aria-label="移除提醒" @click="handleTaskUpdate({ dueText: '' })">
+        <path d="M12 7v5l3 2" />
+      </svg>
+      <span>{{ task.dueText || '今天 18:00' }}</span>
+      <button type="button" aria-label="移除提醒" @click="handleTaskUpdate({ dueText: '' })">
         ×
       </button>
     </div>
@@ -87,15 +71,34 @@ function handleTaskUpdate(patch: Partial<WorkspaceTask>) {
       ></textarea>
     </div>
     <footer class="editor-footer">
-      <span class="saved-status"
-        ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+      <span class="saved-status">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <circle cx="12" cy="12" r="9" />
-          <path d="m8 12 2.6 2.6L16 9" /></svg
-        >已自动保存</span
-      ><span>字数：{{ wordCount }}</span>
+          <path d="m8 12 2.6 2.6L16 9" />
+        </svg>
+        已自动保存
+      </span>
+      <span>字数：{{ wordCount }}</span>
     </footer>
   </aside>
 </template>
+
+<script setup lang="ts">
+/** 任务详情编辑器，承载任务标题、分类、提醒时间与 Markdown 正文的就地编辑。 */
+import { computed } from 'vue'
+import type { WorkspaceTask } from '@/types/workspace'
+
+const props = defineProps<{ task: WorkspaceTask | undefined }>()
+const emit = defineEmits<{
+  updateTask: [taskId: string, patch: Partial<WorkspaceTask>]
+  toggleFavorite: [taskId: string]
+  togglePinned: [taskId: string]
+}>()
+const wordCount = computed(() => props.task?.content?.replace(/\s/g, '').length ?? 0)
+function handleTaskUpdate(patch: Partial<WorkspaceTask>) {
+  if (props.task) emit('updateTask', props.task.id, patch)
+}
+</script>
 
 <style scoped lang="scss">
 .detail-pane {

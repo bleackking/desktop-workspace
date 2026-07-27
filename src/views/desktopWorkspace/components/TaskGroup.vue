@@ -1,24 +1,3 @@
-﻿<script setup lang="ts">
-/** 工作台任务分组，统一呈现待办、提醒和最近记录的列表行。 */
-import type { WorkspaceTask } from '../../../types/workspace'
-
-withDefaults(
-  defineProps<{
-    title: string
-    tasks: WorkspaceTask[]
-    badgeText?: string
-    badgeTone?: 'blue' | 'red' | 'yellow'
-    selectedTaskId?: string
-  }>(),
-  { badgeText: '', badgeTone: 'blue', selectedTaskId: '' },
-)
-const emit = defineEmits<{
-  select: [taskId: string]
-  toggleComplete: [taskId: string]
-  toggleFavorite: [taskId: string]
-}>()
-</script>
-
 <template>
   <section class="task-group">
     <header class="group-heading">
@@ -34,14 +13,16 @@ const emit = defineEmits<{
         type="button"
         @click="emit('select', task.id)"
       >
-        <span v-if="task.kind === 'reminder'" class="task-symbol reminder-symbol"
-          ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-            <path d="M18 10a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 22h4" /></svg
-        ></span>
-        <span v-else-if="task.kind === 'recent'" class="task-symbol document-symbol"
-          ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 16h6" /></svg
-        ></span>
+        <span v-if="task.kind === 'reminder'" class="task-symbol reminder-symbol">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M18 10a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 22h4" />
+          </svg>
+        </span>
+        <span v-else-if="task.kind === 'recent'" class="task-symbol document-symbol">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 16h6" />
+          </svg>
+        </span>
         <span
           v-else
           class="check-box"
@@ -56,8 +37,9 @@ const emit = defineEmits<{
             stroke="currentColor"
             stroke-width="2.5"
           >
-            <path d="m5 12 4.2 4.2L19 6.8" /></svg
-        ></span>
+            <path d="m5 12 4.2 4.2L19 6.8" />
+          </svg>
+        </span>
         <span class="task-title" :class="{ completed: task.completed }">{{ task.title }}</span>
         <span v-if="task.dueText" class="due-text">{{ task.dueText }}</span>
         <span
@@ -88,6 +70,27 @@ const emit = defineEmits<{
     </div>
   </section>
 </template>
+
+<script setup lang="ts">
+/** 工作台任务分组，统一呈现待办、提醒和最近记录的列表行。 */
+import type { WorkspaceTask } from '@/types/workspace'
+
+withDefaults(
+  defineProps<{
+    title: string
+    tasks: WorkspaceTask[]
+    badgeText?: string
+    badgeTone?: 'blue' | 'red' | 'yellow'
+    selectedTaskId?: string
+  }>(),
+  { badgeText: '', badgeTone: 'blue', selectedTaskId: '' },
+)
+const emit = defineEmits<{
+  select: [taskId: string]
+  toggleComplete: [taskId: string]
+  toggleFavorite: [taskId: string]
+}>()
+</script>
 
 <style scoped lang="scss">
 .task-group {

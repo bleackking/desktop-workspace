@@ -5,8 +5,8 @@
 import path from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { z } from 'zod'
-import { IPC_CHANNELS } from '../../../shared/ipc'
-import type { BackupPreview, DataOperationResult } from '../../../shared/dataSafety'
+import { IPC_CHANNELS } from '@shared/ipc'
+import type { BackupPreview, DataOperationResult } from '@shared/dataSafety'
 import { DataSafetyError, type DataSafetyService } from '../backups/dataSafetyService'
 import type { LocalLogger } from '../logging/localLogger'
 

@@ -1,22 +1,3 @@
-﻿<script setup lang="ts">
-/** 当日工作概览面板：按业务状态组织任务，并提供新建和选择入口。 */
-import { computed } from 'vue'
-import type { WorkspaceTask } from '../../../types/workspace'
-import TaskGroup from './TaskGroup.vue'
-
-const props = defineProps<{ tasks: WorkspaceTask[]; selectedTaskId: string }>()
-const emit = defineEmits<{
-  addTask: []
-  selectTask: [taskId: string]
-  toggleComplete: [taskId: string]
-  toggleFavorite: [taskId: string]
-}>()
-const overdueTasks = computed(() => props.tasks.filter((task) => task.kind === 'overdue'))
-const todayTasks = computed(() => props.tasks.filter((task) => task.kind === 'today'))
-const reminderTasks = computed(() => props.tasks.filter((task) => task.kind === 'reminder'))
-const recentTasks = computed(() => props.tasks.filter((task) => task.kind === 'recent'))
-</script>
-
 <template>
   <main class="dashboard">
     <section class="day-summary">
@@ -69,6 +50,25 @@ const recentTasks = computed(() => props.tasks.filter((task) => task.kind === 'r
     </div>
   </main>
 </template>
+
+<script setup lang="ts">
+/** 当日工作概览面板：按业务状态组织任务，并提供新建和选择入口。 */
+import { computed } from 'vue'
+import type { WorkspaceTask } from '@/types/workspace'
+import TaskGroup from './TaskGroup.vue'
+
+const props = defineProps<{ tasks: WorkspaceTask[]; selectedTaskId: string }>()
+const emit = defineEmits<{
+  addTask: []
+  selectTask: [taskId: string]
+  toggleComplete: [taskId: string]
+  toggleFavorite: [taskId: string]
+}>()
+const overdueTasks = computed(() => props.tasks.filter((task) => task.kind === 'overdue'))
+const todayTasks = computed(() => props.tasks.filter((task) => task.kind === 'today'))
+const reminderTasks = computed(() => props.tasks.filter((task) => task.kind === 'reminder'))
+const recentTasks = computed(() => props.tasks.filter((task) => task.kind === 'recent'))
+</script>
 
 <style scoped lang="scss">
 .dashboard {

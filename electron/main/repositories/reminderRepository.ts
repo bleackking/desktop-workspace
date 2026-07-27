@@ -13,8 +13,8 @@ import type {
   RecurrenceRule,
   RecurringReminderAction,
   ReminderRule,
-} from '../../../shared/reminders'
-import type { MissedReminderPolicy } from '../../../shared/settings'
+} from '@shared/reminders'
+import type { MissedReminderPolicy } from '@shared/settings'
 import { getNextRecurrenceAt } from '../reminders/recurrenceCalculator'
 
 export interface DueReminder extends ReminderInstance {

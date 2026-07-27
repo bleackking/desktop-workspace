@@ -9,10 +9,10 @@ import {
   IPC_CHANNELS,
   type ApplicationMenuAction,
   type MainWindowCloseAction,
-} from '../../../shared/ipc'
-import type { ItemDetail } from '../../../shared/items'
-import type { ApplicationSettingsSnapshot } from '../../../shared/settings'
-import type { UpdateStickyWindowInput } from '../../../shared/stickyWindows'
+} from '@shared/ipc'
+import type { ItemDetail } from '@shared/items'
+import type { ApplicationSettingsSnapshot } from '@shared/settings'
+import type { UpdateStickyWindowInput } from '@shared/stickyWindows'
 import { resolveApplicationIconPath } from '../app/icon'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
 import type { StickyWindowService } from '../services/stickyWindowService'

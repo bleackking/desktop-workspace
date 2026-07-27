@@ -1,44 +1,3 @@
-<script setup lang="ts">
-/** 侧边导航：提供条目查询、分类过滤与设置入口。 */
-import {
-  AppstoreOutlined,
-  CalendarOutlined,
-  ClockCircleOutlined,
-  InboxOutlined,
-  SettingOutlined,
-  StarOutlined,
-} from '@antdv-next/icons'
-import { Button } from 'antdv-next'
-import type { Component } from 'vue'
-import type { Category } from '../../../../shared/items'
-
-export type WorkspaceView =
-  | 'today'
-  | 'all'
-  | 'recent'
-  | 'favorite'
-  | 'archive'
-  | 'settings'
-
-defineProps<{
-  activeView: WorkspaceView
-  activeCategoryId: string
-  categories: Category[]
-}>()
-const emit = defineEmits<{
-  changeView: [view: WorkspaceView]
-  changeCategory: [categoryId: string]
-}>()
-const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; icon: Component }[] =
-  [
-    { id: 'today', label: '今天', icon: CalendarOutlined },
-    { id: 'all', label: '全部', icon: AppstoreOutlined },
-    { id: 'recent', label: '最近', icon: ClockCircleOutlined },
-    { id: 'favorite', label: '收藏', icon: StarOutlined },
-    { id: 'archive', label: '归档', icon: InboxOutlined },
-  ]
-</script>
-
 <template>
   <aside class="sidebar">
     <nav class="navigation" aria-label="条目导航">
@@ -82,6 +41,44 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
     </Button>
   </aside>
 </template>
+
+<script setup lang="ts">
+/** 侧边导航：提供条目查询、分类过滤与设置入口。 */
+import {
+  AppstoreOutlined,
+  CalendarOutlined,
+  ClockCircleOutlined,
+  InboxOutlined,
+  SettingOutlined,
+  StarOutlined,
+} from '@antdv-next/icons'
+import { Button } from 'antdv-next'
+import type { Component } from 'vue'
+import type { Category } from '@shared/items'
+
+export type WorkspaceView = 'today' | 'all' | 'recent' | 'favorite' | 'archive' | 'settings'
+
+defineProps<{
+  activeView: WorkspaceView
+  activeCategoryId: string
+  categories: Category[]
+}>()
+const emit = defineEmits<{
+  changeView: [view: WorkspaceView]
+  changeCategory: [categoryId: string]
+}>()
+const navigationItems: {
+  id: Exclude<WorkspaceView, 'settings'>
+  label: string
+  icon: Component
+}[] = [
+  { id: 'today', label: '今天', icon: CalendarOutlined },
+  { id: 'all', label: '全部', icon: AppstoreOutlined },
+  { id: 'recent', label: '最近', icon: ClockCircleOutlined },
+  { id: 'favorite', label: '收藏', icon: StarOutlined },
+  { id: 'archive', label: '归档', icon: InboxOutlined },
+]
+</script>
 
 <style scoped lang="scss">
 .sidebar {
@@ -182,7 +179,6 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
   padding: 0 14px;
   overflow-y: auto;
 }
-
 
 .category-heading {
   margin-bottom: 13px;

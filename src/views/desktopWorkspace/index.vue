@@ -1,14 +1,64 @@
+<template>
+  <div class="workspace-shell">
+    <AppTitleBar />
+    <CloseConfirmationModal />
+    <DeleteItemConfirmationModal
+      :item="pendingRemoveItem"
+      @confirm="handleConfirmRemove"
+      @cancel="pendingRemoveItem = undefined"
+    />
+    <div class="workspace-content">
+      <WorkspaceSidebar
+        :active-view="activeView"
+        :active-category-id="activeCategoryId"
+        :categories="itemStore.categories"
+        @change-view="handleViewChange"
+        @change-category="handleCategoryChange"
+      />
+      <SettingsPanel v-if="activeView === 'settings'" />
+      <template v-else>
+        <ItemListPane
+          :items="itemStore.items"
+          :reminders="todayReminders"
+          :selected-item-id="itemStore.selectedItemId"
+          :is-loading="itemStore.isLoading"
+          :title="viewTitle"
+          @create="handleCreate"
+          @select="handleSelect"
+          @complete="handleToggleComplete"
+          @search="handleSearch"
+          @complete-reminder="handleCompleteReminder"
+          @dismiss-reminder="handleDismissReminder"
+          @snooze-reminder="handleSnoozeReminder"
+        />
+        <ItemEditorPane
+          :item="itemStore.selectedItem"
+          :categories="itemStore.categories"
+          :tags="itemStore.tags"
+          :save-state="selectedSaveState"
+          @update="handleUpdate"
+          @remove="handleRemove"
+          @open-sticky="handleOpenSticky"
+          @create-tag="handleCreateTag"
+          @retry="autoSave.retry(itemStore.selectedItemId)"
+          @reminder-created="refreshTodayReminders"
+        />
+      </template>
+    </div>
+  </div>
+</template>
+
 <script setup lang="ts">
 /**
  * Desktop Workspace 主页面。
  * 负责协调导航查询、条目选择、多窗口同步与独立自动保存队列。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { ApplicationMenuAction } from '../../../shared/ipc'
-import type { ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '../../../shared/items'
-import type { ReminderAgendaEntry } from '../../../shared/reminders'
-import { useItemAutoSave } from '../../composables/useItemAutoSave'
-import { useItemStore } from '../../stores/items'
+import type { ApplicationMenuAction } from '@shared/ipc'
+import type { ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '@shared/items'
+import type { ReminderAgendaEntry } from '@shared/reminders'
+import { useItemAutoSave } from '@/composables/useItemAutoSave'
+import { useItemStore } from '@/stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
 import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
@@ -45,9 +95,7 @@ const autoSave = useItemAutoSave({
   replaceSaved: (item) => itemStore.replaceSaved(item),
 })
 const selectedSaveState = computed(() =>
-  itemStore.selectedItemId
-    ? (autoSave.saveStates[itemStore.selectedItemId] ?? 'idle')
-    : 'idle',
+  itemStore.selectedItemId ? (autoSave.saveStates[itemStore.selectedItemId] ?? 'idle') : 'idle',
 )
 
 function buildQuery(): ItemQuery {
@@ -203,10 +251,8 @@ async function reloadRestoredData() {
 }
 
 onMounted(async () => {
-  removeItemChangedListener =
-    window.desktopWorkspace.items.onChanged(handleExternalItemChange)
-  removeItemRemovedListener =
-    window.desktopWorkspace.items.onRemoved(handleExternalItemRemove)
+  removeItemChangedListener = window.desktopWorkspace.items.onChanged(handleExternalItemChange)
+  removeItemRemovedListener = window.desktopWorkspace.items.onRemoved(handleExternalItemRemove)
   removeDataRestoredListener = window.desktopWorkspace.app.onDataRestored(() => {
     void reloadRestoredData()
   })
@@ -227,56 +273,6 @@ onBeforeUnmount(() => {
 })
 </script>
 
-<template>
-  <div class="workspace-shell">
-    <AppTitleBar />
-    <CloseConfirmationModal />
-    <DeleteItemConfirmationModal
-      :item="pendingRemoveItem"
-      @confirm="handleConfirmRemove"
-      @cancel="pendingRemoveItem = undefined"
-    />
-    <div class="workspace-content">
-      <WorkspaceSidebar
-        :active-view="activeView"
-        :active-category-id="activeCategoryId"
-        :categories="itemStore.categories"
-        @change-view="handleViewChange"
-        @change-category="handleCategoryChange"
-      />
-      <SettingsPanel v-if="activeView === 'settings'" />
-      <template v-else>
-        <ItemListPane
-          :items="itemStore.items"
-          :reminders="todayReminders"
-          :selected-item-id="itemStore.selectedItemId"
-          :is-loading="itemStore.isLoading"
-          :title="viewTitle"
-          @create="handleCreate"
-          @select="handleSelect"
-          @complete="handleToggleComplete"
-          @search="handleSearch"
-          @complete-reminder="handleCompleteReminder"
-          @dismiss-reminder="handleDismissReminder"
-          @snooze-reminder="handleSnoozeReminder"
-        />
-        <ItemEditorPane
-          :item="itemStore.selectedItem"
-          :categories="itemStore.categories"
-          :tags="itemStore.tags"
-          :save-state="selectedSaveState"
-          @update="handleUpdate"
-          @remove="handleRemove"
-          @open-sticky="handleOpenSticky"
-          @create-tag="handleCreateTag"
-          @retry="autoSave.retry(itemStore.selectedItemId)"
-          @reminder-created="refreshTodayReminders"
-        />
-      </template>
-    </div>
-  </div>
-</template>
-
 <style scoped lang="scss">
 .workspace-shell {
   display: grid;
@@ -294,10 +290,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  grid-template-columns: clamp(200px, 20vw, 280px) minmax(300px, 0.9fr) minmax(
-      360px,
-      1.2fr
-    );
+  grid-template-columns: clamp(200px, 20vw, 280px) minmax(300px, 0.9fr) minmax(360px, 1.2fr);
 }
 
 @media (max-width: 1040px) {

@@ -1,8 +1,38 @@
+<template>
+  <Modal
+    :open="Boolean(props.item)"
+    title="删除笔记"
+    centered
+    :width="440"
+    :mask="{ enabled: true, blur: true }"
+    :styles="modalStyles"
+    @cancel="emit('cancel')"
+  >
+    <div class="delete-confirmation">
+      <div class="delete-icon" aria-hidden="true">
+        <DeleteOutlined />
+      </div>
+      <div>
+        <h2>移至回收站？</h2>
+        <p>删除后可在回收站恢复，不会立即永久清除。</p>
+        <div class="item-title">{{ props.item?.title || '无标题笔记' }}</div>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="confirmation-actions">
+        <Button size="large" @click="emit('cancel')">取消</Button>
+        <Button danger type="primary" size="large" @click="emit('confirm')"> 移至回收站 </Button>
+      </div>
+    </template>
+  </Modal>
+</template>
+
 <script setup lang="ts">
 /** 条目删除确认弹窗：使用应用内样式提示回收站操作，避免系统原生确认框割裂视觉。 */
 import { DeleteOutlined } from '@antdv-next/icons'
 import { Button, Modal, type ModalProps } from 'antdv-next'
-import type { ItemDetail } from '../../../../shared/items'
+import type { ItemDetail } from '@shared/items'
 
 const props = defineProps<{
   item: ItemDetail | undefined
@@ -40,38 +70,6 @@ const modalStyles: ModalProps['styles'] = {
   },
 }
 </script>
-
-<template>
-  <Modal
-    :open="Boolean(props.item)"
-    title="删除笔记"
-    centered
-    :width="440"
-    :mask="{ enabled: true, blur: true }"
-    :styles="modalStyles"
-    @cancel="emit('cancel')"
-  >
-    <div class="delete-confirmation">
-      <div class="delete-icon" aria-hidden="true">
-        <DeleteOutlined />
-      </div>
-      <div>
-        <h2>移至回收站？</h2>
-        <p>删除后可在回收站恢复，不会立即永久清除。</p>
-        <div class="item-title">{{ props.item?.title || '无标题笔记' }}</div>
-      </div>
-    </div>
-
-    <template #footer>
-      <div class="confirmation-actions">
-        <Button size="large" @click="emit('cancel')">取消</Button>
-        <Button danger type="primary" size="large" @click="emit('confirm')">
-          移至回收站
-        </Button>
-      </div>
-    </template>
-  </Modal>
-</template>
 
 <style scoped lang="scss">
 .delete-confirmation {

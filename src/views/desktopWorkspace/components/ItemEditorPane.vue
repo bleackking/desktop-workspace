@@ -1,131 +1,3 @@
-<script setup lang="ts">
-/** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
-import {
-  DeleteOutlined,
-  DownloadOutlined,
-  InboxOutlined,
-  PushpinOutlined,
-  StarFilled,
-  StarOutlined,
-  TagsOutlined,
-} from '@antdv-next/icons'
-import { computed, nextTick, ref, watch } from 'vue'
-import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
-import type { Category, ItemDetail, Tag, UpdateItemInput } from '../../../../shared/items'
-import type { SaveState } from '../../../composables/useItemAutoSave'
-import ReminderConfirmPanel from './ReminderConfirmPanel.vue'
-import { isSafeExternalUrl, renderMarkdown } from '../../../utils/markdown'
-
-const props = defineProps<{
-  item: ItemDetail | undefined
-  categories: Category[]
-  tags: Tag[]
-  saveState: SaveState
-}>()
-const emit = defineEmits<{
-  update: [patch: UpdateItemInput]
-  remove: []
-  openSticky: []
-  createTag: [name: string]
-  retry: []
-  reminderCreated: []
-}>()
-const editorMode = ref<'edit' | 'preview'>('edit')
-const exportMessage = ref('')
-const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
-watch(
-  () => props.item?.id,
-  () => {
-    exportMessage.value = ''
-  },
-)
-const newTagName = ref('')
-const selectedTagIds = computed(() => props.item?.tags.map((tag) => tag.id) ?? [])
-const draftTagIds = ref<string[]>([])
-const submittedTagIds = ref<string[]>([])
-const isTagSelectOpen = ref(false)
-const saveText = computed(
-  () =>
-    ({
-      idle: '等待编辑',
-      saving: '保存中…',
-      saved: '已自动保存',
-      failed: '保存失败，点击重试',
-    })[props.saveState],
-)
-
-watch(
-  [() => props.item?.id, () => props.item?.tags],
-  ([, tags]) => {
-    if (!isTagSelectOpen.value) {
-      const tagIds = tags?.map((tag) => tag.id) ?? []
-      draftTagIds.value = tagIds
-      submittedTagIds.value = tagIds
-    }
-  },  { immediate: true },
-)
-
-function handleTagsChange(tagIds: string[]) {
-  draftTagIds.value = [...tagIds]
-}
-
-function commitTagDraft() {
-  if (draftTagIds.value.join() === submittedTagIds.value.join()) return
-
-  // 失焦与关闭面板可能连续触发，记录已提交值以避免重复排队保存。
-  submittedTagIds.value = [...draftTagIds.value]
-  emit('update', { tagIds: [...draftTagIds.value] })
-}
-
-function handleTagDeselect() {
-  void nextTick(() => {
-    if (!isTagSelectOpen.value) commitTagDraft()
-  })
-}
-
-function handleTagSelectOpenChange(open: boolean) {
-  isTagSelectOpen.value = open
-  if (!open) commitTagDraft()
-}
-
-function handleCreateTag() {
-  const name = newTagName.value.trim()
-  if (!name) return
-  emit('createTag', name)
-  newTagName.value = ''
-}
-
-async function handleMarkdownLink(event: MouseEvent) {
-  const target = event.target as HTMLElement
-  const anchor = target.closest('a')
-  const href = anchor?.getAttribute('href') ?? ''
-  if (!anchor) return
-  event.preventDefault()
-  if (isSafeExternalUrl(href)) {
-    await window.desktopWorkspace.app.openExternal(href)
-  }
-}
-
-async function exportCurrentMarkdown() {
-  if (!props.item) return
-  exportMessage.value = ''
-  try {
-    const result = await window.desktopWorkspace.dataSafety.exportItemMarkdown(props.item.id)
-    exportMessage.value = result.message
-  } catch {
-    exportMessage.value = 'Markdown 导出失败，请稍后重试。'
-  }
-}
-
-function formatDueAt(value: string | null) {
-  return value ? value.slice(0, 16) : ''
-}
-
-function handleDueAt(value: string | null) {
-  emit('update', { dueAt: value ? new Date(value).toISOString() : null })
-}
-</script>
-
 <template>
   <aside class="editor-pane">
     <div v-if="item" v-subtle-scrollbar class="editor-content dw-scrollable">
@@ -337,6 +209,134 @@ function handleDueAt(value: string | null) {
   </aside>
 </template>
 
+<script setup lang="ts">
+/** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
+import {
+  DeleteOutlined,
+  DownloadOutlined,
+  InboxOutlined,
+  PushpinOutlined,
+  StarFilled,
+  StarOutlined,
+  TagsOutlined,
+} from '@antdv-next/icons'
+import { computed, nextTick, ref, watch } from 'vue'
+import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
+import type { Category, ItemDetail, Tag, UpdateItemInput } from '@shared/items'
+import type { SaveState } from '@/composables/useItemAutoSave'
+import ReminderConfirmPanel from './ReminderConfirmPanel.vue'
+import { isSafeExternalUrl, renderMarkdown } from '@/utils/markdown'
+
+const props = defineProps<{
+  item: ItemDetail | undefined
+  categories: Category[]
+  tags: Tag[]
+  saveState: SaveState
+}>()
+const emit = defineEmits<{
+  update: [patch: UpdateItemInput]
+  remove: []
+  openSticky: []
+  createTag: [name: string]
+  retry: []
+  reminderCreated: []
+}>()
+const editorMode = ref<'edit' | 'preview'>('edit')
+const exportMessage = ref('')
+const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
+watch(
+  () => props.item?.id,
+  () => {
+    exportMessage.value = ''
+  },
+)
+const newTagName = ref('')
+const draftTagIds = ref<string[]>([])
+const submittedTagIds = ref<string[]>([])
+const isTagSelectOpen = ref(false)
+const saveText = computed(
+  () =>
+    ({
+      idle: '等待编辑',
+      saving: '保存中…',
+      saved: '已自动保存',
+      failed: '保存失败，点击重试',
+    })[props.saveState],
+)
+
+watch(
+  [() => props.item?.id, () => props.item?.tags],
+  ([, tags]) => {
+    if (!isTagSelectOpen.value) {
+      const tagIds = tags?.map((tag) => tag.id) ?? []
+      draftTagIds.value = tagIds
+      submittedTagIds.value = tagIds
+    }
+  },
+  { immediate: true },
+)
+
+function handleTagsChange(tagIds: string[]) {
+  draftTagIds.value = [...tagIds]
+}
+
+function commitTagDraft() {
+  if (draftTagIds.value.join() === submittedTagIds.value.join()) return
+
+  // 失焦与关闭面板可能连续触发，记录已提交值以避免重复排队保存。
+  submittedTagIds.value = [...draftTagIds.value]
+  emit('update', { tagIds: [...draftTagIds.value] })
+}
+
+function handleTagDeselect() {
+  void nextTick(() => {
+    if (!isTagSelectOpen.value) commitTagDraft()
+  })
+}
+
+function handleTagSelectOpenChange(open: boolean) {
+  isTagSelectOpen.value = open
+  if (!open) commitTagDraft()
+}
+
+function handleCreateTag() {
+  const name = newTagName.value.trim()
+  if (!name) return
+  emit('createTag', name)
+  newTagName.value = ''
+}
+
+async function handleMarkdownLink(event: MouseEvent) {
+  const target = event.target as HTMLElement
+  const anchor = target.closest('a')
+  const href = anchor?.getAttribute('href') ?? ''
+  if (!anchor) return
+  event.preventDefault()
+  if (isSafeExternalUrl(href)) {
+    await window.desktopWorkspace.app.openExternal(href)
+  }
+}
+
+async function exportCurrentMarkdown() {
+  if (!props.item) return
+  exportMessage.value = ''
+  try {
+    const result = await window.desktopWorkspace.dataSafety.exportItemMarkdown(props.item.id)
+    exportMessage.value = result.message
+  } catch {
+    exportMessage.value = 'Markdown 导出失败，请稍后重试。'
+  }
+}
+
+function formatDueAt(value: string | null) {
+  return value ? value.slice(0, 16) : ''
+}
+
+function handleDueAt(value: string | null) {
+  emit('update', { dueAt: value ? new Date(value).toISOString() : null })
+}
+</script>
+
 <style scoped lang="scss">
 .editor-pane {
   min-width: 0;
@@ -355,7 +355,6 @@ function handleDueAt(value: string | null) {
   padding: 28px;
   background: var(--dw-color-surface);
 }
-
 
 .editor-toolbar {
   position: sticky;

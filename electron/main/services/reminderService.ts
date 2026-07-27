@@ -5,8 +5,8 @@ import type {
   RecurringReminderAction,
   ReminderAgendaQuery,
   ReminderParseResult,
-} from '../../../shared/reminders'
-import type { MissedReminderPolicy } from '../../../shared/settings'
+} from '@shared/reminders'
+import type { MissedReminderPolicy } from '@shared/settings'
 import { parseChineseReminder } from '../reminders/chineseReminderParser'
 import { ReminderRepository } from '../repositories/reminderRepository'
 

@@ -1,16 +1,60 @@
+<template>
+  <Modal
+    v-model:open="isOpen"
+    :title="isMacOS ? '关闭桌面工作台' : '温馨提示'"
+    centered
+    destroy-on-hidden
+    :width="500"
+    :closable="!isSubmitting"
+    :keyboard="!isSubmitting"
+    :mask="{ enabled: true, blur: true, closable: false }"
+    :after-close="handleAfterClose"
+    :styles="modalStyles"
+    @cancel="handleCancel"
+  >
+    <div class="close-confirmation">
+      <div class="information-icon" aria-hidden="true">
+        <InfoCircleFilled />
+      </div>
+
+      <p class="confirmation-title">请确认您希望进行的操作：</p>
+
+      <RadioGroup
+        v-model:value="selectedBehavior"
+        class="behavior-options"
+        name="main-window-close-behavior"
+      >
+        <Radio value="quit">{{ isMacOS ? '退出桌面工作台' : '退出应用' }}</Radio>
+        <Radio value="tray">
+          {{ isMacOS ? '关闭窗口，应用继续运行' : '最小化到托盘' }}
+        </Radio>
+      </RadioGroup>
+
+      <Checkbox v-model:checked="doNotAskAgain" class="remember-choice"> 不再提示 </Checkbox>
+    </div>
+
+    <template #footer>
+      <div class="confirmation-actions">
+        <Button v-if="isMacOS" size="large" :disabled="isSubmitting" @click="handleCancel">
+          取消
+        </Button>
+        <Button type="primary" size="large" :loading="isSubmitting" @click="handleConfirm">
+          确定
+        </Button>
+        <Button v-if="!isMacOS" size="large" :disabled="isSubmitting" @click="handleCancel">
+          取消
+        </Button>
+      </div>
+    </template>
+  </Modal>
+</template>
+
 <script setup lang="ts">
 /** 主窗口关闭确认：收集退出方式，并将最终决定交还 Electron 主进程执行。 */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { InfoCircleFilled } from '@antdv-next/icons'
-import {
-  Button,
-  Checkbox,
-  Modal,
-  Radio,
-  RadioGroup,
-  type ModalProps,
-} from 'antdv-next'
-import type { MainWindowCloseBehavior } from '../../../../shared/settings'
+import { Button, Checkbox, Modal, Radio, RadioGroup, type ModalProps } from 'antdv-next'
+import type { MainWindowCloseBehavior } from '@shared/settings'
 
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const isOpen = ref(false)
@@ -97,74 +141,6 @@ onBeforeUnmount(() => {
   removeCloseRequestedListener?.()
 })
 </script>
-
-<template>
-  <Modal
-    v-model:open="isOpen"
-    :title="isMacOS ? '关闭桌面工作台' : '温馨提示'"
-    centered
-    destroy-on-hidden
-    :width="500"
-    :closable="!isSubmitting"
-    :keyboard="!isSubmitting"
-    :mask="{ enabled: true, blur: true, closable: false }"
-    :after-close="handleAfterClose"
-    :styles="modalStyles"
-    @cancel="handleCancel"
-  >
-    <div class="close-confirmation">
-      <div class="information-icon" aria-hidden="true">
-        <InfoCircleFilled />
-      </div>
-
-      <p class="confirmation-title">请确认您希望进行的操作：</p>
-
-      <RadioGroup
-        v-model:value="selectedBehavior"
-        class="behavior-options"
-        name="main-window-close-behavior"
-      >
-        <Radio value="quit">{{ isMacOS ? '退出桌面工作台' : '退出应用' }}</Radio>
-        <Radio value="tray">
-          {{ isMacOS ? '关闭窗口，应用继续运行' : '最小化到托盘' }}
-        </Radio>
-      </RadioGroup>
-
-      <Checkbox v-model:checked="doNotAskAgain" class="remember-choice">
-        不再提示
-      </Checkbox>
-    </div>
-
-    <template #footer>
-      <div class="confirmation-actions">
-        <Button
-          v-if="isMacOS"
-          size="large"
-          :disabled="isSubmitting"
-          @click="handleCancel"
-        >
-          取消
-        </Button>
-        <Button
-          type="primary"
-          size="large"
-          :loading="isSubmitting"
-          @click="handleConfirm"
-        >
-          确定
-        </Button>
-        <Button
-          v-if="!isMacOS"
-          size="large"
-          :disabled="isSubmitting"
-          @click="handleCancel"
-        >
-          取消
-        </Button>
-      </div>
-    </template>
-  </Modal>
-</template>
 
 <style scoped lang="scss">
 .close-confirmation {

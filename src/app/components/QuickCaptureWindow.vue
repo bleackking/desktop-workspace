@@ -1,3 +1,110 @@
+<template>
+  <main class="capture-window">
+    <header class="drag-region">
+      <div>
+        <strong>快速记录</strong>
+        <span>输入 /todo 或 [] 可快速创建待办</span>
+      </div>
+      <button type="button" class="close-button" aria-label="隐藏快速记录" @click="handleHide">
+        ×
+      </button>
+    </header>
+
+    <Input.TextArea
+      ref="inputRef"
+      v-model:value="draft.content"
+      class="capture-input"
+      :bordered="false"
+      :auto-size="{ minRows: 2, maxRows: 5 }"
+      placeholder="记下一件事，或输入“明天下午三点提醒我开会”"
+    />
+
+    <section v-if="shouldShowSuggestion" class="reminder-suggestion">
+      <div class="suggestion-heading">
+        <strong>识别到提醒</strong>
+        <span v-if="isParsing">正在解析…</span>
+      </div>
+      <p>{{ parseResult?.title || normalizedContent }}</p>
+      <button
+        v-if="!isEditingReminder"
+        type="button"
+        class="recognized-time"
+        @click="isEditingReminder = true"
+      >
+        {{
+          reminderDateTime ? new Date(reminderDateTime).toLocaleString('zh-CN') : '请选择提醒时间'
+        }}
+      </button>
+      <input
+        v-else
+        v-model="reminderDateTime"
+        class="datetime-input"
+        type="datetime-local"
+        aria-label="提醒时间"
+      />
+      <span v-for="warning in parseResult?.warnings" :key="warning" class="warning">
+        {{ warning }}
+      </span>
+      <div class="suggestion-actions">
+        <Button
+          type="primary"
+          size="small"
+          :loading="isSaving"
+          :disabled="!reminderDateTime"
+          @click="handleSaveAsReminder"
+        >
+          作为提醒保存
+        </Button>
+        <Button size="small" @click="isEditingReminder = true">修改</Button>
+        <Button size="small" type="text" @click="ignoredSuggestionContent = draft.content">
+          忽略
+        </Button>
+      </div>
+    </section>
+
+    <section class="capture-options">
+      <Select
+        v-model:value="draft.type"
+        size="small"
+        :options="[
+          { value: 'note', label: '笔记' },
+          { value: 'todo', label: '待办' },
+        ]"
+      />
+      <Select
+        v-model:value="draft.categoryId"
+        size="small"
+        allow-clear
+        placeholder="未分类"
+        :options="categories.map((category) => ({ value: category.id, label: category.name }))"
+      />
+      <Select
+        v-model:value="draft.tagIds"
+        size="small"
+        mode="multiple"
+        :max-tag-count="1"
+        placeholder="标签"
+        :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
+      />
+    </section>
+
+    <footer>
+      <span :class="{ error: errorMessage }">
+        {{ errorMessage || feedbackMessage || saveShortcutHint }}
+      </span>
+      <Button
+        type="primary"
+        size="small"
+        :loading="isSaving"
+        :disabled="!normalizedContent"
+        @click="handleSave"
+      >
+        保存
+      </Button>
+    </footer>
+  </main>
+</template>
+
 <script setup lang="ts">
 /**
  * 快速记录窗口。
@@ -5,9 +112,9 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Button, Input, Select } from 'antdv-next'
-import type { ItemType } from '../../../shared/items'
-import type { ReminderParseResult } from '../../../shared/reminders'
-import type { QuickCaptureDraft } from '../../../shared/settings'
+import type { ItemType } from '@shared/items'
+import type { ReminderParseResult } from '@shared/reminders'
+import type { QuickCaptureDraft } from '@shared/settings'
 
 const inputRef = ref<{ focus: () => void }>()
 const draft = reactive<QuickCaptureDraft>({
@@ -33,16 +140,12 @@ const saveShortcutHint =
 let parseTimer: ReturnType<typeof setTimeout> | undefined
 let draftTimer: ReturnType<typeof setTimeout> | undefined
 
-const normalizedContent = computed(() =>
-  draft.content.replace(/^(?:\[\]|\/todo)\s*/i, '').trim(),
-)
+const normalizedContent = computed(() => draft.content.replace(/^(?:\[\]|\/todo)\s*/i, '').trim())
 const detectedType = computed<ItemType>(() =>
   /^(?:\[\]|\/todo)(?:\s|$)/i.test(draft.content) ? 'todo' : draft.type,
 )
 const shouldShowSuggestion = computed(
-  () =>
-    Boolean(parseResult.value?.matched) &&
-    draft.content !== ignoredSuggestionContent.value,
+  () => Boolean(parseResult.value?.matched) && draft.content !== ignoredSuggestionContent.value,
 )
 
 function toLocalDateTime(value: string | undefined) {
@@ -205,121 +308,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', focusInput)
 })
 </script>
-
-<template>
-  <main class="capture-window">
-    <header class="drag-region">
-      <div>
-        <strong>快速记录</strong>
-        <span>输入 /todo 或 [] 可快速创建待办</span>
-      </div>
-      <button type="button" class="close-button" aria-label="隐藏快速记录" @click="handleHide">
-        ×
-      </button>
-    </header>
-
-    <Input.TextArea
-      ref="inputRef"
-      v-model:value="draft.content"
-      class="capture-input"
-      :bordered="false"
-      :auto-size="{ minRows: 2, maxRows: 5 }"
-      placeholder="记下一件事，或输入“明天下午三点提醒我开会”"
-    />
-
-    <section v-if="shouldShowSuggestion" class="reminder-suggestion">
-      <div class="suggestion-heading">
-        <strong>识别到提醒</strong>
-        <span v-if="isParsing">正在解析…</span>
-      </div>
-      <p>{{ parseResult?.title || normalizedContent }}</p>
-      <button
-        v-if="!isEditingReminder"
-        type="button"
-        class="recognized-time"
-        @click="isEditingReminder = true"
-      >
-        {{
-          reminderDateTime
-            ? new Date(reminderDateTime).toLocaleString('zh-CN')
-            : '请选择提醒时间'
-        }}
-      </button>
-      <input
-        v-else
-        v-model="reminderDateTime"
-        class="datetime-input"
-        type="datetime-local"
-        aria-label="提醒时间"
-      />
-      <span v-for="warning in parseResult?.warnings" :key="warning" class="warning">
-        {{ warning }}
-      </span>
-      <div class="suggestion-actions">
-        <Button
-          type="primary"
-          size="small"
-          :loading="isSaving"
-          :disabled="!reminderDateTime"
-          @click="handleSaveAsReminder"
-        >
-          作为提醒保存
-        </Button>
-        <Button size="small" @click="isEditingReminder = true">修改</Button>
-        <Button
-          size="small"
-          type="text"
-          @click="ignoredSuggestionContent = draft.content"
-        >
-          忽略
-        </Button>
-      </div>
-    </section>
-
-    <section class="capture-options">
-      <Select
-        v-model:value="draft.type"
-        size="small"
-        :options="[
-          { value: 'note', label: '笔记' },
-          { value: 'todo', label: '待办' },
-        ]"
-      />
-      <Select
-        v-model:value="draft.categoryId"
-        size="small"
-        allow-clear
-        placeholder="未分类"
-        :options="
-          categories.map((category) => ({ value: category.id, label: category.name }))
-        "
-      />
-      <Select
-        v-model:value="draft.tagIds"
-        size="small"
-        mode="multiple"
-        :max-tag-count="1"
-        placeholder="标签"
-        :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
-      />
-    </section>
-
-    <footer>
-      <span :class="{ error: errorMessage }">
-        {{ errorMessage || feedbackMessage || saveShortcutHint }}
-      </span>
-      <Button
-        type="primary"
-        size="small"
-        :loading="isSaving"
-        :disabled="!normalizedContent"
-        @click="handleSave"
-      >
-        保存
-      </Button>
-    </footer>
-  </main>
-</template>
 
 <style scoped lang="scss">
 .capture-window {

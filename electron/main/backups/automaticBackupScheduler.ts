@@ -3,7 +3,7 @@
  * 用户明确启用并配置频率与保留份数后，按最近一次自动备份时间决定是否生成新快照。
  */
 import { addDays, addMonths, addWeeks } from 'date-fns'
-import type { AutomaticBackupFrequency } from '../../../shared/settings'
+import type { AutomaticBackupFrequency } from '@shared/settings'
 import type { LocalLogger } from '../logging/localLogger'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
 import type { DataSafetyService } from './dataSafetyService'

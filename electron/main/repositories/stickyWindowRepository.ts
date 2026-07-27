@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import type { StickyWindowState, StickyWindowTheme } from '../../../shared/stickyWindows'
+import type { StickyWindowState, StickyWindowTheme } from '@shared/stickyWindows'
 
 interface StickyWindowRow {
   id: string

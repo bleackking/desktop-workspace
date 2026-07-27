@@ -2,7 +2,7 @@
  * 桌面便签状态服务。
  * 窗口管理器通过该服务恢复和更新状态，不直接访问数据库。
  */
-import type { StickyWindowState, UpdateStickyWindowInput } from '../../../shared/stickyWindows'
+import type { StickyWindowState, UpdateStickyWindowInput } from '@shared/stickyWindows'
 import { StickyWindowRepository } from '../repositories/stickyWindowRepository'
 
 export class StickyWindowService {

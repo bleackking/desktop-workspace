@@ -1,183 +1,3 @@
-<script setup lang="ts">
-/**
- * 数据与安全设置。
- * 文件读写全部由主进程处理，本组件只负责展示状态、备份策略、风险确认和操作结果。
- */
-import { computed, onMounted, ref } from 'vue'
-import { Alert, Button, InputNumber, Modal, Select, Switch } from 'antdv-next'
-import type {
-  BackupPreview,
-  DataOperationResult,
-  DataSafetyStatus,
-} from '../../../../shared/dataSafety'
-import type {
-  AutomaticBackupFrequency,
-  UpdateApplicationSettingsInput,
-} from '../../../../shared/settings'
-import { useApplicationStore } from '../../../stores/application'
-
-type OperationNotice = {
-  type: 'success' | 'info' | 'warning' | 'error'
-  message: string
-}
-
-const dataStatus = ref<DataSafetyStatus>()
-const applicationStore = useApplicationStore()
-const selectedBackup = ref<BackupPreview>()
-const operationNotice = ref<OperationNotice>()
-const restoreModalOpen = ref(false)
-const activeOperation = ref<
-  'export' | 'markdown' | 'select' | 'restore' | 'diagnostics' | 'open-data' | 'open-backup' | ''
->('')
-
-const settings = computed(() => applicationStore.settingsSnapshot?.settings)
-const automaticBackupConfigured = computed(
-  () =>
-    Boolean(settings.value?.automaticBackupFrequency) &&
-    Boolean(settings.value?.automaticBackupRetention),
-)
-function formatDateTime(value: string | null | undefined, emptyText = '尚无自动备份') {
-  if (!value) return emptyText
-  return new Intl.DateTimeFormat('zh-CN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value))
-}
-
-function showOperationResult(result: DataOperationResult<unknown>) {
-  operationNotice.value = {
-    type:
-      result.status === 'success' ? 'success' : result.status === 'cancelled' ? 'info' : 'error',
-    message: result.message,
-  }
-}
-
-async function loadStatus() {
-  try {
-    dataStatus.value = await window.desktopWorkspace.dataSafety.getStatus()
-  } catch {
-    operationNotice.value = {
-      type: 'error',
-      message: '无法读取本地数据状态，请导出诊断日志后重试。',
-    }
-  }
-}
-
-async function updateAutomaticBackupSetting(input: UpdateApplicationSettingsInput) {
-  try {
-    await applicationStore.updateSettings(input)
-    await loadStatus()
-  } catch {
-    operationNotice.value = {
-      type: 'error',
-      message: '自动备份设置保存失败，请稍后重试。',
-    }
-  }
-}
-
-function handleBackupFrequencyChange(value: unknown) {
-  const frequency: AutomaticBackupFrequency | null =
-    value === 'daily' || value === 'weekly' || value === 'monthly' ? value : null
-  void updateAutomaticBackupSetting({ automaticBackupFrequency: frequency })
-}
-
-function handleBackupRetentionChange(value: unknown) {
-  const retention =
-    typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
-      ? value
-      : null
-  void updateAutomaticBackupSetting({ automaticBackupRetention: retention })
-}
-
-function handleAutomaticBackupToggle(value: unknown) {
-  const enabled = Boolean(value)
-  if (enabled && !automaticBackupConfigured.value) {
-    operationNotice.value = {
-      type: 'warning',
-      message: '请先选择备份频率，并填写 1–100 的保留份数。',
-    }
-    return
-  }
-  void updateAutomaticBackupSetting({ automaticBackupEnabled: enabled })
-}
-async function exportBackup() {
-  activeOperation.value = 'export'
-  try {
-    const result = await window.desktopWorkspace.dataSafety.exportBackup()
-    showOperationResult(result)
-    if (result.status === 'success') await loadStatus()
-  } finally {
-    activeOperation.value = ''
-  }
-}
-
-async function selectRestoreFile() {
-  activeOperation.value = 'select'
-  try {
-    const result = await window.desktopWorkspace.dataSafety.selectRestoreFile()
-    showOperationResult(result)
-    if (result.status === 'success' && result.data) {
-      selectedBackup.value = result.data
-      restoreModalOpen.value = true
-    }
-  } finally {
-    activeOperation.value = ''
-  }
-}
-
-async function restoreBackup() {
-  if (!selectedBackup.value) return
-  activeOperation.value = 'restore'
-  try {
-    const result = await window.desktopWorkspace.dataSafety.restore(
-      selectedBackup.value.selectionId,
-    )
-    showOperationResult(result)
-    if (result.status === 'success') {
-      restoreModalOpen.value = false
-      selectedBackup.value = undefined
-      await loadStatus()
-    }
-  } finally {
-    activeOperation.value = ''
-  }
-}
-
-async function exportMarkdown() {
-  activeOperation.value = 'markdown'
-  try {
-    const result = await window.desktopWorkspace.dataSafety.exportAllMarkdown()
-    showOperationResult(result)
-  } finally {
-    activeOperation.value = ''
-  }
-}
-
-async function exportDiagnostics() {
-  activeOperation.value = 'diagnostics'
-  try {
-    showOperationResult(await window.desktopWorkspace.dataSafety.exportDiagnostics())
-  } finally {
-    activeOperation.value = ''
-  }
-}
-
-async function openDirectory(type: 'data' | 'backup') {
-  activeOperation.value = type === 'data' ? 'open-data' : 'open-backup'
-  try {
-    const result =
-      type === 'data'
-        ? await window.desktopWorkspace.dataSafety.openDataDirectory()
-        : await window.desktopWorkspace.dataSafety.openBackupDirectory()
-    showOperationResult(result)
-  } finally {
-    activeOperation.value = ''
-  }
-}
-
-onMounted(loadStatus)
-</script>
-
 <template>
   <div class="data-safety-settings">
     <Alert
@@ -361,6 +181,179 @@ onMounted(loadStatus)
     </Modal>
   </div>
 </template>
+
+<script setup lang="ts">
+/**
+ * 数据与安全设置。
+ * 文件读写全部由主进程处理，本组件只负责展示状态、备份策略、风险确认和操作结果。
+ */
+import { computed, onMounted, ref } from 'vue'
+import { Alert, Button, InputNumber, Modal, Select, Switch } from 'antdv-next'
+import type { BackupPreview, DataOperationResult, DataSafetyStatus } from '@shared/dataSafety'
+import type { AutomaticBackupFrequency, UpdateApplicationSettingsInput } from '@shared/settings'
+import { useApplicationStore } from '@/stores/application'
+
+type OperationNotice = {
+  type: 'success' | 'info' | 'warning' | 'error'
+  message: string
+}
+
+const dataStatus = ref<DataSafetyStatus>()
+const applicationStore = useApplicationStore()
+const selectedBackup = ref<BackupPreview>()
+const operationNotice = ref<OperationNotice>()
+const restoreModalOpen = ref(false)
+const activeOperation = ref<
+  'export' | 'markdown' | 'select' | 'restore' | 'diagnostics' | 'open-data' | 'open-backup' | ''
+>('')
+
+const settings = computed(() => applicationStore.settingsSnapshot?.settings)
+const automaticBackupConfigured = computed(
+  () =>
+    Boolean(settings.value?.automaticBackupFrequency) &&
+    Boolean(settings.value?.automaticBackupRetention),
+)
+function formatDateTime(value: string | null | undefined, emptyText = '尚无自动备份') {
+  if (!value) return emptyText
+  return new Intl.DateTimeFormat('zh-CN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value))
+}
+
+function showOperationResult(result: DataOperationResult<unknown>) {
+  operationNotice.value = {
+    type:
+      result.status === 'success' ? 'success' : result.status === 'cancelled' ? 'info' : 'error',
+    message: result.message,
+  }
+}
+
+async function loadStatus() {
+  try {
+    dataStatus.value = await window.desktopWorkspace.dataSafety.getStatus()
+  } catch {
+    operationNotice.value = {
+      type: 'error',
+      message: '无法读取本地数据状态，请导出诊断日志后重试。',
+    }
+  }
+}
+
+async function updateAutomaticBackupSetting(input: UpdateApplicationSettingsInput) {
+  try {
+    await applicationStore.updateSettings(input)
+    await loadStatus()
+  } catch {
+    operationNotice.value = {
+      type: 'error',
+      message: '自动备份设置保存失败，请稍后重试。',
+    }
+  }
+}
+
+function handleBackupFrequencyChange(value: unknown) {
+  const frequency: AutomaticBackupFrequency | null =
+    value === 'daily' || value === 'weekly' || value === 'monthly' ? value : null
+  void updateAutomaticBackupSetting({ automaticBackupFrequency: frequency })
+}
+
+function handleBackupRetentionChange(value: unknown) {
+  const retention =
+    typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
+      ? value
+      : null
+  void updateAutomaticBackupSetting({ automaticBackupRetention: retention })
+}
+
+function handleAutomaticBackupToggle(value: unknown) {
+  const enabled = Boolean(value)
+  if (enabled && !automaticBackupConfigured.value) {
+    operationNotice.value = {
+      type: 'warning',
+      message: '请先选择备份频率，并填写 1–100 的保留份数。',
+    }
+    return
+  }
+  void updateAutomaticBackupSetting({ automaticBackupEnabled: enabled })
+}
+async function exportBackup() {
+  activeOperation.value = 'export'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.exportBackup()
+    showOperationResult(result)
+    if (result.status === 'success') await loadStatus()
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function selectRestoreFile() {
+  activeOperation.value = 'select'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.selectRestoreFile()
+    showOperationResult(result)
+    if (result.status === 'success' && result.data) {
+      selectedBackup.value = result.data
+      restoreModalOpen.value = true
+    }
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function restoreBackup() {
+  if (!selectedBackup.value) return
+  activeOperation.value = 'restore'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.restore(
+      selectedBackup.value.selectionId,
+    )
+    showOperationResult(result)
+    if (result.status === 'success') {
+      restoreModalOpen.value = false
+      selectedBackup.value = undefined
+      await loadStatus()
+    }
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function exportMarkdown() {
+  activeOperation.value = 'markdown'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.exportAllMarkdown()
+    showOperationResult(result)
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function exportDiagnostics() {
+  activeOperation.value = 'diagnostics'
+  try {
+    showOperationResult(await window.desktopWorkspace.dataSafety.exportDiagnostics())
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+async function openDirectory(type: 'data' | 'backup') {
+  activeOperation.value = type === 'data' ? 'open-data' : 'open-backup'
+  try {
+    const result =
+      type === 'data'
+        ? await window.desktopWorkspace.dataSafety.openDataDirectory()
+        : await window.desktopWorkspace.dataSafety.openBackupDirectory()
+    showOperationResult(result)
+  } finally {
+    activeOperation.value = ''
+  }
+}
+
+onMounted(loadStatus)
+</script>
 
 <style scoped lang="scss">
 .data-safety-settings {

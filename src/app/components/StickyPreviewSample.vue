@@ -1,4 +1,15 @@
-﻿<script setup lang="ts">
+﻿<template>
+  <main class="sticky-window">
+    <header class="drag-region">
+      <span>桌面便签样例</span
+      ><Button size="small" type="text" aria-label="关闭便签" @click="handleClose">×</Button>
+    </header>
+    <p>这是用于验证独立窗口、窗口置顶和最小尺寸的技术样例。</p>
+    <span>后续将通过统一 ItemService 同步真实条目内容。</span>
+  </main>
+</template>
+
+<script setup lang="ts">
 /**
  * 桌面便签的 Milestone 0 技术样例。
  * 当前验证无边框、置顶与独立窗口创建；条目同步将在便签模块中实现。
@@ -9,17 +20,6 @@ function handleClose() {
   window.close()
 }
 </script>
-
-<template>
-  <main class="sticky-window">
-    <header class="drag-region">
-      <span>桌面便签样例</span
-      ><Button size="small" type="text" aria-label="关闭便签" @click="handleClose">×</Button>
-    </header>
-    <p>这是用于验证独立窗口、窗口置顶和最小尺寸的技术样例。</p>
-    <span>后续将通过统一 ItemService 同步真实条目内容。</span>
-  </main>
-</template>
 
 <style scoped lang="scss">
 .sticky-window {

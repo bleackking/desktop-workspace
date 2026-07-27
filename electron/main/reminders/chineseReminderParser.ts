@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 本地中文提醒解析器。
  * 解析结果仅为候选，不读取系统时间、数据库或 UI，调用方必须注入基准时间与时区。
  */
@@ -8,7 +8,7 @@ import type {
   ReminderParseAlternative,
   ReminderParseResult,
   RecurrenceRule,
-} from '../../../shared/reminders'
+} from '@shared/reminders'
 import { getNextRecurrenceAt } from './recurrenceCalculator'
 
 const WEEKDAY_MAP: Record<string, number> = {

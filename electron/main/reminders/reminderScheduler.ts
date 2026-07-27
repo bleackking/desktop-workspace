@@ -2,7 +2,7 @@
  * 单计时器提醒调度器。
  * 数据库实例为事实来源，内存只持有最近一次触发。
  */
-import type { MissedReminderPolicy } from '../../../shared/settings'
+import type { MissedReminderPolicy } from '@shared/settings'
 import type { LocalLogger } from '../logging/localLogger'
 import type { ReminderService } from '../services/reminderService'
 

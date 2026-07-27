@@ -1,18 +1,3 @@
-<script setup lang="ts">
-/** 跨平台标题栏：macOS 使用原生交通灯，其他平台保留自定义窗口控制。 */
-import { ref } from 'vue'
-import { BorderOutlined, CloseOutlined, CopyOutlined, MinusOutlined } from '@antdv-next/icons'
-import type { WindowControlAction } from '../../../../shared/ipc'
-
-const isMacOS = window.desktopWorkspace.app.platform === 'macos'
-const isMaximized = ref(false)
-
-async function handleWindowControl(action: WindowControlAction) {
-  const windowState = await window.desktopWorkspace.windows.control(action)
-  if (typeof windowState === 'boolean') isMaximized.value = windowState
-}
-</script>
-
 <template>
   <header :class="['title-bar', { macos: isMacOS }]">
     <div class="brand">
@@ -55,6 +40,21 @@ async function handleWindowControl(action: WindowControlAction) {
     </div>
   </header>
 </template>
+
+<script setup lang="ts">
+/** 跨平台标题栏：macOS 使用原生交通灯，其他平台保留自定义窗口控制。 */
+import { ref } from 'vue'
+import { BorderOutlined, CloseOutlined, CopyOutlined, MinusOutlined } from '@antdv-next/icons'
+import type { WindowControlAction } from '@shared/ipc'
+
+const isMacOS = window.desktopWorkspace.app.platform === 'macos'
+const isMaximized = ref(false)
+
+async function handleWindowControl(action: WindowControlAction) {
+  const windowState = await window.desktopWorkspace.windows.control(action)
+  if (typeof windowState === 'boolean') isMaximized.value = windowState
+}
+</script>
 
 <style scoped lang="scss">
 .title-bar {

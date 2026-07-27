@@ -3,11 +3,11 @@
  * 统一保存健康信息与类型化设置快照，供所有窗口共享相同主题和状态提示。
  */
 import { defineStore } from 'pinia'
-import type { ApplicationHealth } from '../../shared/ipc'
+import type { ApplicationHealth } from '@shared/ipc'
 import type {
   ApplicationSettingsSnapshot,
   UpdateApplicationSettingsInput,
-} from '../../shared/settings'
+} from '@shared/settings'
 
 export const useApplicationStore = defineStore('application', {
   state: () => ({

@@ -1,53 +1,3 @@
-<script setup lang="ts">
-/** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Button, Empty, Input } from 'antdv-next'
-import type { ItemSummary } from '../../../../shared/items'
-import type { ReminderAgendaEntry } from '../../../../shared/reminders'
-
-const props = defineProps<{
-  items: ItemSummary[]
-  reminders: ReminderAgendaEntry[]
-  selectedItemId: string
-  isLoading: boolean
-  title: string
-}>()
-const emit = defineEmits<{
-  create: []
-  select: [itemId: string]
-  complete: [item: ItemSummary]
-  search: [keyword: string]
-  completeReminder: [instanceId: string]
-  dismissReminder: [instanceId: string]
-  snoozeReminder: [instanceId: string]
-}>()
-const searchInputRef = ref<{ focus: () => void }>()
-const searchValue = ref('')
-const resultCount = computed(() =>
-  props.title === '今天'
-    ? `今天有 ${props.items.length} 条记录，${props.reminders.length} 个提醒`
-    : `${props.items.length} 条记录`,
-)
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-watch(searchValue, (keyword) => {
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => emit('search', keyword.trim()), 250)
-})
-onBeforeUnmount(() => {
-  if (searchTimer) clearTimeout(searchTimer)
-  window.removeEventListener('keydown', handleGlobalSearchShortcut)
-})
-
-function handleGlobalSearchShortcut(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
-    event.preventDefault()
-    searchInputRef.value?.focus()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
-</script>
-
 <template>
   <main class="list-pane">
     <header class="list-header">
@@ -157,6 +107,56 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
     </div>
   </main>
 </template>
+
+<script setup lang="ts">
+/** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Button, Empty, Input } from 'antdv-next'
+import type { ItemSummary } from '@shared/items'
+import type { ReminderAgendaEntry } from '@shared/reminders'
+
+const props = defineProps<{
+  items: ItemSummary[]
+  reminders: ReminderAgendaEntry[]
+  selectedItemId: string
+  isLoading: boolean
+  title: string
+}>()
+const emit = defineEmits<{
+  create: []
+  select: [itemId: string]
+  complete: [item: ItemSummary]
+  search: [keyword: string]
+  completeReminder: [instanceId: string]
+  dismissReminder: [instanceId: string]
+  snoozeReminder: [instanceId: string]
+}>()
+const searchInputRef = ref<{ focus: () => void }>()
+const searchValue = ref('')
+const resultCount = computed(() =>
+  props.title === '今天'
+    ? `今天有 ${props.items.length} 条记录，${props.reminders.length} 个提醒`
+    : `${props.items.length} 条记录`,
+)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchValue, (keyword) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => emit('search', keyword.trim()), 250)
+})
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  window.removeEventListener('keydown', handleGlobalSearchShortcut)
+})
+
+function handleGlobalSearchShortcut(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
+    event.preventDefault()
+    searchInputRef.value?.focus()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
+</script>
 
 <style scoped lang="scss">
 .list-pane {

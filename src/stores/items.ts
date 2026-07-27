@@ -11,7 +11,7 @@ import type {
   ItemSummary,
   Tag,
   UpdateItemInput,
-} from '../../shared/items'
+} from '@shared/items'
 
 function toSummary(item: ItemDetail): ItemSummary {
   return {

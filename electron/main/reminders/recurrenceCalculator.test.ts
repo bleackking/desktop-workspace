@@ -3,7 +3,7 @@
  * 使用固定时区验证每日、每周、月末及不存在日期的跳过规则。
  */
 import { describe, expect, it } from 'vitest'
-import type { RecurrenceRule } from '../../../shared/reminders'
+import type { RecurrenceRule } from '@shared/reminders'
 import { getNextRecurrenceAt } from './recurrenceCalculator'
 
 const TIMEZONE = 'Asia/Shanghai'

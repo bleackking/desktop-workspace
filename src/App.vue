@@ -1,3 +1,11 @@
+<template>
+  <ConfigProvider :locale="zhCN" :theme="themeConfig" :wave="waveConfig">
+    <QuickCaptureWindow v-if="windowMode === 'quick-capture'" />
+    <StickyNoteWindow v-else-if="windowMode === 'sticky'" />
+    <DesktopWorkspace v-else />
+  </ConfigProvider>
+</template>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ConfigProvider, theme as antdTheme } from 'antdv-next'
@@ -75,11 +83,3 @@ onBeforeUnmount(() => {
   darkModeQuery.removeEventListener('change', handleSystemThemeChange)
 })
 </script>
-
-<template>
-  <ConfigProvider :locale="zhCN" :theme="themeConfig" :wave="waveConfig">
-    <QuickCaptureWindow v-if="windowMode === 'quick-capture'" />
-    <StickyNoteWindow v-else-if="windowMode === 'sticky'" />
-    <DesktopWorkspace v-else />
-  </ConfigProvider>
-</template>

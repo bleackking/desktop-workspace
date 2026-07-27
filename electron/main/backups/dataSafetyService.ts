@@ -20,7 +20,7 @@ import type {
   BackupPreview,
   DataOperationErrorCode,
   DataSafetyStatus,
-} from '../../../shared/dataSafety'
+} from '@shared/dataSafety'
 import type { LocalLogger } from '../logging/localLogger'
 
 const BACKUP_FORMAT = 'desktop-workspace-backup'

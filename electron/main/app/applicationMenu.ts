@@ -3,7 +3,7 @@
  * 菜单动作统一交给窗口管理器转发，避免菜单层直接依赖渲染进程状态。
  */
 import { app, Menu, type MenuItemConstructorOptions } from 'electron'
-import type { ApplicationMenuAction } from '../../../shared/ipc'
+import type { ApplicationMenuAction } from '@shared/ipc'
 import type { WindowManager } from '../windows/windowManager'
 
 const APPLICATION_NAME = '桌面工作台'

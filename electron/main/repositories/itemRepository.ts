@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 条目数据访问层。
  * 所有写操作在主进程事务中完成，渲染进程无法接触 SQL 或数据库连接。
  */
@@ -19,7 +19,7 @@ import type {
   Tag,
   TodoStatus,
   UpdateItemInput,
-} from '../../../shared/items'
+} from '@shared/items'
 
 interface ItemRow {
   id: string

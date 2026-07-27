@@ -7,7 +7,7 @@ import type {
   BackupPreview,
   DataOperationResult,
   DataSafetyStatus,
-} from './dataSafety'
+} from '@shared/dataSafety'
 import type {
   Category,
   CreateCategoryInput,
@@ -18,7 +18,7 @@ import type {
   ItemSummary,
   Tag,
   UpdateItemInput,
-} from './items'
+} from '@shared/items'
 import type {
   CreateReminderInput,
   ParseReminderInput,
@@ -27,14 +27,14 @@ import type {
   ReminderInstance,
   ReminderParseResult,
   ReminderRule,
-} from './reminders'
+} from '@shared/reminders'
 import type {
   ApplicationSettingsSnapshot,
   MainWindowCloseBehavior,
   QuickCaptureDraft,
   UpdateApplicationSettingsInput,
-} from './settings'
-import type { StickyWindowState, UpdateStickyWindowInput } from './stickyWindows'
+} from '@shared/settings'
+import type { StickyWindowState, UpdateStickyWindowInput } from '@shared/stickyWindows'
 
 export const IPC_CHANNELS = {
   applicationHealth: 'application:health',
@@ -152,7 +152,7 @@ export interface DesktopWorkspaceApi {
     listRules: (itemId: string) => Promise<ReminderRule[]>
     updateRecurring: (
       ruleId: string,
-      action: import('./reminders').RecurringReminderAction,
+      action: import('@shared/reminders').RecurringReminderAction,
     ) => Promise<ReminderRule>
   }
   quickCapture: {

@@ -4,8 +4,8 @@
  */
 import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
-import { IPC_CHANNELS, type ApplicationHealth } from '../../../shared/ipc'
-import type { ApplicationSettingsSnapshot } from '../../../shared/settings'
+import { IPC_CHANNELS, type ApplicationHealth } from '@shared/ipc'
+import type { ApplicationSettingsSnapshot } from '@shared/settings'
 import type { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import type { SqliteDatabase } from '../database/sqliteDatabase'
 import type { ReminderScheduler } from '../reminders/reminderScheduler'

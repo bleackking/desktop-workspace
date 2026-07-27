@@ -1,15 +1,122 @@
-﻿<script setup lang="ts">
+<template>
+  <section class="reminder-panel">
+    <header class="panel-heading">
+      <span class="panel-icon" aria-hidden="true"><BellOutlined /></span>
+      <div>
+        <h3>提醒</h3>
+        <p>用自然语言快速识别，也可以直接选择准确时间。</p>
+      </div>
+    </header>
+    <div class="reminder-field">
+      <label><ThunderboltOutlined />智能解析</label>
+      <div class="natural-input">
+        <Input
+          v-model:value="reminderText"
+          placeholder="例如：明天下午三点提醒我跟进"
+          @press-enter="parseReminder"
+        /><Button type="primary" ghost :loading="isParsing" @click="parseReminder">解析</Button>
+      </div>
+      <small>输入后按回车即可解析，确认候选时间后再创建提醒。</small>
+    </div>
+    <div v-if="parseResult" class="parse-result">
+      <p class="parse-title">{{ parseResult.title || '提醒事项' }}</p>
+      <p v-if="parseResult.warnings.length" class="parse-warning">
+        {{ parseResult.warnings.join('；') }}
+      </p>
+      <p v-if="parseResult.recurrence" class="recurrence-preview">
+        将创建重复提醒，下一次触发后会自动安排后续实例。
+      </p>
+      <div class="candidate-list">
+        <Button
+          v-for="candidate in parseResult.alternatives"
+          :key="candidate.scheduledAt"
+          class="candidate"
+          :type="selectedAt === candidate.scheduledAt ? 'primary' : 'default'"
+          size="small"
+          @click="selectParsedTime(candidate.scheduledAt)"
+          >{{ candidate.label }}</Button
+        ><Button
+          v-if="parseResult.scheduledAt"
+          class="candidate"
+          :type="selectedAt === parseResult.scheduledAt ? 'primary' : 'default'"
+          size="small"
+          @click="selectParsedTime(parseResult.scheduledAt)"
+          >使用 {{ new Date(parseResult.scheduledAt).toLocaleString('zh-CN') }}</Button
+        >
+      </div>
+    </div>
+    <div class="reminder-field manual-row">
+      <label><CalendarOutlined />手动选择</label>
+      <DatePicker
+        v-model:value="manualAt"
+        show-time
+        value-format="YYYY-MM-DDTHH:mm"
+        format="YYYY-MM-DD HH:mm"
+        placeholder="请选择提醒时间"
+        @change="selectManualTime"
+      />
+    </div>
+    <section v-if="recurringRules.length" class="recurring-rules">
+      <div class="recurring-heading">
+        <strong>当前重复提醒</strong>
+        <span>暂停不会删除规则，可随时恢复。</span>
+      </div>
+      <div v-for="rule in recurringRules" :key="rule.id" class="recurring-rule">
+        <div>
+          <strong>{{ formatRecurrence(rule) }}</strong>
+          <span>
+            {{ rule.status === 'paused' ? '已暂停' : '下次' }}
+            <template v-if="rule.status !== 'paused' && rule.nextTriggerAt">
+              {{ new Date(rule.nextTriggerAt).toLocaleString('zh-CN') }}
+            </template>
+          </span>
+        </div>
+        <div class="recurring-actions">
+          <Button
+            v-if="rule.status === 'active'"
+            size="small"
+            :loading="activeRuleId === rule.id"
+            @click="updateRecurringRule(rule.id, 'pause')"
+          >
+            暂停
+          </Button>
+          <Button
+            v-else
+            size="small"
+            :loading="activeRuleId === rule.id"
+            @click="updateRecurringRule(rule.id, 'resume')"
+          >
+            恢复
+          </Button>
+          <Button
+            danger
+            size="small"
+            :disabled="activeRuleId === rule.id"
+            @click="cancelRecurringRule(rule.id)"
+          >
+            停止重复
+          </Button>
+        </div>
+      </div>
+    </section>
+    <footer class="reminder-footer">
+      <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
+      <p v-if="successMessage" class="message success">{{ successMessage }}</p>
+      <Button type="primary" :disabled="!hasCandidate" :loading="isSaving" @click="saveReminder">
+        确认创建提醒
+      </Button>
+    </footer>
+  </section>
+</template>
+
+<script setup lang="ts">
 /**
  * 提醒确认面板：自然语言解析结果只作为候选，必须由用户明确选择后才创建提醒。
  */
 import { BellOutlined, CalendarOutlined, ThunderboltOutlined } from '@antdv-next/icons'
 import { computed, ref, watch } from 'vue'
 import { Button, DatePicker, Input } from 'antdv-next'
-import type {
-  RecurringReminderAction,
-  ReminderParseResult,
-  ReminderRule,
-} from '../../../../shared/reminders'
+import type { RecurringReminderAction, ReminderParseResult, ReminderRule } from '@shared/reminders'
 
 const props = defineProps<{ itemId: string }>()
 const emit = defineEmits<{ created: [] }>()
@@ -180,117 +287,6 @@ watch(
   { immediate: true },
 )
 </script>
-
-<template>
-  <section class="reminder-panel">
-    <header class="panel-heading">
-      <span class="panel-icon" aria-hidden="true"><BellOutlined /></span>
-      <div>
-        <h3>提醒</h3>
-        <p>用自然语言快速识别，也可以直接选择准确时间。</p>
-      </div>
-    </header>
-    <div class="reminder-field">
-      <label><ThunderboltOutlined />智能解析</label>
-      <div class="natural-input">
-        <Input
-          v-model:value="reminderText"
-          placeholder="例如：明天下午三点提醒我跟进"
-          @press-enter="parseReminder"
-        /><Button type="primary" ghost :loading="isParsing" @click="parseReminder">解析</Button>
-      </div>
-      <small>输入后按回车即可解析，确认候选时间后再创建提醒。</small>
-    </div>
-    <div v-if="parseResult" class="parse-result">
-      <p class="parse-title">{{ parseResult.title || '提醒事项' }}</p>
-      <p v-if="parseResult.warnings.length" class="parse-warning">
-        {{ parseResult.warnings.join('；') }}
-      </p>
-      <p v-if="parseResult.recurrence" class="recurrence-preview">
-        将创建重复提醒，下一次触发后会自动安排后续实例。
-      </p>
-      <div class="candidate-list">
-        <Button
-          v-for="candidate in parseResult.alternatives"
-          :key="candidate.scheduledAt"
-          class="candidate"
-          :type="selectedAt === candidate.scheduledAt ? 'primary' : 'default'"
-          size="small"
-          @click="selectParsedTime(candidate.scheduledAt)"
-          >{{ candidate.label }}</Button
-        ><Button
-          v-if="parseResult.scheduledAt"
-          class="candidate"
-          :type="selectedAt === parseResult.scheduledAt ? 'primary' : 'default'"
-          size="small"
-          @click="selectParsedTime(parseResult.scheduledAt)"
-          >使用 {{ new Date(parseResult.scheduledAt).toLocaleString('zh-CN') }}</Button
-        >
-      </div>
-    </div>
-    <div class="reminder-field manual-row">
-      <label><CalendarOutlined />手动选择</label>
-      <DatePicker
-        v-model:value="manualAt"
-        show-time
-        value-format="YYYY-MM-DDTHH:mm"
-        format="YYYY-MM-DD HH:mm"
-        placeholder="请选择提醒时间"
-        @change="selectManualTime"
-      />
-    </div>
-    <section v-if="recurringRules.length" class="recurring-rules">
-      <div class="recurring-heading">
-        <strong>当前重复提醒</strong>
-        <span>暂停不会删除规则，可随时恢复。</span>
-      </div>
-      <div v-for="rule in recurringRules" :key="rule.id" class="recurring-rule">
-        <div>
-          <strong>{{ formatRecurrence(rule) }}</strong>
-          <span>
-            {{ rule.status === 'paused' ? '已暂停' : '下次' }}
-            <template v-if="rule.status !== 'paused' && rule.nextTriggerAt">
-              {{ new Date(rule.nextTriggerAt).toLocaleString('zh-CN') }}
-            </template>
-          </span>
-        </div>
-        <div class="recurring-actions">
-          <Button
-            v-if="rule.status === 'active'"
-            size="small"
-            :loading="activeRuleId === rule.id"
-            @click="updateRecurringRule(rule.id, 'pause')"
-          >
-            暂停
-          </Button>
-          <Button
-            v-else
-            size="small"
-            :loading="activeRuleId === rule.id"
-            @click="updateRecurringRule(rule.id, 'resume')"
-          >
-            恢复
-          </Button>
-          <Button
-            danger
-            size="small"
-            :disabled="activeRuleId === rule.id"
-            @click="cancelRecurringRule(rule.id)"
-          >
-            停止重复
-          </Button>
-        </div>
-      </div>
-    </section>
-    <footer class="reminder-footer">
-      <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
-      <p v-if="successMessage" class="message success">{{ successMessage }}</p>
-      <Button type="primary" :disabled="!hasCandidate" :loading="isSaving" @click="saveReminder">
-        确认创建提醒
-      </Button>
-    </footer>
-  </section>
-</template>
 
 <style scoped lang="scss">
 .reminder-panel {

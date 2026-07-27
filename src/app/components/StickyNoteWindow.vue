@@ -1,3 +1,94 @@
+<template>
+  <main :class="['sticky-window', themeClass, { minimal: state?.isMinimal }]">
+    <header class="drag-region">
+      <span v-if="!state?.isMinimal" class="item-type">
+        {{ item?.type === 'todo' ? '待办便签' : '笔记便签' }}
+      </span>
+      <div class="toolbar">
+        <Button
+          v-if="!state?.isMinimal"
+          size="small"
+          type="text"
+          :class="{ active: state?.alwaysOnTop }"
+          :aria-label="state?.alwaysOnTop ? '取消置顶' : '置顶便签'"
+          @click="updateStickyState({ alwaysOnTop: !state?.alwaysOnTop })"
+        >
+          {{ state?.alwaysOnTop ? '已置顶' : '置顶' }}
+        </Button>
+        <Button
+          v-if="!state?.isMinimal"
+          size="small"
+          type="text"
+          aria-label="调整便签外观"
+          @click="appearanceOpen = !appearanceOpen"
+        >
+          外观
+        </Button>
+        <Button size="small" type="text" @click="toggleMinimalMode">
+          {{ state?.isMinimal ? '标准模式' : '极简' }}
+        </Button>
+        <Button size="small" type="text" aria-label="关闭便签" @click="handleClose">×</Button>
+      </div>
+      <div v-if="appearanceOpen && !state?.isMinimal" class="appearance-panel">
+        <div>
+          <span>颜色</span>
+          <div class="theme-picker" aria-label="便签主题">
+            <button
+              v-for="theme in themeOptions"
+              :key="theme.value"
+              type="button"
+              :class="[
+                'theme-dot',
+                `theme-dot-${theme.value}`,
+                { active: state?.theme === theme.value },
+              ]"
+              :aria-label="theme.label"
+              @click="updateStickyState({ theme: theme.value })"
+            ></button>
+          </div>
+        </div>
+        <div class="opacity-row">
+          <span>透明度</span>
+          <Slider
+            :value="opacityPercent"
+            :min="80"
+            :max="100"
+            :step="5"
+            :tooltip="{ formatter: (value: number) => `${value}%` }"
+            @change-complete="handleOpacityChange"
+          />
+          <strong>{{ opacityPercent }}%</strong>
+        </div>
+      </div>
+    </header>
+
+    <template v-if="item">
+      <Input
+        class="sticky-title"
+        :value="item.title"
+        variant="borderless"
+        placeholder="无标题"
+        @update:value="applyDraft({ title: $event })"
+      />
+      <Input.TextArea
+        class="sticky-content"
+        :value="item.content"
+        :bordered="false"
+        :auto-size="{ minRows: 4 }"
+        placeholder="输入便签内容…"
+        @update:value="applyDraft({ content: $event })"
+      />
+      <footer v-if="!state?.isMinimal">
+        <span>{{ saveMessage }}</span>
+        <span v-if="item.type === 'todo'">
+          {{ item.todoStatus === 'completed' ? '已完成' : '待完成' }}
+        </span>
+      </footer>
+    </template>
+    <div v-else class="loading-state">正在加载便签…</div>
+  </main>
+</template>
+
 <script setup lang="ts">
 /**
  * 独立桌面便签窗口。
@@ -5,8 +96,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Button, Input, Slider } from 'antdv-next'
-import type { ItemDetail, UpdateItemInput } from '../../../shared/items'
-import type { StickyWindowState, StickyWindowTheme } from '../../../shared/stickyWindows'
+import type { ItemDetail, UpdateItemInput } from '@shared/items'
+import type { StickyWindowState, StickyWindowTheme } from '@shared/stickyWindows'
 
 const itemId = new URLSearchParams(window.location.search).get('itemId') ?? ''
 const item = ref<ItemDetail>()
@@ -133,97 +224,6 @@ onBeforeUnmount(() => {
   removeItemRemovedListener?.()
 })
 </script>
-
-<template>
-  <main :class="['sticky-window', themeClass, { minimal: state?.isMinimal }]">
-    <header class="drag-region">
-      <span v-if="!state?.isMinimal" class="item-type">
-        {{ item?.type === 'todo' ? '待办便签' : '笔记便签' }}
-      </span>
-      <div class="toolbar">
-        <Button
-          v-if="!state?.isMinimal"
-          size="small"
-          type="text"
-          :class="{ active: state?.alwaysOnTop }"
-          :aria-label="state?.alwaysOnTop ? '取消置顶' : '置顶便签'"
-          @click="updateStickyState({ alwaysOnTop: !state?.alwaysOnTop })"
-        >
-          {{ state?.alwaysOnTop ? '已置顶' : '置顶' }}
-        </Button>
-        <Button
-          v-if="!state?.isMinimal"
-          size="small"
-          type="text"
-          aria-label="调整便签外观"
-          @click="appearanceOpen = !appearanceOpen"
-        >
-          外观
-        </Button>
-        <Button size="small" type="text" @click="toggleMinimalMode">
-          {{ state?.isMinimal ? '标准模式' : '极简' }}
-        </Button>
-        <Button size="small" type="text" aria-label="关闭便签" @click="handleClose">×</Button>
-      </div>
-      <div v-if="appearanceOpen && !state?.isMinimal" class="appearance-panel">
-        <div>
-          <span>颜色</span>
-          <div class="theme-picker" aria-label="便签主题">
-            <button
-              v-for="theme in themeOptions"
-              :key="theme.value"
-              type="button"
-              :class="[
-                'theme-dot',
-                `theme-dot-${theme.value}`,
-                { active: state?.theme === theme.value },
-              ]"
-              :aria-label="theme.label"
-              @click="updateStickyState({ theme: theme.value })"
-            ></button>
-          </div>
-        </div>
-        <div class="opacity-row">
-          <span>透明度</span>
-          <Slider
-            :value="opacityPercent"
-            :min="80"
-            :max="100"
-            :step="5"
-            :tooltip="{ formatter: (value: number) => `${value}%` }"
-            @change-complete="handleOpacityChange"
-          />
-          <strong>{{ opacityPercent }}%</strong>
-        </div>
-      </div>
-    </header>
-
-    <template v-if="item">
-      <Input
-        class="sticky-title"
-        :value="item.title"
-        variant="borderless"
-        placeholder="无标题"
-        @update:value="applyDraft({ title: $event })"
-      />
-      <Input.TextArea
-        class="sticky-content"
-        :value="item.content"
-        :bordered="false"
-        :auto-size="{ minRows: 4 }"
-        placeholder="输入便签内容…"
-        @update:value="applyDraft({ content: $event })"
-      />
-      <footer v-if="!state?.isMinimal">
-        <span>{{ saveMessage }}</span>
-        <span v-if="item.type === 'todo'">
-          {{ item.todoStatus === 'completed' ? '已完成' : '待完成' }}
-        </span>
-      </footer>
-    </template>
-    <div v-else class="loading-state">正在加载便签…</div>
-  </main>
-</template>
 
 <style scoped lang="scss">
 .sticky-window {

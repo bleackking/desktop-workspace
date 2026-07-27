@@ -3,7 +3,7 @@
  * 队列保留未成功写入的补丁，并可吸收其他窗口广播的新 revision。
  */
 import { reactive } from 'vue'
-import type { ItemDetail, UpdateItemInput } from '../../shared/items'
+import type { ItemDetail, UpdateItemInput } from '@shared/items'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
 

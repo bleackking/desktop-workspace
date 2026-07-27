@@ -1,18 +1,4 @@
-﻿<script setup lang="ts">
-/**
- * 快速记录窗口的 Milestone 0 技术样例。
- * 当前只验证独立窗口与键盘焦点能力，解析与保存将在对应业务里程碑接入。
- */
-import { onMounted, ref } from 'vue'
-import { Button, Input } from 'antdv-next'
-
-const draft = ref('')
-const inputRef = ref<{ focus: () => void }>()
-
-onMounted(() => inputRef.value?.focus())
-</script>
-
-<template>
+﻿<template>
   <main class="capture-window">
     <div class="drag-region">
       <span class="window-title">快速记录</span><span class="shortcut">Ctrl + Alt + Space</span>
@@ -29,6 +15,20 @@ onMounted(() => inputRef.value?.focus())
     </footer>
   </main>
 </template>
+
+<script setup lang="ts">
+/**
+ * 快速记录窗口的 Milestone 0 技术样例。
+ * 当前只验证独立窗口与键盘焦点能力，解析与保存将在对应业务里程碑接入。
+ */
+import { onMounted, ref } from 'vue'
+import { Button, Input } from 'antdv-next'
+
+const draft = ref('')
+const inputRef = ref<{ focus: () => void }>()
+
+onMounted(() => inputRef.value?.focus())
+</script>
 
 <style scoped lang="scss">
 .capture-window {

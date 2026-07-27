@@ -8,7 +8,7 @@ import type {
   QuickCaptureDraft,
   ShortcutRegistrationStatus,
   UpdateApplicationSettingsInput,
-} from '../../../shared/settings'
+} from '@shared/settings'
 import type { LocalLogger } from '../logging/localLogger'
 import { SettingRepository } from '../repositories/settingRepository'
 

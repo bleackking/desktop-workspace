@@ -1,178 +1,3 @@
-<script setup lang="ts">
-/**
- * 应用设置页。
- * 所有设置即时写入类型化 SettingService，并展示快捷键与通知能力状态。
- */
-import { computed, ref, watch } from 'vue'
-import { Alert, Button, Input, Select, Switch } from 'antdv-next'
-import type {
-  ApplicationTheme,
-  MainWindowCloseBehavior,
-  MissedReminderPolicy,
-  UpdateApplicationSettingsInput,
-} from '../../../../shared/settings'
-import { useApplicationStore } from '../../../stores/application'
-import DataSafetySettings from './DataSafetySettings.vue'
-
-type SettingsGroup = 'general' | 'notifications' | 'data' | 'about'
-
-const applicationStore = useApplicationStore()
-const isMacOS = window.desktopWorkspace.app.platform === 'macos'
-const keepRunningLabel = isMacOS ? '关闭窗口，保留应用运行' : '隐藏到系统托盘'
-const shortcutExample = isMacOS ? 'Command+Option+Space' : 'Control+Alt+Space'
-const activeGroup = ref<SettingsGroup>('general')
-const shortcutInput = ref('')
-const isRecordingShortcut = ref(false)
-const shortcutCaptureMessage = ref('')
-const shortcutCaptureFailed = ref(false)
-const shortcutRecordingPrompt = '请直接按下新的快捷键组合'
-const isSavingShortcut = ref(false)
-const snapshot = computed(() => applicationStore.settingsSnapshot)
-const settings = computed(() => snapshot.value?.settings)
-const shortcutStatusText = computed(() => {
-  const status = snapshot.value?.shortcut
-  if (!status) return '正在检测快捷键…'
-  return status.registered ? `已注册：${status.accelerator}` : status.errorMessage
-})
-
-const shortcutDisplayText = computed(() => shortcutCaptureMessage.value || shortcutStatusText.value)
-watch(
-  () => settings.value?.quickCaptureShortcut,
-  (shortcut) => {
-    if (shortcut && !isRecordingShortcut.value) shortcutInput.value = shortcut
-  },
-  { immediate: true },
-)
-
-async function updateSetting(input: UpdateApplicationSettingsInput) {
-  try {
-    return await applicationStore.updateSettings(input)
-  } catch {
-    // Store 已保存统一错误文案，设置项保留当前输入供用户重试。
-    return undefined
-  }
-}
-
-const shortcutModifierCodes = new Set([
-  'ControlLeft',
-  'ControlRight',
-  'AltLeft',
-  'AltRight',
-  'ShiftLeft',
-  'ShiftRight',
-  'MetaLeft',
-  'MetaRight',
-])
-
-const shortcutSpecialKeys: Record<string, string> = {
-  Space: 'Space',
-  Enter: 'Enter',
-  Tab: 'Tab',
-  Backspace: 'Backspace',
-  Delete: 'Delete',
-  Insert: 'Insert',
-  Home: 'Home',
-  End: 'End',
-  PageUp: 'PageUp',
-  PageDown: 'PageDown',
-  ArrowUp: 'Up',
-  ArrowDown: 'Down',
-  ArrowLeft: 'Left',
-  ArrowRight: 'Right',
-}
-
-/** 将键盘事件转换为 Electron 可识别的快捷键按键名称。 */
-function getShortcutKey(event: KeyboardEvent) {
-  if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3)
-  if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5)
-  if (/^F(?:[1-9]|1\d|2[0-4])$/.test(event.code)) return event.code
-  return shortcutSpecialKeys[event.code] ?? ''
-}
-
-/** 组合修饰键与主按键，普通字符必须搭配至少一个修饰键。 */
-function formatShortcut(event: KeyboardEvent) {
-  const key = getShortcutKey(event)
-  if (!key) return ''
-
-  const modifiers: string[] = []
-  if (isMacOS && event.metaKey) modifiers.push('Command')
-  if (event.ctrlKey) modifiers.push('Control')
-  if (event.altKey) modifiers.push(isMacOS ? 'Option' : 'Alt')
-  if (event.shiftKey) modifiers.push('Shift')
-
-  const isFunctionKey = /^F(?:[1-9]|1\d|2[0-4])$/.test(key)
-  if (!modifiers.length && !isFunctionKey) return ''
-  return [...modifiers, key].join('+')
-}
-
-async function handleShortcutSave(acceleratorInput = shortcutInput.value) {
-  const accelerator = acceleratorInput.trim()
-  if (!accelerator) return
-  isSavingShortcut.value = true
-  shortcutCaptureFailed.value = false
-  try {
-    const nextSnapshot = await updateSetting({ quickCaptureShortcut: accelerator })
-    const applied = Boolean(
-      nextSnapshot?.shortcut.registered &&
-      nextSnapshot.settings.quickCaptureShortcut === accelerator,
-    )
-
-    shortcutCaptureFailed.value = !applied
-    shortcutInput.value =
-      nextSnapshot?.settings.quickCaptureShortcut ?? settings.value?.quickCaptureShortcut ?? ''
-    shortcutCaptureMessage.value = applied
-      ? `已应用：${accelerator}`
-      : nextSnapshot?.shortcut.errorMessage ||
-        applicationStore.settingsError ||
-        '快捷键应用失败，请重试。'
-  } finally {
-    isSavingShortcut.value = false
-  }
-}
-
-async function handleShortcutKeydown(event: KeyboardEvent) {
-  const hasModifier = event.ctrlKey || event.altKey || event.shiftKey || event.metaKey
-  if (event.code === 'Tab' && !hasModifier) return
-
-  event.preventDefault()
-  event.stopPropagation()
-  if (event.repeat || isSavingShortcut.value) return
-
-  if (event.code === 'Escape' && !hasModifier) {
-    ;(event.target as HTMLInputElement).blur()
-    return
-  }
-
-  if (shortcutModifierCodes.has(event.code)) {
-    shortcutCaptureFailed.value = false
-    shortcutCaptureMessage.value = '继续按下字母、数字或功能键…'
-    return
-  }
-
-  const accelerator = formatShortcut(event)
-  if (!accelerator) {
-    shortcutCaptureFailed.value = true
-    shortcutCaptureMessage.value = '请搭配 Control、Alt、Shift 或 Command，功能键可直接使用。'
-    return
-  }
-
-  shortcutInput.value = accelerator
-  shortcutCaptureMessage.value = `正在应用：${accelerator}`
-  await handleShortcutSave(accelerator)
-}
-
-function handleShortcutFocus() {
-  isRecordingShortcut.value = true
-  shortcutCaptureFailed.value = false
-  shortcutCaptureMessage.value = shortcutRecordingPrompt
-}
-
-function handleShortcutBlur() {
-  isRecordingShortcut.value = false
-  if (shortcutCaptureMessage.value === shortcutRecordingPrompt) shortcutCaptureMessage.value = ''
-}
-</script>
-
 <template>
   <main class="settings-panel">
     <aside v-subtle-scrollbar class="settings-groups dw-scrollable">
@@ -399,6 +224,181 @@ function handleShortcutBlur() {
   </main>
 </template>
 
+<script setup lang="ts">
+/**
+ * 应用设置页。
+ * 所有设置即时写入类型化 SettingService，并展示快捷键与通知能力状态。
+ */
+import { computed, ref, watch } from 'vue'
+import { Alert, Button, Input, Select, Switch } from 'antdv-next'
+import type {
+  ApplicationTheme,
+  MainWindowCloseBehavior,
+  MissedReminderPolicy,
+  UpdateApplicationSettingsInput,
+} from '@shared/settings'
+import { useApplicationStore } from '@/stores/application'
+import DataSafetySettings from './DataSafetySettings.vue'
+
+type SettingsGroup = 'general' | 'notifications' | 'data' | 'about'
+
+const applicationStore = useApplicationStore()
+const isMacOS = window.desktopWorkspace.app.platform === 'macos'
+const keepRunningLabel = isMacOS ? '关闭窗口，保留应用运行' : '隐藏到系统托盘'
+const shortcutExample = isMacOS ? 'Command+Option+Space' : 'Control+Alt+Space'
+const activeGroup = ref<SettingsGroup>('general')
+const shortcutInput = ref('')
+const isRecordingShortcut = ref(false)
+const shortcutCaptureMessage = ref('')
+const shortcutCaptureFailed = ref(false)
+const shortcutRecordingPrompt = '请直接按下新的快捷键组合'
+const isSavingShortcut = ref(false)
+const snapshot = computed(() => applicationStore.settingsSnapshot)
+const settings = computed(() => snapshot.value?.settings)
+const shortcutStatusText = computed(() => {
+  const status = snapshot.value?.shortcut
+  if (!status) return '正在检测快捷键…'
+  return status.registered ? `已注册：${status.accelerator}` : status.errorMessage
+})
+
+const shortcutDisplayText = computed(() => shortcutCaptureMessage.value || shortcutStatusText.value)
+watch(
+  () => settings.value?.quickCaptureShortcut,
+  (shortcut) => {
+    if (shortcut && !isRecordingShortcut.value) shortcutInput.value = shortcut
+  },
+  { immediate: true },
+)
+
+async function updateSetting(input: UpdateApplicationSettingsInput) {
+  try {
+    return await applicationStore.updateSettings(input)
+  } catch {
+    // Store 已保存统一错误文案，设置项保留当前输入供用户重试。
+    return undefined
+  }
+}
+
+const shortcutModifierCodes = new Set([
+  'ControlLeft',
+  'ControlRight',
+  'AltLeft',
+  'AltRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'MetaLeft',
+  'MetaRight',
+])
+
+const shortcutSpecialKeys: Record<string, string> = {
+  Space: 'Space',
+  Enter: 'Enter',
+  Tab: 'Tab',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Insert: 'Insert',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+}
+
+/** 将键盘事件转换为 Electron 可识别的快捷键按键名称。 */
+function getShortcutKey(event: KeyboardEvent) {
+  if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3)
+  if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5)
+  if (/^F(?:[1-9]|1\d|2[0-4])$/.test(event.code)) return event.code
+  return shortcutSpecialKeys[event.code] ?? ''
+}
+
+/** 组合修饰键与主按键，普通字符必须搭配至少一个修饰键。 */
+function formatShortcut(event: KeyboardEvent) {
+  const key = getShortcutKey(event)
+  if (!key) return ''
+
+  const modifiers: string[] = []
+  if (isMacOS && event.metaKey) modifiers.push('Command')
+  if (event.ctrlKey) modifiers.push('Control')
+  if (event.altKey) modifiers.push(isMacOS ? 'Option' : 'Alt')
+  if (event.shiftKey) modifiers.push('Shift')
+
+  const isFunctionKey = /^F(?:[1-9]|1\d|2[0-4])$/.test(key)
+  if (!modifiers.length && !isFunctionKey) return ''
+  return [...modifiers, key].join('+')
+}
+
+async function handleShortcutSave(acceleratorInput = shortcutInput.value) {
+  const accelerator = acceleratorInput.trim()
+  if (!accelerator) return
+  isSavingShortcut.value = true
+  shortcutCaptureFailed.value = false
+  try {
+    const nextSnapshot = await updateSetting({ quickCaptureShortcut: accelerator })
+    const applied = Boolean(
+      nextSnapshot?.shortcut.registered &&
+      nextSnapshot.settings.quickCaptureShortcut === accelerator,
+    )
+
+    shortcutCaptureFailed.value = !applied
+    shortcutInput.value =
+      nextSnapshot?.settings.quickCaptureShortcut ?? settings.value?.quickCaptureShortcut ?? ''
+    shortcutCaptureMessage.value = applied
+      ? `已应用：${accelerator}`
+      : nextSnapshot?.shortcut.errorMessage ||
+        applicationStore.settingsError ||
+        '快捷键应用失败，请重试。'
+  } finally {
+    isSavingShortcut.value = false
+  }
+}
+
+async function handleShortcutKeydown(event: KeyboardEvent) {
+  const hasModifier = event.ctrlKey || event.altKey || event.shiftKey || event.metaKey
+  if (event.code === 'Tab' && !hasModifier) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.repeat || isSavingShortcut.value) return
+
+  if (event.code === 'Escape' && !hasModifier) {
+    ;(event.target as HTMLInputElement).blur()
+    return
+  }
+
+  if (shortcutModifierCodes.has(event.code)) {
+    shortcutCaptureFailed.value = false
+    shortcutCaptureMessage.value = '继续按下字母、数字或功能键…'
+    return
+  }
+
+  const accelerator = formatShortcut(event)
+  if (!accelerator) {
+    shortcutCaptureFailed.value = true
+    shortcutCaptureMessage.value = '请搭配 Control、Alt、Shift 或 Command，功能键可直接使用。'
+    return
+  }
+
+  shortcutInput.value = accelerator
+  shortcutCaptureMessage.value = `正在应用：${accelerator}`
+  await handleShortcutSave(accelerator)
+}
+
+function handleShortcutFocus() {
+  isRecordingShortcut.value = true
+  shortcutCaptureFailed.value = false
+  shortcutCaptureMessage.value = shortcutRecordingPrompt
+}
+
+function handleShortcutBlur() {
+  isRecordingShortcut.value = false
+  if (shortcutCaptureMessage.value === shortcutRecordingPrompt) shortcutCaptureMessage.value = ''
+}
+</script>
+
 <style scoped lang="scss">
 .settings-panel {
   display: grid;
@@ -421,7 +421,6 @@ function handleShortcutBlur() {
   border-right: 1px solid var(--dw-color-border);
   background: var(--dw-color-surface-muted);
 }
-
 
 .settings-groups p {
   margin: 0 12px 16px;
@@ -452,7 +451,6 @@ function handleShortcutBlur() {
   padding: 42px clamp(32px, 6vw, 80px);
   overscroll-behavior: contain;
 }
-
 
 .settings-content header {
   margin-bottom: 28px;

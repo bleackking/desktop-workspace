@@ -12,7 +12,7 @@ import {
   startOfDay,
 } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
-import type { RecurrenceRule } from '../../../shared/reminders'
+import type { RecurrenceRule } from '@shared/reminders'
 
 const MAX_LOOKAHEAD_DAYS = 366 * 12
 

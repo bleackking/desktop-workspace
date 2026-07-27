@@ -1,8 +1,8 @@
-﻿/**
+/**
  * 条目业务服务。
  * 该层承载条目操作语义，IPC 与窗口管理器不得直接拼接数据访问规则。
  */
-import type { Category, CreateCategoryInput, CreateItemInput, CreateTagInput, ItemDetail, ItemQuery, ItemSummary, Tag, UpdateItemInput } from '../../../shared/items'
+import type { Category, CreateCategoryInput, CreateItemInput, CreateTagInput, ItemDetail, ItemQuery, ItemSummary, Tag, UpdateItemInput } from '@shared/items'
 import { ItemRepository } from '../repositories/itemRepository'
 
 export class ItemService {
