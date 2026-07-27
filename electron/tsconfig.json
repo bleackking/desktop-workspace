@@ -1,12 +1,11 @@
-﻿{
+{
   "extends": "../tsconfig.node.json",
   "compilerOptions": {
-    "baseUrl": "..",
     "module": "esnext",
     "moduleResolution": "bundler",
     "paths": {
-      "@/*": ["src/*"],
-      "@shared/*": ["shared/*"]
+      "@/*": ["../src/*"],
+      "@shared/*": ["../shared/*"]
     }
   },
   "include": ["**/*.ts", "../shared/**/*.ts"]
