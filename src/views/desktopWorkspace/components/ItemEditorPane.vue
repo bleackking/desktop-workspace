@@ -9,7 +9,7 @@ import {
   StarOutlined,
   TagsOutlined,
 } from '@antdv-next/icons'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '../../../../shared/items'
 import type { SaveState } from '../../../composables/useItemAutoSave'
@@ -41,6 +41,9 @@ watch(
 )
 const newTagName = ref('')
 const selectedTagIds = computed(() => props.item?.tags.map((tag) => tag.id) ?? [])
+const draftTagIds = ref<string[]>([])
+const submittedTagIds = ref<string[]>([])
+const isTagSelectOpen = ref(false)
 const saveText = computed(
   () =>
     ({
@@ -51,8 +54,38 @@ const saveText = computed(
     })[props.saveState],
 )
 
+watch(
+  [() => props.item?.id, () => props.item?.tags],
+  ([, tags]) => {
+    if (!isTagSelectOpen.value) {
+      const tagIds = tags?.map((tag) => tag.id) ?? []
+      draftTagIds.value = tagIds
+      submittedTagIds.value = tagIds
+    }
+  },  { immediate: true },
+)
+
 function handleTagsChange(tagIds: string[]) {
-  emit('update', { tagIds })
+  draftTagIds.value = [...tagIds]
+}
+
+function commitTagDraft() {
+  if (draftTagIds.value.join() === submittedTagIds.value.join()) return
+
+  // 失焦与关闭面板可能连续触发，记录已提交值以避免重复排队保存。
+  submittedTagIds.value = [...draftTagIds.value]
+  emit('update', { tagIds: [...draftTagIds.value] })
+}
+
+function handleTagDeselect() {
+  void nextTick(() => {
+    if (!isTagSelectOpen.value) commitTagDraft()
+  })
+}
+
+function handleTagSelectOpenChange(open: boolean) {
+  isTagSelectOpen.value = open
+  if (!open) commitTagDraft()
 }
 
 function handleCreateTag() {
@@ -95,7 +128,7 @@ function handleDueAt(value: string | null) {
 
 <template>
   <aside class="editor-pane">
-    <div v-if="item" class="editor-content">
+    <div v-if="item" v-subtle-scrollbar class="editor-content dw-scrollable">
       <header class="editor-toolbar">
         <Button
           class="status-pill"
@@ -244,10 +277,13 @@ function handleDueAt(value: string | null) {
             <label>标签</label>
             <Select
               mode="multiple"
-              :value="selectedTagIds"
+              :value="draftTagIds"
               :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
               placeholder="添加标签"
               @change="handleTagsChange($event as string[])"
+              @blur="commitTagDraft"
+              @deselect="handleTagDeselect"
+              @open-change="handleTagSelectOpenChange"
             />
           </div>
           <div class="property new-tag">
@@ -316,15 +352,10 @@ function handleDueAt(value: string | null) {
   box-sizing: border-box;
   flex-direction: column;
   overflow-y: auto;
-  -ms-overflow-style: none;
   padding: 28px;
   background: var(--dw-color-surface);
-  scrollbar-width: none;
 }
 
-.editor-content::-webkit-scrollbar {
-  display: none;
-}
 
 .editor-toolbar {
   position: sticky;

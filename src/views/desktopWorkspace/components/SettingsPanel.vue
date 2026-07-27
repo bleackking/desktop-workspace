@@ -175,7 +175,7 @@ function handleShortcutBlur() {
 
 <template>
   <main class="settings-panel">
-    <aside class="settings-groups">
+    <aside v-subtle-scrollbar class="settings-groups dw-scrollable">
       <p>设置</p>
       <Button
         type="text"
@@ -203,7 +203,7 @@ function handleShortcutBlur() {
       </Button>
     </aside>
 
-    <section class="settings-content">
+    <section v-subtle-scrollbar class="settings-content dw-scrollable">
       <template v-if="activeGroup === 'general'">
         <header>
           <h1>常规与外观</h1>
@@ -415,8 +415,6 @@ function handleShortcutBlur() {
   display: flex;
   min-height: 0;
   overflow-y: auto;
-  -ms-overflow-style: none;
-  scrollbar-width: none;
   flex-direction: column;
   gap: 6px;
   padding: 30px 16px;
@@ -424,9 +422,6 @@ function handleShortcutBlur() {
   background: var(--dw-color-surface-muted);
 }
 
-.settings-groups::-webkit-scrollbar {
-  display: none;
-}
 
 .settings-groups p {
   margin: 0 12px 16px;
@@ -454,15 +449,10 @@ function handleShortcutBlur() {
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
-  -ms-overflow-style: none;
   padding: 42px clamp(32px, 6vw, 80px);
   overscroll-behavior: contain;
-  scrollbar-width: none;
 }
 
-.settings-content::-webkit-scrollbar {
-  display: none;
-}
 
 .settings-content header {
   margin-bottom: 28px;

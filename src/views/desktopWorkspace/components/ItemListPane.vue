@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button, Empty, Input } from 'antdv-next'
@@ -106,7 +106,7 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
         ><template #description>记下一件事，开始你的工作台。</template></Empty
       >
     </div>
-    <div v-else class="item-list">
+    <div v-else v-subtle-scrollbar class="item-list dw-scrollable">
       <Button
         v-for="item in items"
         :key="item.id"
@@ -266,17 +266,12 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 }
 .item-list {
   overflow: auto;
-  -ms-overflow-style: none;
   max-height: calc(100vh - 205px);
   border: 1px solid #dde5ef;
   border-radius: var(--dw-radius);
   background: #fff;
-  scrollbar-width: none;
 }
 
-.item-list::-webkit-scrollbar {
-  display: none;
-}
 .item-row {
   --ant-btn-border-width: 1px;
   --ant-btn-border-color: transparent;

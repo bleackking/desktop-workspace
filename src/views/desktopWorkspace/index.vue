@@ -11,6 +11,7 @@ import { useItemAutoSave } from '../../composables/useItemAutoSave'
 import { useItemStore } from '../../stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
+import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
 import ItemListPane from './components/ItemListPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
@@ -21,6 +22,7 @@ const activeView = ref<WorkspaceView>('today')
 const activeCategoryId = ref('')
 const searchKeyword = ref('')
 const todayReminders = ref<ReminderAgendaEntry[]>([])
+const pendingRemoveItem = ref<ItemDetail>()
 const viewTitle = computed(
   () =>
     ({
@@ -120,7 +122,14 @@ async function handleSelect(itemId: string) {
 }
 
 function handleUpdate(patch: UpdateItemInput) {
-  if (itemStore.selectedItem) autoSave.schedule(itemStore.selectedItem.id, patch)
+  if (!itemStore.selectedItem) return
+
+  if ('categoryId' in patch || 'tagIds' in patch) {
+    autoSave.scheduleMetadata(itemStore.selectedItem.id, patch)
+    return
+  }
+
+  autoSave.schedule(itemStore.selectedItem.id, patch)
 }
 
 async function handleToggleComplete(item: ItemSummary) {
@@ -136,7 +145,7 @@ async function handleCreateTag(name: string) {
   const tag = await window.desktopWorkspace.organization.createTag({ name })
   await itemStore.refreshTags()
   if (itemStore.selectedItem) {
-    autoSave.schedule(itemStore.selectedItem.id, {
+    autoSave.scheduleMetadata(itemStore.selectedItem.id, {
       tagIds: [...itemStore.selectedItem.tags.map((itemTag) => itemTag.id), tag.id],
     })
   }
@@ -164,14 +173,15 @@ async function handleOpenSticky() {
   await window.desktopWorkspace.windows.openSticky(item.id)
 }
 
-async function handleRemove() {
-  const item = itemStore.selectedItem
-  if (
-    !item ||
-    !window.confirm(`确认删除“${item.title || '无标题'}”吗？可在后续回收站恢复。`)
-  ) {
-    return
-  }
+function handleRemove() {
+  pendingRemoveItem.value = itemStore.selectedItem
+}
+
+async function handleConfirmRemove() {
+  const item = pendingRemoveItem.value
+  if (!item) return
+
+  pendingRemoveItem.value = undefined
   await itemStore.remove(item.id)
   await refreshItems()
 }
@@ -221,6 +231,11 @@ onBeforeUnmount(() => {
   <div class="workspace-shell">
     <AppTitleBar />
     <CloseConfirmationModal />
+    <DeleteItemConfirmationModal
+      :item="pendingRemoveItem"
+      @confirm="handleConfirmRemove"
+      @cancel="pendingRemoveItem = undefined"
+    />
     <div class="workspace-content">
       <WorkspaceSidebar
         :active-view="activeView"

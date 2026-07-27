@@ -55,7 +55,7 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
         <span>{{ item.label }}</span>
       </Button>
     </nav>
-    <section class="category-panel">
+    <section v-subtle-scrollbar class="category-panel dw-scrollable">
       <div class="category-heading">分类</div>
       <Button
         v-for="category in categories"
@@ -181,13 +181,8 @@ const navigationItems: { id: Exclude<WorkspaceView, 'settings'>; label: string; 
   margin-top: 40px;
   padding: 0 14px;
   overflow-y: auto;
-  -ms-overflow-style: none;
-  scrollbar-width: none;
 }
 
-.category-panel::-webkit-scrollbar {
-  display: none;
-}
 
 .category-heading {
   margin-bottom: 13px;
