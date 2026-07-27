@@ -5,9 +5,9 @@
         <p class="eyebrow">桌面工作台</p>
         <h1>{{ title }}</h1>
       </div>
-      <Button type="primary" shape="circle" aria-label="新建条目" @click="emit('create')"
-        >＋</Button
-      >
+      <Button type="primary" shape="circle" aria-label="新建条目" @click="emit('create')">
+        ＋
+      </Button>
     </header>
     <Input
       v-model:value="searchValue"

@@ -111,7 +111,7 @@
           :auto-size="{ minRows: 12 }"
           placeholder="输入内容，支持基础 Markdown 格式…"
           aria-label="条目正文"
-          @update:value="emit('update', { content: $event })"
+          @update:value="handleContentChange"
         />
         <article
           v-else
@@ -220,6 +220,7 @@ import {
   StarOutlined,
   TagsOutlined,
 } from '@antdv-next/icons'
+import type { Dayjs } from 'dayjs'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '@shared/items'
@@ -241,6 +242,8 @@ const emit = defineEmits<{
   retry: []
   reminderCreated: []
 }>()
+type DatePickerValue = string | Dayjs | Dayjs[] | null
+
 const editorMode = ref<'edit' | 'preview'>('edit')
 const exportMessage = ref('')
 const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
@@ -275,6 +278,10 @@ watch(
   },
   { immediate: true },
 )
+
+function handleContentChange(value: string | number | undefined) {
+  emit('update', { content: String(value ?? '') })
+}
 
 function handleTagsChange(tagIds: string[]) {
   draftTagIds.value = [...tagIds]
@@ -332,8 +339,14 @@ function formatDueAt(value: string | null) {
   return value ? value.slice(0, 16) : ''
 }
 
-function handleDueAt(value: string | null) {
-  emit('update', { dueAt: value ? new Date(value).toISOString() : null })
+// value-format 在运行时返回字符串，组件声明仍允许 Dayjs，需同时兼容两种值。
+function handleDueAt(value: DatePickerValue) {
+  const selectedDate = Array.isArray(value) ? value[0] : value
+  const dueAt =
+    typeof selectedDate === 'string'
+      ? new Date(selectedDate).toISOString()
+      : (selectedDate?.toISOString() ?? null)
+  emit('update', { dueAt })
 }
 </script>
 

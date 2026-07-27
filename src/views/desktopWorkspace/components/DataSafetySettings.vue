@@ -5,7 +5,8 @@
       :type="operationNotice.type"
       show-icon
       :title="operationNotice.message"
-      :closable="{ onClose: () => (operationNotice = undefined) }"
+      closable
+      @close="operationNotice = undefined"
     />
 
     <section class="data-card automatic-backup-card">

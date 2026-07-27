@@ -54,7 +54,7 @@
             :min="80"
             :max="100"
             :step="5"
-            :tooltip="{ formatter: (value: number) => `${value}%` }"
+            :tooltip="{ formatter: formatOpacityTooltip }"
             @change-complete="handleOpacityChange"
           />
           <strong>{{ opacityPercent }}%</strong>
@@ -68,7 +68,7 @@
         :value="item.title"
         variant="borderless"
         placeholder="无标题"
-        @update:value="applyDraft({ title: $event })"
+        @update:value="handleTitleChange"
       />
       <Input.TextArea
         class="sticky-content"
@@ -76,7 +76,7 @@
         :bordered="false"
         :auto-size="{ minRows: 4 }"
         placeholder="输入便签内容…"
-        @update:value="applyDraft({ content: $event })"
+        @update:value="handleContentChange"
       />
       <footer v-if="!state?.isMinimal">
         <span>{{ saveMessage }}</span>
@@ -119,6 +119,23 @@ const themeOptions: { value: StickyWindowTheme; label: string }[] = [
 ]
 const themeClass = computed(() => `theme-${state.value?.theme ?? 'yellow'}`)
 const opacityPercent = computed(() => Math.round((state.value?.opacity ?? 1) * 100))
+
+// 输入组件的事件值兼容 number 与 undefined，持久化模型统一保存为字符串。
+function normalizeInputValue(value: string | number | undefined) {
+  return String(value ?? '')
+}
+
+function handleTitleChange(value: string | number | undefined) {
+  applyDraft({ title: normalizeInputValue(value) })
+}
+
+function handleContentChange(value: string | number | undefined) {
+  applyDraft({ content: normalizeInputValue(value) })
+}
+
+function formatOpacityTooltip(value?: number) {
+  return value === undefined ? null : `${value}%`
+}
 
 function applyDraft(patch: UpdateItemInput) {
   if (!item.value) return
