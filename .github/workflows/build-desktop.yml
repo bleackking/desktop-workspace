@@ -1,10 +1,10 @@
-name: Build desktop packages
+﻿name: Build desktop packages
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '需要构建和发布的 Git 标签，例如 v1.2.0'
+        description: '闇€瑕佹瀯寤哄拰鍙戝竷鐨?Git 鏍囩锛屼緥濡?v1.2.0'
         required: true
         type: string
   push:
@@ -12,7 +12,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -68,23 +68,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-gitee-release:
-    name: Publish Gitee release
+  publish-github-release:
+    name: Publish GitHub release
     needs: build
     runs-on: ubuntu-latest
     env:
-      GITEE_OWNER: baidihai
-      GITEE_REPOSITORY: desktop-workspace
-      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
     steps:
-      - name: Checkout release source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          fetch-depth: 0
-
       - name: Download desktop packages
         uses: actions/download-artifact@v4
         with:
@@ -92,64 +83,12 @@ jobs:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Sync source and tag to Gitee
+      - name: Create or update GitHub release
         shell: bash
         run: |
-          # 先同步发布对应的源码和标签，确保 Gitee Release 可追溯到相同版本。
-          git remote add gitee "https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPOSITORY}.git"
-          git push gitee HEAD:refs/heads/main
-          git push gitee "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-
-      - name: Create Gitee release and upload packages
-        shell: bash
-        run: |
-          # 先查询同标签的 Release，支持因网络重试而重复执行流程。
-          release_api="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPOSITORY}/releases"
-          if ! existing_response="$(curl --silent --show-error --connect-timeout 20 --max-time 60 \
-            --header "Authorization: Bearer ${GITEE_TOKEN}" \
-            --write-out $'\n%{http_code}' \
-            "${release_api}/tags/${RELEASE_TAG}")"; then
-            echo "查询 Gitee Release 失败。" >&2
-            exit 1
-          fi
-
-          response_status="${existing_response##*$'\n'}"
-          response_body="${existing_response%$'\n'*}"
-
-          if [[ "${response_status}" == "200" ]]; then
-            echo "Gitee Release 已存在，复用 ${RELEASE_TAG}。"
-            release_id="$(jq -r '.id' <<< "${response_body}")"
-          elif [[ "${response_status}" == "404" ]]; then
-            echo "正在创建 Gitee Release，连接最长等待 20 秒，请求最长等待 60 秒。"
-            if ! release_response="$(curl --fail-with-body --silent --show-error --connect-timeout 20 --max-time 60 --request POST \
-              --header "Authorization: Bearer ${GITEE_TOKEN}" \
-              --form "tag_name=${RELEASE_TAG}" \
-              --form "name=${RELEASE_TAG}" \
-              --form "body=Desktop Workspace ${RELEASE_TAG}" \
-              --form "target_commitish=main" \
-              "${release_api}")"; then
-              echo "创建 Gitee Release 失败：${release_response}" >&2
-              exit 1
-            fi
-            release_id="$(jq -r '.id' <<< "${release_response}")"
+          # 已存在相同标签的 Release 时覆盖同名安装包，便于重新构建发布。
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
           else
-            echo "查询 Gitee Release 返回 HTTP ${response_status}：${response_body}" >&2
-            exit 1
+            gh release create "${RELEASE_TAG}" release-artifacts/* --title "${RELEASE_TAG}" --generate-notes --repo "${GITHUB_REPOSITORY}"
           fi
-
-          if [[ -z "${release_id}" || "${release_id}" == "null" ]]; then
-            echo "未能解析 Gitee Release 编号。" >&2
-            exit 1
-          fi
-
-          find release-artifacts -type f -print0 | while IFS= read -r -d '' package; do
-            echo "正在上传 $(basename "${package}")，单次最长等待 5 分钟，失败时最多重试 1 次。"
-            curl --fail-with-body --silent --show-error --http1.1 --connect-timeout 20 --max-time 300 --retry 1 --retry-delay 5 --request POST \
-              --header "Expect:" \
-              --form "access_token=${GITEE_TOKEN}" \
-              --form "owner=${GITEE_OWNER}" \
-              --form "repo=${GITEE_REPOSITORY}" \
-              --form "release_id=${release_id}" \
-              --form "file=@${package}" \
-              "${release_api}/${release_id}/attach_files"
-          done
