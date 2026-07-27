@@ -1,4 +1,4 @@
-﻿name: Build desktop packages
+name: Build desktop packages
 
 on:
   workflow_dispatch:
@@ -87,6 +87,8 @@ jobs:
 
       - name: Create or update GitHub release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # 已存在相同标签的 Release 时覆盖同名安装包，便于重新构建发布。
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
