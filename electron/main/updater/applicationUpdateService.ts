@@ -16,10 +16,15 @@ export class ApplicationUpdateService {
     currentVersion: app.getVersion(),
   }
 
+  private readonly logger: LocalLogger
+  private readonly onStatusChanged: (status: ApplicationUpdateStatus) => void
+
   constructor(
-    private readonly logger: LocalLogger,
-    private readonly onStatusChanged: (status: ApplicationUpdateStatus) => void,
+    logger: LocalLogger,
+    onStatusChanged: (status: ApplicationUpdateStatus) => void,
   ) {
+    this.logger = logger
+    this.onStatusChanged = onStatusChanged
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.allowPrerelease = false
@@ -70,15 +75,6 @@ export class ApplicationUpdateService {
     return this.status
   }
 
-
-    // 下载请求尚未产生进度时也应进入下载状态，确保失败信息能够准确反馈给用户。
-    this.updateStatus({
-      phase: 'downloading',
-      progressPercent: 0,
-      transferredBytes: undefined,
-      totalBytes: undefined,
-      errorMessage: undefined,
-    })
   async downloadUpdate() {
     if (this.status.phase !== 'available') return this.status
 

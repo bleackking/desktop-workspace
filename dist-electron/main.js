@@ -22428,13 +22428,13 @@ var import_main = (/* @__PURE__ */ __commonJSMin(((exports) => {
 })))();
 var UPDATE_CHECK_INTERVAL_MS = 14400 * 1e3;
 var ApplicationUpdateService = class {
-	logger;
-	onStatusChanged;
 	updateCheckTimer;
 	status = {
 		phase: "idle",
 		currentVersion: app.getVersion()
 	};
+	logger;
+	onStatusChanged;
 	constructor(logger, onStatusChanged) {
 		this.logger = logger;
 		this.onStatusChanged = onStatusChanged;
@@ -22477,6 +22477,13 @@ var ApplicationUpdateService = class {
 	}
 	async downloadUpdate() {
 		if (this.status.phase !== "available") return this.status;
+		this.updateStatus({
+			phase: "downloading",
+			progressPercent: 0,
+			transferredBytes: void 0,
+			totalBytes: void 0,
+			errorMessage: void 0
+		});
 		try {
 			await import_main.autoUpdater.downloadUpdate();
 		} catch (error) {
