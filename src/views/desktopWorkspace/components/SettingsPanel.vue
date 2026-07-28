@@ -297,7 +297,9 @@ async function handleCheckForUpdates() {
   try {
     const status = await window.desktopWorkspace.app.checkForUpdates()
     updateCheckMessage.value =
-      status.phase === 'not-available'
+      status.phase === 'disabled'
+        ? '开发模式不支持检查更新。'
+        : status.phase === 'not-available'
         ? '当前已是最新版本。'
         : status.phase === 'error'
           ? status.errorMessage || '暂时无法检查更新，请稍后重试。'

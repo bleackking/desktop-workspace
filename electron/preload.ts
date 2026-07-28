@@ -53,6 +53,7 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     selectRestoreFile: () => ipcRenderer.invoke(IPC_CHANNELS.backupSelectRestore),
     restore: (selectionId) => ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
     openDataDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryOpen),
+    chooseDataDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryChoose),
     openBackupDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.backupDirectoryOpen),
     exportDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport),
     exportAllMarkdown: () => ipcRenderer.invoke(IPC_CHANNELS.markdownExportAll),

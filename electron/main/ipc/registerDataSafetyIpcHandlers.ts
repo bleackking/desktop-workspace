@@ -6,9 +6,14 @@ import path from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/ipc'
-import type { BackupPreview, DataOperationResult } from '@shared/dataSafety'
+import type {
+  BackupPreview,
+  DataDirectoryMigrationResult,
+  DataOperationResult,
+} from '@shared/dataSafety'
 import { DataSafetyError, type DataSafetyService } from '../backups/dataSafetyService'
 import type { LocalLogger } from '../logging/localLogger'
+import type { DataDirectoryService } from '../services/dataDirectoryService'
 
 const selectionIdSchema = z.string().uuid()
 const itemIdSchema = z.string().uuid()
@@ -46,10 +51,12 @@ function createErrorResult(error: unknown, fallbackMessage: string): DataOperati
 
 export function registerDataSafetyIpcHandlers(options: {
   dataSafetyService: DataSafetyService
+  dataDirectoryService: DataDirectoryService
   logger: LocalLogger
   applicationVersion: string
   schemaVersion: number
   onRestored: () => void
+  onDataDirectoryChanged: () => void
 }) {
   ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () => options.dataSafetyService.getStatus())
 
@@ -176,6 +183,40 @@ export function registerDataSafetyIpcHandlers(options: {
         } satisfies DataOperationResult)
   })
 
+  ipcMain.handle(IPC_CHANNELS.dataDirectoryChoose, async (event) => {
+    try {
+      const result = await showOpenDialog(event, {
+        title: '选择应用本地数据目录',
+        buttonLabel: '使用此文件夹',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      const targetDirectory = result.filePaths[0]
+      if (result.canceled || !targetDirectory) {
+        return {
+          status: 'cancelled',
+          message: '已取消更改数据目录，当前数据未发生变化。',
+        } satisfies DataOperationResult<DataDirectoryMigrationResult>
+      }
+
+      const dataDirectory = await options.dataDirectoryService.migrate(targetDirectory)
+      options.onDataDirectoryChanged()
+      return {
+        status: 'success',
+        message: '数据目录已迁移，应用正在重启。',
+        data: { dataDirectory },
+      } satisfies DataOperationResult<DataDirectoryMigrationResult>
+    } catch (error) {
+      options.logger.error('data-directory.migration.request-failed', error)
+      return {
+        status: 'error',
+        code: 'DATA_DIRECTORY_MIGRATION_FAILED',
+        message:
+          error instanceof Error
+            ? `数据目录迁移失败：${error.message}`
+            : '数据目录迁移失败，当前数据仍保留在原目录。',
+      } satisfies DataOperationResult<DataDirectoryMigrationResult>
+    }
+  })
   ipcMain.handle(IPC_CHANNELS.backupDirectoryOpen, async () => {
     const errorMessage = await shell.openPath(options.dataSafetyService.backupDirectory)
     return errorMessage

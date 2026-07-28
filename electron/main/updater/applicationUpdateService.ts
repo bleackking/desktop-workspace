@@ -35,6 +35,11 @@ export class ApplicationUpdateService {
   start() {
     if (!app.isPackaged) {
       this.logger.info('application-update.disabled-in-development')
+      // 开发环境没有可安装的发布包，显式标记避免界面误显示为正在检查。
+      this.updateStatus({
+        phase: 'disabled',
+        errorMessage: '开发模式不支持检查更新。',
+      })
       return
     }
 
@@ -49,7 +54,11 @@ export class ApplicationUpdateService {
   }
 
   async checkForUpdates() {
-    if (!app.isPackaged || this.status.phase === 'checking' || this.status.phase === 'downloading') {
+    if (
+      !app.isPackaged ||
+      this.status.phase === 'checking' ||
+      this.status.phase === 'downloading'
+    ) {
       return this.status
     }
 

@@ -53,6 +53,7 @@ export const IPC_CHANNELS = {
   backupSelectRestore: 'data-safety:backup:select-restore',
   backupRestore: 'data-safety:backup:restore',
   dataDirectoryOpen: 'data-safety:directory:data:open',
+  dataDirectoryChoose: 'data-safety:directory:data:choose',
   backupDirectoryOpen: 'data-safety:directory:backup:open',
   diagnosticExport: 'data-safety:diagnostics:export',
   markdownExportAll: 'data-safety:markdown:export-all',
@@ -112,6 +113,7 @@ export interface ApplicationHealth {
 /** 桌面端更新流程状态，仅传递用户界面展示所需的最小信息。 */
 export type ApplicationUpdatePhase =
   | 'idle'
+  | 'disabled'
   | 'checking'
   | 'available'
   | 'not-available'
@@ -151,6 +153,7 @@ export interface DesktopWorkspaceApi {
     selectRestoreFile: () => Promise<DataOperationResult<BackupPreview>>
     restore: (selectionId: string) => Promise<DataOperationResult<{ counts: BackupDataCounts }>>
     openDataDirectory: () => Promise<DataOperationResult>
+    chooseDataDirectory: () => Promise<DataOperationResult<DataDirectoryMigrationResult>>
     openBackupDirectory: () => Promise<DataOperationResult>
     exportDiagnostics: () => Promise<DataOperationResult>
     exportAllMarkdown: () => Promise<DataOperationResult<{ exportedCount: number }>>

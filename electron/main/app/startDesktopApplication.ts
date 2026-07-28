@@ -16,6 +16,7 @@ import { SettingRepository } from '../repositories/settingRepository'
 import { StickyWindowRepository } from '../repositories/stickyWindowRepository'
 import { ReminderScheduler } from '../reminders/reminderScheduler'
 import { ApplicationSettingsService } from '../services/applicationSettingsService'
+import { DataDirectoryService, resolveDataDirectory } from '../services/dataDirectoryService'
 import { ItemService } from '../services/itemService'
 import { ReminderService } from '../services/reminderService'
 import { StickyWindowService } from '../services/stickyWindowService'
@@ -40,7 +41,10 @@ export function startDesktopApplication() {
 
   if (process.platform === 'win32') app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID)
 
-  const userDataPath = app.getPath('userData')
+  const defaultUserDataPath = app.getPath('userData')
+  const appDataPath = app.getPath('appData')
+  const userDataPath = resolveDataDirectory(appDataPath, defaultUserDataPath)
+  app.setPath('userData', userDataPath)
   const logger = new LocalLogger(userDataPath)
   logger.initialize()
   const database = new SqliteDatabase(logger)
@@ -141,6 +145,13 @@ export function startDesktopApplication() {
       databaseHealth.schemaVersion,
       logger,
     )
+    const dataDirectoryService = new DataDirectoryService(
+      userDataPath,
+      databaseHealth.path,
+      connection,
+      appDataPath,
+      logger,
+    )
     automaticBackupScheduler = new AutomaticBackupScheduler(
       dataSafetyService,
       settingsService,
@@ -160,6 +171,7 @@ export function startDesktopApplication() {
     })
     registerDataSafetyIpcHandlers({
       dataSafetyService,
+      dataDirectoryService,
       logger,
       applicationVersion: app.getVersion(),
       schemaVersion: databaseHealth.schemaVersion,
@@ -170,6 +182,19 @@ export function startDesktopApplication() {
         windowManager.synchronizeAfterDataRestore(getSettingsSnapshot())
         reminderScheduler.start()
         automaticBackupScheduler?.refresh()
+      },
+      onDataDirectoryChanged: () => {
+        if (process.env.VITE_DEV_SERVER_URL) {
+          // 开发模式由 Vite 管理 Electron 子进程，直接重启会脱离开发服务器并加载旧构建产物。
+          void dialog.showMessageBox({
+            type: 'info',
+            title: '数据目录已迁移',
+            message: '开发模式下请手动关闭应用，并重新执行 pnpm dev 以应用新目录。',
+          })
+          return
+        }
+        app.relaunch()
+        app.quit()
       },
     })
     reminderScheduler.start()

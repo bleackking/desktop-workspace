@@ -92,13 +92,18 @@
         <strong>本地数据目录</strong>
         <code>{{ dataStatus?.dataDirectory || '正在读取…' }}</code>
       </div>
-      <Button
-        :loading="activeOperation === 'open-data'"
-        :disabled="Boolean(activeOperation && activeOperation !== 'open-data')"
-        @click="openDirectory('data')"
-      >
-        打开目录
-      </Button>
+      <div class="card-actions">
+        <Button :disabled="Boolean(activeOperation)" @click="dataDirectoryModalOpen = true">
+          更改目录
+        </Button>
+        <Button
+          :loading="activeOperation === 'open-data'"
+          :disabled="Boolean(activeOperation && activeOperation !== 'open-data')"
+          @click="openDirectory('data')"
+        >
+          打开目录
+        </Button>
+      </div>
     </section>
 
     <section class="data-card">
@@ -180,6 +185,24 @@
         </dl>
       </div>
     </Modal>
+    <Modal
+      v-model:open="dataDirectoryModalOpen"
+      centered
+      title="确认更改本地数据目录"
+      ok-text="选择新目录"
+      cancel-text="取消"
+      :confirm-loading="activeOperation === 'change-data-directory'"
+      :mask="{ closable: false }"
+      :keyboard="activeOperation !== 'change-data-directory'"
+      @ok="chooseDataDirectory"
+    >
+      <Alert
+        type="warning"
+        show-icon
+        title="迁移完成后应用将自动重启"
+        description="数据库、日志、恢复快照与自动备份会复制到你选择的空文件夹。原目录不会删除，可在确认新目录可用后手动清理。"
+      />
+    </Modal>
   </div>
 </template>
 
@@ -204,8 +227,17 @@ const applicationStore = useApplicationStore()
 const selectedBackup = ref<BackupPreview>()
 const operationNotice = ref<OperationNotice>()
 const restoreModalOpen = ref(false)
+const dataDirectoryModalOpen = ref(false)
 const activeOperation = ref<
-  'export' | 'markdown' | 'select' | 'restore' | 'diagnostics' | 'open-data' | 'open-backup' | ''
+  | 'export'
+  | 'markdown'
+  | 'select'
+  | 'restore'
+  | 'diagnostics'
+  | 'open-data'
+  | 'open-backup'
+  | 'change-data-directory'
+  | ''
 >('')
 
 const settings = computed(() => applicationStore.settingsSnapshot?.settings)
@@ -353,6 +385,19 @@ async function openDirectory(type: 'data' | 'backup') {
   }
 }
 
+/**
+ * 目录迁移由主进程执行，避免渲染进程获得文件系统权限；成功后主进程会立即重启应用。
+ */
+async function chooseDataDirectory() {
+  activeOperation.value = 'change-data-directory'
+  try {
+    const result = await window.desktopWorkspace.dataSafety.chooseDataDirectory()
+    showOperationResult(result)
+    if (result.status !== 'success') dataDirectoryModalOpen.value = false
+  } finally {
+    activeOperation.value = ''
+  }
+}
 onMounted(loadStatus)
 </script>
 

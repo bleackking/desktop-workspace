@@ -28,12 +28,17 @@ export interface DataSafetyStatus {
   recentAutomaticBackupAt: string | null
 }
 
+export interface DataDirectoryMigrationResult {
+  dataDirectory: string
+}
+
 export type DataOperationErrorCode =
   | 'BACKUP_INVALID'
   | 'BACKUP_INCOMPATIBLE'
   | 'BACKUP_EXPORT_FAILED'
   | 'BACKUP_RESTORE_FAILED'
   | 'DIRECTORY_OPEN_FAILED'
+  | 'DATA_DIRECTORY_MIGRATION_FAILED'
   | 'DIAGNOSTIC_EXPORT_FAILED'
   | 'MARKDOWN_EXPORT_FAILED'
   | 'UNKNOWN'
