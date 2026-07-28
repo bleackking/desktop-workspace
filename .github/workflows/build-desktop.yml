@@ -83,6 +83,11 @@ jobs:
         with:
           ref: ${{ inputs.release_tag || github.ref }}
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+
       - name: Download desktop packages
         uses: actions/download-artifact@v4
         with:
@@ -91,31 +96,30 @@ jobs:
           merge-multiple: true
 
       - name: Verify update assets
-        shell: bash
-        run: bash .github/scripts/verify-update-assets.sh release-artifacts
+        run: node .github/scripts/verify-update-assets.mjs release-artifacts
 
       - name: Create or update GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 已存在同名 Release 时覆盖同名安装包，便于重新构建发布。
+          # 同名 Release 仅用于重新运行当前工作流时覆盖对应构建产物。
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
           else
             gh release create "${RELEASE_TAG}" release-artifacts/* --title "${RELEASE_TAG}" --generate-notes --repo "${GITHUB_REPOSITORY}"
           fi
 
-      - name: Publish update assets
+      - name: Stage update release
         shell: bash
         env:
           UPDATE_REPOSITORY: bleackking/tool-assistant-updates
           GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
         run: |
-          # 更新仓库中的 Release 必须先保持为草稿，避免客户端读取到未上传完整的 latest.yml。
+          # 更新仓库必须先创建草稿，避免客户端读取到尚未上传完整的版本。
           if gh release view "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" > /dev/null 2>&1; then
-            if [[ "$(gh release view "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --json isDraft --jq '.isDraft')" != 'true' ]]; then
-              echo "已存在同名正式 Release，拒绝覆盖以避免发布不完整的更新包。" >&2
+            if [[ "$(gh release view "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --json isDraft --jq '.isDraft')" != "true" ]]; then
+              echo "已存在同名正式 Release，拒绝覆盖发布。" >&2
               exit 1
             fi
             gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${UPDATE_REPOSITORY}"
@@ -123,23 +127,21 @@ jobs:
             gh release create "${RELEASE_TAG}" release-artifacts/* --draft --title "${RELEASE_TAG}" --generate-notes --target main --repo "${UPDATE_REPOSITORY}"
           fi
 
-          verification_directory="release-verification"
-          mkdir -p "${verification_directory}"
-          while IFS= read -r -d '' manifest_path; do
-            manifest_name="$(basename "${manifest_path}")"
-            package_name="$(sed -n 's/^path:[[:space:]]*//p' "${manifest_path}" | head -n 1)"
+      - name: Verify staged update release
+        shell: bash
+        env:
+          UPDATE_REPOSITORY: bleackking/tool-assistant-updates
+          GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
+        run: |
+          mkdir -p release-verification
+          gh release download "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --dir release-verification
+          node .github/scripts/verify-update-assets.mjs release-verification
 
-            for asset_name in "${manifest_name}" "${package_name}"; do
-              gh release download "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --pattern "${asset_name}" --dir "${verification_directory}" --clobber
-              cmp --silent "release-artifacts/${asset_name}" "${verification_directory}/${asset_name}"
-            done
-
-            if [[ "${package_name}" == *.exe ]]; then
-              blockmap_name="${package_name}.blockmap"
-              gh release download "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --pattern "${blockmap_name}" --dir "${verification_directory}" --clobber
-              cmp --silent "release-artifacts/${blockmap_name}" "${verification_directory}/${blockmap_name}"
-            fi
-          done < <(find release-artifacts -maxdepth 1 -type f -name 'latest*.yml' -print0)
-
-          # 所有文件均已从草稿 Release 回读校验后，才允许客户端发现该新版本。
+      - name: Publish update release
+        shell: bash
+        env:
+          UPDATE_REPOSITORY: bleackking/tool-assistant-updates
+          GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
+        run: |
+          # 只有草稿中的全部更新文件回读校验通过后，才正式发布给客户端。
           gh release edit "${RELEASE_TAG}" --draft=false --repo "${UPDATE_REPOSITORY}"
