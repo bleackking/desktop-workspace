@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '闇€瑕佹瀯寤哄拰鍙戝竷鐨?Git 鏍囩锛屼緥濡?v1.2.0'
+        description: '手动触发构建，填写要发布的 Git 标签，例如 v1.2.0'
         required: true
         type: string
   push:
@@ -78,6 +78,11 @@ jobs:
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
     steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
       - name: Download desktop packages
         uses: actions/download-artifact@v4
         with:
@@ -94,7 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 已存在相同标签的 Release 时覆盖同名安装包，便于重新构建发布。
+          # 已存在同名 Release 时覆盖同名安装包，便于重新构建发布。
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
           else
