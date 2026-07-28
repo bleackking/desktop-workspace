@@ -82,6 +82,14 @@ export class ApplicationUpdateService {
   async downloadUpdate() {
     if (this.status.phase !== 'available') return this.status
 
+    this.updateStatus({
+      phase: 'downloading',
+      progressPercent: 0,
+      transferredBytes: undefined,
+      totalBytes: undefined,
+      errorMessage: undefined,
+    })
+
     try {
       await autoUpdater.downloadUpdate()
     } catch (error) {

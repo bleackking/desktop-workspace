@@ -2,6 +2,11 @@ let electron = require("electron");
 //#region shared/ipc.ts
 var IPC_CHANNELS = {
 	applicationHealth: "application:health",
+	applicationUpdateStatusGet: "application:update:status:get",
+	applicationUpdateCheck: "application:update:check",
+	applicationUpdateDownload: "application:update:download",
+	applicationUpdateInstall: "application:update:install",
+	applicationUpdateStatusChanged: "application:update:status:changed",
 	applicationSettingsGet: "application:settings:get",
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
@@ -12,6 +17,7 @@ var IPC_CHANNELS = {
 	backupSelectRestore: "data-safety:backup:select-restore",
 	backupRestore: "data-safety:backup:restore",
 	dataDirectoryOpen: "data-safety:directory:data:open",
+	dataDirectoryChoose: "data-safety:directory:data:choose",
 	backupDirectoryOpen: "data-safety:directory:backup:open",
 	diagnosticExport: "data-safety:diagnostics:export",
 	markdownExportAll: "data-safety:markdown:export-all",
@@ -63,6 +69,15 @@ var desktopWorkspaceApi = {
 	app: {
 		platform: resolveDesktopPlatform(),
 		getHealth: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationHealth),
+		getUpdateStatus: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateStatusGet),
+		checkForUpdates: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateCheck),
+		downloadUpdate: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateDownload),
+		installUpdate: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationUpdateInstall),
+		onUpdateStatusChanged: (listener) => {
+			const handler = (_event, status) => listener(status);
+			electron.ipcRenderer.on(IPC_CHANNELS.applicationUpdateStatusChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationUpdateStatusChanged, handler);
+		},
 		getSettings: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsGet),
 		updateSettings: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationSettingsUpdate, input),
 		onSettingsChanged: (listener) => {
@@ -88,6 +103,7 @@ var desktopWorkspaceApi = {
 		selectRestoreFile: () => electron.ipcRenderer.invoke(IPC_CHANNELS.backupSelectRestore),
 		restore: (selectionId) => electron.ipcRenderer.invoke(IPC_CHANNELS.backupRestore, selectionId),
 		openDataDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryOpen),
+		chooseDataDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.dataDirectoryChoose),
 		openBackupDirectory: () => electron.ipcRenderer.invoke(IPC_CHANNELS.backupDirectoryOpen),
 		exportDiagnostics: () => electron.ipcRenderer.invoke(IPC_CHANNELS.diagnosticExport),
 		exportAllMarkdown: () => electron.ipcRenderer.invoke(IPC_CHANNELS.markdownExportAll),
