@@ -2,7 +2,7 @@
  * 主窗口与辅助窗口管理。
  * 所有窗口都通过该模块创建，确保导航限制、安全参数与状态恢复保持一致。
  */
-import { app, BrowserWindow, screen, type Rectangle } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen, type Rectangle } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -12,7 +12,7 @@ import {
   type MainWindowCloseAction,
 } from '@shared/ipc'
 import type { ItemDetail } from '@shared/items'
-import type { ApplicationSettingsSnapshot } from '@shared/settings'
+import type { ApplicationSettings, ApplicationSettingsSnapshot } from '@shared/settings'
 import type { UpdateStickyWindowInput } from '@shared/stickyWindows'
 import { resolveApplicationIconPath } from '../app/icon'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
@@ -57,6 +57,9 @@ export class WindowManager {
   }
 
   createMainWindow() {
+    const applicationSettings = this.settingsService.getApplicationSettings()
+    // 原生 Mica 必须先读取应用主题，避免窗口创建时短暂使用错误的明暗材质。
+    nativeTheme.themeSource = applicationSettings.theme
     const savedState = this.settingsService.getMainWindowState()
     const defaultBounds = { x: 0, y: 0, width: 1200, height: 760 }
     const restoredBounds = this.ensureVisibleBounds(
@@ -79,6 +82,8 @@ export class WindowManager {
       },
       true,
     )
+    this.mainWindow.setBackgroundColor('#00000000')
+    this.applyTranslucentSidebar(applicationSettings.translucentSidebar)
     this.loadRenderer(this.mainWindow)
     this.mainWindow.on('maximize', this.notifyMainWindowMaximizedState)
     this.mainWindow.on('unmaximize', this.notifyMainWindowMaximizedState)
@@ -133,6 +138,25 @@ export class WindowManager {
       return
     }
     dispatch()
+  }
+
+  /** 同步原生窗口主题与侧边栏材质，确保标题栏和内容外壳使用相同明暗状态。 */
+  applyApplicationAppearance(
+    settings: Pick<ApplicationSettings, 'theme' | 'translucentSidebar'>,
+  ) {
+    nativeTheme.themeSource = settings.theme
+    this.applyTranslucentSidebar(settings.translucentSidebar)
+  }
+
+  /** 为主窗口应用系统背景材质，内容区域仍由渲染层决定是否不透明。 */
+  applyTranslucentSidebar(enabled: boolean) {
+    const mainWindow = this.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (process.platform === 'win32') {
+      mainWindow.setBackgroundMaterial(enabled ? 'mica' : 'none')
+      return
+    }
+    if (process.platform === 'darwin') mainWindow.setVibrancy(enabled ? 'sidebar' : null)
   }
 
   isMainWindowMaximized() {
@@ -284,6 +308,7 @@ export class WindowManager {
       if (!stickyWindow.isDestroyed()) stickyWindow.destroy()
     }
     this.stickyWindows.clear()
+    this.applyApplicationAppearance(snapshot.settings)
     this.broadcastSettingsChanged(snapshot)
     this.broadcast(IPC_CHANNELS.applicationDataRestored, null)
     this.restoreStickyWindows()

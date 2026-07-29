@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell } from "electron";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -5768,6 +5768,7 @@ var applicationSettingsSchema = object({
 		"light",
 		"dark"
 	]).optional(),
+	translucentSidebar: boolean().optional(),
 	quickCaptureShortcut: string().trim().min(3).max(100).optional(),
 	closeBehavior: _enum(["tray", "quit"]).optional(),
 	confirmBeforeClose: boolean().optional(),
@@ -5823,6 +5824,7 @@ function registerIpcHandlers(options) {
 		options.settingsService.updateApplicationSettings(applicationSettingsSchema.parse(input));
 		options.automaticBackupScheduler.refresh();
 		const snapshot = options.getSettingsSnapshot();
+		options.windowManager.applyApplicationAppearance(snapshot.settings);
 		options.windowManager.broadcastSettingsChanged(snapshot);
 		return snapshot;
 	});
@@ -7359,6 +7361,7 @@ var ApplicationSettingsService = class {
 		const stored = this.repository.get(SETTING_KEYS.application);
 		const defaults = {
 			theme: "system",
+			translucentSidebar: false,
 			quickCaptureShortcut: this.defaultShortcut,
 			closeBehavior: "tray",
 			confirmBeforeClose: this.confirmBeforeCloseByDefault,
@@ -7371,6 +7374,7 @@ var ApplicationSettingsService = class {
 		if (!isRecord(stored)) return defaults;
 		return {
 			theme: stored.theme === "system" || stored.theme === "light" || stored.theme === "dark" ? stored.theme : defaults.theme,
+			translucentSidebar: typeof stored.translucentSidebar === "boolean" ? stored.translucentSidebar : defaults.translucentSidebar,
 			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
 			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
 			confirmBeforeClose: typeof stored.confirmBeforeClose === "boolean" ? stored.confirmBeforeClose : defaults.confirmBeforeClose,
@@ -22621,6 +22625,8 @@ var WindowManager = class {
 		screen.on("display-metrics-changed", this.handleDisplayChange);
 	}
 	createMainWindow() {
+		const applicationSettings = this.settingsService.getApplicationSettings();
+		nativeTheme.themeSource = applicationSettings.theme;
 		const savedState = this.settingsService.getMainWindowState();
 		const defaultBounds = {
 			x: 0,
@@ -22639,6 +22645,8 @@ var WindowManager = class {
 			minWidth: 960,
 			minHeight: 640
 		}, true);
+		this.mainWindow.setBackgroundColor("#00000000");
+		this.applyTranslucentSidebar(applicationSettings.translucentSidebar);
 		this.loadRenderer(this.mainWindow);
 		this.mainWindow.on("maximize", this.notifyMainWindowMaximizedState);
 		this.mainWindow.on("unmaximize", this.notifyMainWindowMaximizedState);
@@ -22681,6 +22689,21 @@ var WindowManager = class {
 			return;
 		}
 		dispatch();
+	}
+	/** 同步原生窗口主题与侧边栏材质，确保标题栏和内容外壳使用相同明暗状态。 */
+	applyApplicationAppearance(settings) {
+		nativeTheme.themeSource = settings.theme;
+		this.applyTranslucentSidebar(settings.translucentSidebar);
+	}
+	/** 为主窗口应用系统背景材质，内容区域仍由渲染层决定是否不透明。 */
+	applyTranslucentSidebar(enabled) {
+		const mainWindow = this.mainWindow;
+		if (!mainWindow || mainWindow.isDestroyed()) return;
+		if (process.platform === "win32") {
+			mainWindow.setBackgroundMaterial(enabled ? "mica" : "none");
+			return;
+		}
+		if (process.platform === "darwin") mainWindow.setVibrancy(enabled ? "sidebar" : null);
 	}
 	isMainWindowMaximized() {
 		return this.mainWindow?.isMaximized() ?? false;
@@ -22807,6 +22830,7 @@ var WindowManager = class {
 		this.stickySaveTimers.clear();
 		for (const stickyWindow of this.stickyWindows.values()) if (!stickyWindow.isDestroyed()) stickyWindow.destroy();
 		this.stickyWindows.clear();
+		this.applyApplicationAppearance(snapshot.settings);
 		this.broadcastSettingsChanged(snapshot);
 		this.broadcast(IPC_CHANNELS.applicationDataRestored, null);
 		this.restoreStickyWindows();

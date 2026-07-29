@@ -8,6 +8,12 @@
   --dw-color-text-secondary: #6f7b8e;
   --dw-color-hover: #eef4ff;
   --dw-color-selected: #f3f7ff;
+  --dw-color-translucent-chrome: rgb(255 255 255 / 8%);
+  --dw-color-translucent-panel: rgb(248 248 250 / 20%);
+  --dw-color-translucent-surface: rgb(255 255 255 / 42%);
+  --dw-color-glass-highlight: rgb(255 255 255 / 34%);
+  --dw-color-glass-border: rgb(22 22 22 / 7%);
+
   --dw-radius: 8px;
   --dw-shadow: 0 8px 22px rgb(22 48 92 / 8%);
   font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
@@ -29,16 +35,22 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --dw-color-primary: #6f9cff;
-  --dw-color-surface: #1d2430;
-  --dw-color-surface-muted: #171e29;
-  --dw-color-canvas: #111720;
-  --dw-color-border: #313b49;
-  --dw-color-text: #edf2f8;
-  --dw-color-text-secondary: #9aa8ba;
-  --dw-color-hover: #26364e;
-  --dw-color-selected: #223552;
-  --dw-shadow: 0 10px 28px rgb(0 0 0 / 28%);
+  --dw-color-primary: #339cff;
+  --dw-color-surface: #181818;
+  --dw-color-surface-muted: #1e1e1e;
+  --dw-color-canvas: #151515;
+  --dw-color-border: #303030;
+  --dw-color-text: #f2f2f2;
+  --dw-color-text-secondary: #a1a1a1;
+  --dw-color-hover: #292929;
+  --dw-color-selected: #333333;
+  --dw-color-translucent-chrome: rgb(12 12 12 / 12%);
+  --dw-color-translucent-panel: rgb(20 20 20 / 24%);
+  --dw-color-translucent-surface: rgb(255 255 255 / 7%);
+  --dw-color-glass-highlight: rgb(255 255 255 / 6%);
+  --dw-color-glass-border: rgb(255 255 255 / 8%);
+
+  --dw-shadow: 0 10px 28px rgb(0 0 0 / 32%);
 }
 
 * {

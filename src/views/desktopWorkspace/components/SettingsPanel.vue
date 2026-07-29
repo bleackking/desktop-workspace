@@ -53,6 +53,15 @@
 
         <div class="setting-card">
           <div>
+            <strong>半透明侧边栏</strong>
+          </div>
+          <Switch
+            :checked="settings?.translucentSidebar"
+            @change="updateSetting({ translucentSidebar: Boolean($event) })"
+          />
+        </div>
+        <div class="setting-card">
+          <div>
             <strong>关闭主窗口时</strong>
             <span>
               {{

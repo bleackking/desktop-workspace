@@ -69,6 +69,7 @@ export class ApplicationSettingsService {
     const stored = this.repository.get(SETTING_KEYS.application)
     const defaults: ApplicationSettings = {
       theme: 'system',
+      translucentSidebar: false,
       quickCaptureShortcut: this.defaultShortcut,
       closeBehavior: 'tray',
       confirmBeforeClose: this.confirmBeforeCloseByDefault,
@@ -85,6 +86,10 @@ export class ApplicationSettingsService {
         stored.theme === 'system' || stored.theme === 'light' || stored.theme === 'dark'
           ? stored.theme
           : defaults.theme,
+      translucentSidebar:
+        typeof stored.translucentSidebar === 'boolean'
+          ? stored.translucentSidebar
+          : defaults.translucentSidebar,
       quickCaptureShortcut:
         typeof stored.quickCaptureShortcut === 'string' && stored.quickCaptureShortcut.trim()
           ? stored.quickCaptureShortcut

@@ -9,6 +9,7 @@ export type AutomaticBackupFrequency = 'daily' | 'weekly' | 'monthly'
 
 export interface ApplicationSettings {
   theme: ApplicationTheme
+  translucentSidebar: boolean
   quickCaptureShortcut: string
   closeBehavior: MainWindowCloseBehavior
   confirmBeforeClose: boolean

@@ -25,6 +25,9 @@ const interfaceFontFamily =
     : "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif"
 document.documentElement.dataset.platform = desktopPlatform
 const windowMode = computed(() => new URLSearchParams(window.location.search).get('window'))
+const isTranslucentSidebar = computed(
+  () => !windowMode.value && Boolean(applicationStore.settingsSnapshot?.settings.translucentSidebar),
+)
 const systemPrefersDark = ref(window.matchMedia('(prefers-color-scheme: dark)').matches)
 const waveConfig = { disabled: true }
 const isDarkTheme = computed(() => {
@@ -60,6 +63,15 @@ watch(
   isDarkTheme,
   (isDark) => {
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light'
+  },
+  { immediate: true },
+)
+
+watch(
+  isTranslucentSidebar,
+  (enabled) => {
+    // 仅主窗口启用半透明外壳，快速记录与桌面便签继续使用独立背景。
+    document.documentElement.dataset.translucentSidebar = enabled ? 'true' : 'false'
   },
   { immediate: true },
 )

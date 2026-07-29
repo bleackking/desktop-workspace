@@ -123,6 +123,7 @@ const snoozeReminderSchema = z
 const applicationSettingsSchema = z
   .object({
     theme: z.enum(['system', 'light', 'dark']).optional(),
+    translucentSidebar: z.boolean().optional(),
     quickCaptureShortcut: z.string().trim().min(3).max(100).optional(),
     closeBehavior: z.enum(['tray', 'quit']).optional(),
     confirmBeforeClose: z.boolean().optional(),
@@ -183,6 +184,7 @@ export function registerIpcHandlers(options: {
     options.settingsService.updateApplicationSettings(applicationSettingsSchema.parse(input))
     options.automaticBackupScheduler.refresh()
     const snapshot = options.getSettingsSnapshot()
+    options.windowManager.applyApplicationAppearance(snapshot.settings)
     options.windowManager.broadcastSettingsChanged(snapshot)
     return snapshot
   })
