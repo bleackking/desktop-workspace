@@ -71,7 +71,7 @@ jobs:
           retention-days: 14
 
   publish-github-release:
-    name: Publish GitHub release
+    name: Publish desktop release
     needs: build
     runs-on: ubuntu-latest
     env:
@@ -110,38 +110,95 @@ jobs:
             gh release create "${RELEASE_TAG}" release-artifacts/* --title "${RELEASE_TAG}" --generate-notes --repo "${GITHUB_REPOSITORY}"
           fi
 
-      - name: Stage update release
+      - name: Publish update files to server
         shell: bash
         env:
-          UPDATE_REPOSITORY: bleackking/tool-assistant-updates
-          GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
+          UPDATE_SERVER_HOST: ${{ secrets.UPDATE_SERVER_HOST }}
+          UPDATE_SERVER_PORT: ${{ secrets.UPDATE_SERVER_PORT }}
+          UPDATE_SERVER_USER: ${{ secrets.UPDATE_SERVER_USER }}
+          UPDATE_SERVER_SSH_PRIVATE_KEY: ${{ secrets.UPDATE_SERVER_SSH_PRIVATE_KEY }}
+          UPDATE_SERVER_ED25519_FINGERPRINT: 'SHA256:HZGQzHHn6RAhFM+tTTo/Z7mRMo3XUELoT46cPNm7PY0'
         run: |
-          # 更新仓库必须先创建草稿，避免客户端读取到尚未上传完整的版本。
-          if gh release view "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" > /dev/null 2>&1; then
-            if [[ "$(gh release view "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --json isDraft --jq '.isDraft')" != "true" ]]; then
-              echo "已存在同名正式 Release，拒绝覆盖发布。" >&2
-              exit 1
-            fi
-            gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${UPDATE_REPOSITORY}"
-          else
-            gh release create "${RELEASE_TAG}" release-artifacts/* --draft --title "${RELEASE_TAG}" --generate-notes --target main --repo "${UPDATE_REPOSITORY}"
+          set -euo pipefail
+
+          ssh_key_path="${RUNNER_TEMP}/desktop-update-server-key"
+          known_hosts_path="${RUNNER_TEMP}/desktop-update-known-hosts"
+          update_server_target="${UPDATE_SERVER_USER}@${UPDATE_SERVER_HOST}"
+
+          install -m 600 /dev/null "${ssh_key_path}"
+          printf '%s\n' "${UPDATE_SERVER_SSH_PRIVATE_KEY}" > "${ssh_key_path}"
+          ssh-keyscan -p "${UPDATE_SERVER_PORT}" -t ed25519 "${UPDATE_SERVER_HOST}" > "${known_hosts_path}"
+
+          scanned_fingerprint="$(ssh-keygen -lf "${known_hosts_path}" -E sha256 | awk 'NR == 1 { print $2 }')"
+          if [[ "${scanned_fingerprint}" != "${UPDATE_SERVER_ED25519_FINGERPRINT}" ]]; then
+            echo "更新服务器 SSH 主机指纹不匹配，已终止发布。" >&2
+            exit 1
           fi
 
-      - name: Verify staged update release
-        shell: bash
-        env:
-          UPDATE_REPOSITORY: bleackking/tool-assistant-updates
-          GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
-        run: |
-          mkdir -p release-verification
-          gh release download "${RELEASE_TAG}" --repo "${UPDATE_REPOSITORY}" --dir release-verification
-          node .github/scripts/verify-update-assets.mjs release-verification
+          ssh_options=(
+            -i "${ssh_key_path}"
+            -p "${UPDATE_SERVER_PORT}"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=${known_hosts_path}"
+          )
+          rsync_ssh="ssh -i ${ssh_key_path} -p ${UPDATE_SERVER_PORT} -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${known_hosts_path}"
 
-      - name: Publish update release
-        shell: bash
-        env:
-          UPDATE_REPOSITORY: bleackking/tool-assistant-updates
-          GH_TOKEN: ${{ secrets.UPDATES_REPOSITORY_TOKEN }}
-        run: |
-          # 只有草稿中的全部更新文件回读校验通过后，才正式发布给客户端。
-          gh release edit "${RELEASE_TAG}" --draft=false --repo "${UPDATE_REPOSITORY}"
+          ssh "${ssh_options[@]}" "${update_server_target}" \
+            "test -w /var/www/desktop-updates/win && test -w /var/www/desktop-updates/macos"
+
+          # 先上传安装包，最后替换版本描述文件，避免客户端读取到尚未完整上传的版本。
+          rsync --archive --checksum --delay-updates --ignore-missing-args \
+            -e "${rsync_ssh}" \
+            release-artifacts/*.exe \
+            release-artifacts/*.exe.blockmap \
+            "${update_server_target}:/var/www/desktop-updates/win/"
+          rsync --archive --checksum --delay-updates --ignore-missing-args \
+            -e "${rsync_ssh}" \
+            release-artifacts/*.dmg \
+            release-artifacts/*.zip \
+            release-artifacts/*.zip.blockmap \
+            "${update_server_target}:/var/www/desktop-updates/macos/"
+          rsync --archive --checksum \
+            -e "${rsync_ssh}" \
+            release-artifacts/latest.yml \
+            "${update_server_target}:/var/www/desktop-updates/win/latest.yml"
+          rsync --archive --checksum \
+            -e "${rsync_ssh}" \
+            release-artifacts/latest-mac.yml \
+            "${update_server_target}:/var/www/desktop-updates/macos/latest-mac.yml"
+
+          # 每个平台仅保留最近三个版本；latest 文件始终保留。
+          ssh "${ssh_options[@]}" "${update_server_target}" 'bash -s' <<'REMOTE_SCRIPT'
+          set -euo pipefail
+
+          cleanup_platform() {
+            local directory="$1"
+            local platform="$2"
+            local remove_count
+            local version
+            local index
+            local -a versions
+
+            mapfile -t versions < <(
+              find "${directory}" -maxdepth 1 -type f -printf '%f\n' |
+                sed -nE "s/^Desktop-Workspace-(.+)-${platform}-.+$/\1/p" |
+                sort -Vu
+            )
+
+            remove_count=$((${#versions[@]} - 3))
+            if ((remove_count <= 0)); then
+              return
+            fi
+
+            for ((index = 0; index < remove_count; index++)); do
+              version="${versions[index]}"
+              find "${directory}" -maxdepth 1 -type f \
+                -name "Desktop-Workspace-${version}-${platform}-*" -delete
+            done
+          }
+
+          cleanup_platform /var/www/desktop-updates/win win
+          cleanup_platform /var/www/desktop-updates/macos mac
+          REMOTE_SCRIPT
