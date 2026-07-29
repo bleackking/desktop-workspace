@@ -80,6 +80,8 @@ export class WindowManager {
       true,
     )
     this.loadRenderer(this.mainWindow)
+    this.mainWindow.on('maximize', this.notifyMainWindowMaximizedState)
+    this.mainWindow.on('unmaximize', this.notifyMainWindowMaximizedState)
     if (savedState?.isMaximized) {
       this.mainWindow.once('ready-to-show', () => this.mainWindow?.maximize())
     }
@@ -131,6 +133,10 @@ export class WindowManager {
       return
     }
     dispatch()
+  }
+
+  isMainWindowMaximized() {
+    return this.mainWindow?.isMaximized() ?? false
   }
 
   async controlMainWindow(action: 'minimize' | 'toggle-maximize' | 'close') {
@@ -297,6 +303,13 @@ export class WindowManager {
     if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer)
     for (const timer of this.stickySaveTimers.values()) clearTimeout(timer)
     this.stickySaveTimers.clear()
+  }
+
+  /** 将系统级最大化变化同步到渲染进程，包括标题栏双击与系统菜单操作。 */
+  private readonly notifyMainWindowMaximizedState = () => {
+    const mainWindow = this.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send(IPC_CHANNELS.windowMaximizedChanged, mainWindow.isMaximized())
   }
 
   private readonly scheduleMainWindowStateSave = () => {

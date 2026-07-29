@@ -24,6 +24,8 @@ var IPC_CHANNELS = {
 	markdownExportItem: "data-safety:markdown:export-item",
 	externalOpen: "application:external:open",
 	windowControl: "window:control",
+	windowMaximizedStateGet: "window:maximized-state:get",
+	windowMaximizedChanged: "window:maximized:changed",
 	windowCloseRequested: "window:close-requested",
 	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
@@ -153,6 +155,12 @@ var desktopWorkspaceApi = {
 	},
 	windows: {
 		control: (action) => electron.ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
+		getIsMaximized: () => electron.ipcRenderer.invoke(IPC_CHANNELS.windowMaximizedStateGet),
+		onMaximizedChanged: (listener) => {
+			const handler = (_event, isMaximized) => listener(isMaximized);
+			electron.ipcRenderer.on(IPC_CHANNELS.windowMaximizedChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.windowMaximizedChanged, handler);
+		},
 		resolveClose: (decision) => electron.ipcRenderer.invoke(IPC_CHANNELS.windowCloseDecision, decision),
 		onCloseRequested: (listener) => {
 			const handler = (_event, defaultBehavior) => listener(defaultBehavior);

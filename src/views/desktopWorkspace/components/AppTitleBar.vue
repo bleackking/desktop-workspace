@@ -24,10 +24,17 @@
         :aria-label="isMaximized ? '还原窗口' : '最大化'"
         @click="handleWindowControl('toggle-maximize')"
       >
-        <CopyOutlined v-if="isMaximized" class="window-icon" /><BorderOutlined
-          v-else
-          class="window-icon"
-        />
+        <svg
+          v-if="isMaximized"
+          class="window-icon restore-window-icon"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M5.5 5V2.5h8v8H11" />
+          <rect x="2.5" y="5.5" width="8" height="8" rx="0.5" />
+        </svg>
+        <BorderOutlined v-else class="window-icon" />
       </button>
       <button
         type="button"
@@ -43,12 +50,23 @@
 
 <script setup lang="ts">
 /** 跨平台标题栏：macOS 使用原生交通灯，其他平台保留自定义窗口控制。 */
-import { ref } from 'vue'
-import { BorderOutlined, CloseOutlined, CopyOutlined, MinusOutlined } from '@antdv-next/icons'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { BorderOutlined, CloseOutlined, MinusOutlined } from '@antdv-next/icons'
 import type { WindowControlAction } from '@shared/ipc'
 
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const isMaximized = ref(false)
+let stopMaximizedStateListener: (() => void) | undefined
+
+onMounted(async () => {
+  if (isMacOS) return
+  stopMaximizedStateListener = window.desktopWorkspace.windows.onMaximizedChanged((value) => {
+    isMaximized.value = value
+  })
+  isMaximized.value = await window.desktopWorkspace.windows.getIsMaximized()
+})
+
+onBeforeUnmount(() => stopMaximizedStateListener?.())
 
 async function handleWindowControl(action: WindowControlAction) {
   const windowState = await window.desktopWorkspace.windows.control(action)
@@ -184,6 +202,15 @@ async function handleWindowControl(action: WindowControlAction) {
   color: currentColor;
   font-size: 16px;
   line-height: 1;
+}
+
+.restore-window-icon {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-linecap: square;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
 }
 
 @keyframes brand-title-roll {

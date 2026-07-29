@@ -189,6 +189,9 @@ export function registerIpcHandlers(options: {
   ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action: unknown) =>
     options.windowManager.controlMainWindow(windowControlSchema.parse(action)),
   )
+  ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, () =>
+    options.windowManager.isMainWindowMaximized(),
+  )
   ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture())
   ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input: unknown) => {
     const decision = mainWindowCloseDecisionSchema.parse(input)

@@ -5420,6 +5420,8 @@ var IPC_CHANNELS = {
 	markdownExportItem: "data-safety:markdown:export-item",
 	externalOpen: "application:external:open",
 	windowControl: "window:control",
+	windowMaximizedStateGet: "window:maximized-state:get",
+	windowMaximizedChanged: "window:maximized:changed",
 	windowCloseRequested: "window:close-requested",
 	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
@@ -5825,6 +5827,7 @@ function registerIpcHandlers(options) {
 		return snapshot;
 	});
 	ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action) => options.windowManager.controlMainWindow(windowControlSchema.parse(action)));
+	ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, () => options.windowManager.isMainWindowMaximized());
 	ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture());
 	ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input) => {
 		const decision = mainWindowCloseDecisionSchema.parse(input);
@@ -22637,6 +22640,8 @@ var WindowManager = class {
 			minHeight: 640
 		}, true);
 		this.loadRenderer(this.mainWindow);
+		this.mainWindow.on("maximize", this.notifyMainWindowMaximizedState);
+		this.mainWindow.on("unmaximize", this.notifyMainWindowMaximizedState);
 		if (savedState?.isMaximized) this.mainWindow.once("ready-to-show", () => this.mainWindow?.maximize());
 		this.mainWindow.on("move", this.scheduleMainWindowStateSave);
 		this.mainWindow.on("resize", this.scheduleMainWindowStateSave);
@@ -22676,6 +22681,9 @@ var WindowManager = class {
 			return;
 		}
 		dispatch();
+	}
+	isMainWindowMaximized() {
+		return this.mainWindow?.isMaximized() ?? false;
 	}
 	async controlMainWindow(action) {
 		const targetWindow = this.mainWindow;
@@ -22815,6 +22823,12 @@ var WindowManager = class {
 		for (const timer of this.stickySaveTimers.values()) clearTimeout(timer);
 		this.stickySaveTimers.clear();
 	}
+	/** 将系统级最大化变化同步到渲染进程，包括标题栏双击与系统菜单操作。 */
+	notifyMainWindowMaximizedState = () => {
+		const mainWindow = this.mainWindow;
+		if (!mainWindow || mainWindow.isDestroyed()) return;
+		mainWindow.webContents.send(IPC_CHANNELS.windowMaximizedChanged, mainWindow.isMaximized());
+	};
 	scheduleMainWindowStateSave = () => {
 		if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer);
 		this.mainWindowSaveTimer = setTimeout(() => this.saveMainWindowState(), 300);
