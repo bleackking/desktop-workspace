@@ -439,7 +439,7 @@ function handleShortcutBlur() {
   height: 100%;
   overflow: hidden;
   grid-column: span 2;
-  grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-columns: 168px minmax(0, 1fr);
   background: var(--dw-color-surface);
 }
 
@@ -448,14 +448,14 @@ function handleShortcutBlur() {
   min-height: 0;
   overflow-y: auto;
   flex-direction: column;
-  gap: 6px;
-  padding: 30px 16px;
+  gap: 2px;
+  padding: 24px 12px;
   border-right: 1px solid var(--dw-color-border);
   background: var(--dw-color-surface-muted);
 }
 
 .settings-groups p {
-  margin: 0 12px 16px;
+  margin: 0 10px 12px;
   color: var(--dw-color-text-secondary);
   font-size: 13px;
   font-weight: 650;
@@ -463,8 +463,8 @@ function handleShortcutBlur() {
 
 .settings-groups :deep(.ant-btn) {
   justify-content: flex-start;
-  height: 42px;
-  padding: 0 12px;
+  height: 40px;
+  padding: 0 10px;
   color: var(--dw-color-text-secondary);
   text-align: left;
 }
@@ -480,12 +480,19 @@ function handleShortcutBlur() {
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 42px clamp(32px, 6vw, 80px);
+  padding: 34px clamp(28px, 4vw, 64px);
   overscroll-behavior: contain;
 }
 
+.settings-content > * {
+  width: 100%;
+  max-width: 920px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
 .settings-content header {
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
 .settings-content h1 {
@@ -508,12 +515,13 @@ function handleShortcutBlur() {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 260px);
   align-items: center;
-  gap: 24px;
-  margin-top: 14px;
-  padding: 20px 22px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
-  background: var(--dw-color-surface);
+  gap: 20px;
+  margin-top: 0;
+  padding: 18px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--dw-color-border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .setting-card > div:first-child {
@@ -592,15 +600,15 @@ function handleShortcutBlur() {
 .status-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 
 .status-grid > div {
   display: grid;
   gap: 8px;
-  padding: 20px;
+  padding: 18px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--dw-color-surface-muted);
 }
 
@@ -618,9 +626,9 @@ function handleShortcutBlur() {
   display: grid;
   gap: 10px;
   margin-top: 18px;
-  padding: 22px;
+  padding: 18px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 .application-update {
@@ -629,9 +637,9 @@ function handleShortcutBlur() {
   align-items: center;
   gap: 20px;
   margin-top: 18px;
-  padding: 20px 22px;
+  padding: 18px 20px;
   border: 1px solid rgb(53 116 246 / 20%);
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgb(53 116 246 / 5%);
 
   div {
@@ -657,19 +665,20 @@ function handleShortcutBlur() {
 
 .settings-content :deep(.ant-alert) {
   margin-bottom: 16px;
+  padding: 14px 16px;
 }
 
 @media (max-width: 1040px) {
   .settings-panel {
-    grid-template-columns: 160px minmax(0, 1fr);
+    grid-template-columns: 152px minmax(0, 1fr);
   }
 
   .settings-content {
-    padding: 30px 26px;
+    padding: 28px 22px;
   }
 
   .setting-card {
-    grid-template-columns: minmax(0, 1fr) 200px;
+    grid-template-columns: minmax(0, 1fr) 190px;
   }
 }
 </style>

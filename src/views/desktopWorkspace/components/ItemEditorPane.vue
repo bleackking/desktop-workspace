@@ -15,24 +15,24 @@
         </Button>
         <div class="toolbar-actions">
           <Button
-            class="toolbar-button"
+            class="toolbar-icon-button"
             type="text"
             size="small"
             aria-label="导出 Markdown"
+            title="导出 Markdown"
             @click="exportCurrentMarkdown"
           >
             <DownloadOutlined />
-            <span>导出</span>
           </Button>
           <Button
-            class="toolbar-button"
+            class="toolbar-icon-button"
             type="text"
             size="small"
             aria-label="打开桌面便签"
+            title="打开桌面便签"
             @click="emit('openSticky')"
           >
             <PushpinOutlined />
-            <span>便签</span>
           </Button>
           <Button
             :class="['toolbar-icon-button', { active: item.isFavorite }]"
@@ -45,31 +45,15 @@
             <StarFilled v-if="item.isFavorite" />
             <StarOutlined v-else />
           </Button>
-          <Button
-            class="toolbar-icon-button"
-            type="text"
-            size="small"
-            :aria-label="item.status === 'archived' ? '取消归档' : '归档'"
-            :title="item.status === 'archived' ? '取消归档' : '归档'"
-            @click="
-              emit('update', {
-                status: item.status === 'archived' ? 'active' : 'archived',
-              })
-            "
+          <Dropdown
+            :menu="{ items: editorActionItems, onClick: handleEditorAction }"
+            :trigger="['click']"
+            placement="bottomRight"
           >
-            <InboxOutlined />
-          </Button>
-          <Button
-            class="toolbar-button delete-button"
-            danger
-            type="text"
-            size="small"
-            aria-label="删除"
-            @click="emit('remove')"
-          >
-            <DeleteOutlined />
-            <span>删除</span>
-          </Button>
+            <Button class="toolbar-icon-button" type="text" size="small" aria-label="更多操作">
+              <MoreOutlined />
+            </Button>
+          </Dropdown>
         </div>
       </header>
       <Input
@@ -80,17 +64,6 @@
         aria-label="条目标题"
         @update:value="emit('update', { title: $event })"
       />
-      <div class="type-row">
-        <label>类型</label>
-        <Select
-          :value="item.type"
-          :options="[
-            { value: 'note', label: '笔记' },
-            { value: 'todo', label: '待办' },
-          ]"
-          @change="emit('update', { type: $event as ItemDetail['type'] })"
-        />
-      </div>
       <section class="content-card">
         <div class="content-toolbar">
           <Segmented
@@ -121,83 +94,98 @@
           v-html="renderedContent"
         ></article>
       </section>
-      <section class="properties">
-        <header class="properties-heading">
-          <div>
-            <h2>整理信息</h2>
-            <p>通过分类与标签，让记录更容易查找和归档。</p>
-          </div>
-          <TagsOutlined aria-hidden="true" />
-        </header>
-        <div class="properties-grid">
-          <div class="property">
-            <label>分类</label>
-            <Select
-              :value="item.categoryId ?? undefined"
-              allow-clear
-              placeholder="未分类"
-              :options="
-                categories.map((category) => ({
-                  value: category.id,
-                  label: category.name,
-                }))
-              "
-              @change="emit('update', { categoryId: ($event ?? null) as string | null })"
-            />
-          </div>
-          <div class="property">
-            <label>标签</label>
-            <Select
-              mode="multiple"
-              :value="draftTagIds"
-              :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
-              placeholder="添加标签"
-              @change="handleTagsChange($event as string[])"
-              @blur="commitTagDraft"
-              @deselect="handleTagDeselect"
-              @open-change="handleTagSelectOpenChange"
-            />
-          </div>
-          <div class="property new-tag">
-            <label>新建标签</label>
-            <div class="new-tag-editor">
-              <Input
-                v-model:value="newTagName"
-                placeholder="输入标签名称"
-                @press-enter="handleCreateTag"
+      <div class="editor-side-column">
+        <div class="type-row">
+          <label>类型</label>
+          <Select
+            :value="item.type"
+            :options="[
+              { value: 'note', label: '笔记' },
+              { value: 'todo', label: '待办' },
+            ]"
+            @change="emit('update', { type: $event as ItemDetail['type'] })"
+          />
+        </div>
+        <section class="properties">
+          <header class="properties-heading">
+            <div>
+              <h2>整理信息</h2>
+              <p>通过分类与标签，让记录更容易查找和归档。</p>
+            </div>
+            <TagsOutlined aria-hidden="true" />
+          </header>
+          <div class="properties-grid">
+            <div class="property">
+              <label>分类</label>
+              <Select
+                :value="item.categoryId ?? undefined"
+                allow-clear
+                placeholder="未分类"
+                :options="
+                  categories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  }))
+                "
+                @change="emit('update', { categoryId: ($event ?? null) as string | null })"
               />
-              <Button @click="handleCreateTag">添加</Button>
+            </div>
+            <div class="property">
+              <label>标签</label>
+              <Select
+                mode="multiple"
+                :value="draftTagIds"
+                :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
+                placeholder="添加标签"
+                @change="handleTagsChange($event as string[])"
+                @blur="commitTagDraft"
+                @deselect="handleTagDeselect"
+                @open-change="handleTagSelectOpenChange"
+              />
+            </div>
+            <div class="property new-tag">
+              <label>新建标签</label>
+              <div class="new-tag-editor">
+                <Input
+                  v-model:value="newTagName"
+                  placeholder="输入标签名称"
+                  :maxlength="MAX_TAG_NAME_LENGTH"
+                  show-count
+                  @press-enter="handleCreateTag"
+                />
+                <Button :disabled="!newTagName.trim()" @click="handleCreateTag">添加</Button>
+              </div>
+            </div>
+            <div v-if="item.type === 'todo'" class="property">
+              <label>到期时间</label>
+              <DatePicker
+                :value="formatDueAt(item.dueAt)"
+                show-time
+                value-format="YYYY-MM-DDTHH:mm"
+                format="YYYY-MM-DD HH:mm"
+                placeholder="请选择到期时间"
+                @update:value="handleDueAt"
+              />
+            </div>
+            <div v-if="item.type === 'todo'" class="property">
+              <label>完成状态</label>
+              <Button
+                class="complete-button"
+                :class="{ completed: item.todoStatus === 'completed' }"
+                size="small"
+                @click="
+                  emit('update', {
+                    todoStatus: item.todoStatus === 'completed' ? 'pending' : 'completed',
+                  })
+                "
+              >
+                {{ item.todoStatus === 'completed' ? '已完成' : '未完成' }}
+              </Button>
             </div>
           </div>
-          <div v-if="item.type === 'todo'" class="property">
-            <label>到期时间</label>
-            <DatePicker
-              :value="formatDueAt(item.dueAt)"
-              show-time
-              value-format="YYYY-MM-DDTHH:mm"
-              format="YYYY-MM-DD HH:mm"
-              placeholder="请选择到期时间"
-              @update:value="handleDueAt"
-            />
-          </div>
-          <div v-if="item.type === 'todo'" class="property">
-            <label>完成状态</label>
-            <Button
-              class="complete-button"
-              :class="{ completed: item.todoStatus === 'completed' }"
-              size="small"
-              @click="
-                emit('update', {
-                  todoStatus: item.todoStatus === 'completed' ? 'pending' : 'completed',
-                })
-              "
-            >
-              {{ item.todoStatus === 'completed' ? '已完成' : '未完成' }}
-            </Button>
-          </div>
-        </div>
-      </section>
-      <ReminderConfirmPanel :item-id="item.id" @created="emit('reminderCreated')" />
+        </section>
+        <ReminderConfirmPanel :item-id="item.id" @created="emit('reminderCreated')" />
+      </div>
       <footer class="editor-footer">
         <span>创建于 {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
         <span>字数：{{ item.content.replace(/\s/g, '').length }}</span>
@@ -212,9 +200,8 @@
 <script setup lang="ts">
 /** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
 import {
-  DeleteOutlined,
   DownloadOutlined,
-  InboxOutlined,
+  MoreOutlined,
   PushpinOutlined,
   StarFilled,
   StarOutlined,
@@ -222,7 +209,7 @@ import {
 } from '@antdv-next/icons'
 import type { Dayjs } from 'dayjs'
 import { computed, nextTick, ref, watch } from 'vue'
-import { Button, DatePicker, Empty, Input, Segmented, Select } from 'antdv-next'
+import { Button, DatePicker, Dropdown, Empty, Input, Segmented, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '@shared/items'
 import type { SaveState } from '@/composables/useItemAutoSave'
 import ReminderConfirmPanel from './ReminderConfirmPanel.vue'
@@ -247,6 +234,14 @@ type DatePickerValue = string | Dayjs | Dayjs[] | null
 const editorMode = ref<'edit' | 'preview'>('edit')
 const exportMessage = ref('')
 const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
+const MAX_TAG_NAME_LENGTH = 20
+// 编辑器次级操作统一放入更多菜单，避免危险操作与高频操作并列。
+const editorActionItems = computed(() => [
+  { key: 'archive', label: props.item?.status === 'archived' ? '取消归档' : '归档' },
+  { type: 'divider' as const },
+  { key: 'delete', label: '删除', danger: true },
+])
+
 watch(
   () => props.item?.id,
   () => {
@@ -281,6 +276,19 @@ watch(
 
 function handleContentChange(value: string | number | undefined) {
   emit('update', { content: String(value ?? '') })
+}
+
+/** 根据更多菜单中的操作更新当前条目，删除操作仍沿用原有确认流程。 */
+function handleEditorAction({ key }: { key: string }) {
+  const currentItem = props.item
+  if (!currentItem) return
+
+  if (key === 'archive') {
+    emit('update', { status: currentItem.status === 'archived' ? 'active' : 'archived' })
+    return
+  }
+
+  if (key === 'delete') emit('remove')
 }
 
 function handleTagsChange(tagIds: string[]) {
@@ -359,40 +367,45 @@ function handleDueAt(value: DatePickerValue) {
 }
 
 .editor-content {
-  display: flex;
+  display: grid;
   min-height: 0;
   height: 100%;
   box-sizing: border-box;
-  flex-direction: column;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  grid-auto-rows: min-content;
+  align-content: start;
+  column-gap: 24px;
+  row-gap: 0;
   overflow-y: auto;
-  padding: 28px;
+  padding: 22px;
   background: var(--dw-color-surface);
 }
 
 .editor-toolbar {
   position: sticky;
-  top: -28px;
+  top: -22px;
   z-index: 2;
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
   justify-content: space-between;
-  min-height: 60px;
-  gap: 16px;
-  padding: 28px 0 14px;
+  min-height: 52px;
+  gap: 12px;
+  padding: 22px 0 12px;
   border-bottom: 1px solid var(--dw-color-border);
   background: var(--dw-color-surface);
 }
 
 .status-pill {
   display: inline-flex;
-  height: 32px;
+  height: 28px;
   align-items: center;
   gap: 7px;
-  padding-inline: 11px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 999px;
+  padding-inline: 4px;
+  border: 0;
+  border-radius: 6px;
   color: var(--dw-color-text-secondary);
-  background: var(--dw-color-surface-muted);
+  background: transparent;
   font-size: 12px;
 }
 
@@ -430,11 +443,7 @@ function handleDueAt(value: DatePickerValue) {
 .toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
-  background: var(--dw-color-surface-muted);
+  gap: 4px;
 }
 
 .toolbar-actions :deep(.ant-btn) {
@@ -465,28 +474,28 @@ function handleDueAt(value: DatePickerValue) {
 
 .editor-title {
   width: 100%;
-  margin-top: 24px;
+  grid-column: 1 / -1;
+  margin-top: 20px;
   padding: 2px 0 10px;
   color: var(--dw-color-text);
   background: transparent;
-  font-size: 31px;
-  font-weight: 750;
+  font-size: 28px;
+  font-weight: 700;
 }
 
 .type-row,
 .property {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-columns: 78px minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .type-row {
-  margin-top: 18px;
-  padding: 12px 14px;
+  padding: 14px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
-  background: var(--dw-color-surface-muted);
+  border-radius: 8px;
+  background: var(--dw-color-surface);
 }
 
 .type-row label,
@@ -497,11 +506,13 @@ function handleDueAt(value: DatePickerValue) {
 }
 
 .content-card {
+  grid-column: 1;
+  grid-row: 3;
   margin-top: 20px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 14px;
-  background: var(--dw-color-surface-muted);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .editor-textarea {
@@ -595,20 +606,19 @@ function handleDueAt(value: DatePickerValue) {
 
 .properties {
   display: grid;
-  gap: 18px;
-  margin-top: 20px;
-  padding: 18px;
+  gap: 14px;
+  padding: 16px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 14px;
-  background: var(--dw-color-surface-muted);
+  border-radius: 8px;
+  background: var(--dw-color-surface);
 }
 
 .properties-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 14px;
+  gap: 12px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--dw-color-border);
 }
 
@@ -636,11 +646,11 @@ function handleDueAt(value: DatePickerValue) {
 
 .properties-grid {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .property {
-  min-height: 40px;
+  min-height: 36px;
 }
 
 .new-tag-editor {
@@ -648,6 +658,11 @@ function handleDueAt(value: DatePickerValue) {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+
+.new-tag {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
 }
 
 .new-tag-editor :deep(.ant-input),
@@ -669,11 +684,26 @@ function handleDueAt(value: DatePickerValue) {
   background: var(--dw-color-hover);
 }
 
+.editor-side-column {
+  display: grid;
+  grid-column: 2;
+  grid-row: 3;
+  align-self: start;
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.editor-side-column :deep(.reminder-panel) {
+  margin-top: 0;
+}
+
 .editor-footer {
   display: flex;
   flex: 0 0 auto;
+  grid-column: 1;
+  grid-row: 6;
   justify-content: space-between;
-  margin: 18px 4px 4px;
+  margin: 18px 0 4px;
   padding-top: 16px;
   border-top: 1px solid var(--dw-color-border);
   color: var(--dw-color-text-secondary);
@@ -686,20 +716,40 @@ function handleDueAt(value: DatePickerValue) {
   place-items: center;
 }
 
+@media (max-width: 1280px) {
+  .editor-content {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .content-card {
+    order: 1;
+  }
+
+  .editor-side-column {
+    order: 2;
+    align-self: stretch;
+  }
+
+  .editor-footer {
+    order: 3;
+  }
+}
+
 @media (max-width: 1040px) {
   .editor-content {
-    padding: 22px 18px;
+    padding: 18px;
   }
 
   .editor-toolbar {
-    top: -22px;
+    top: -18px;
     gap: 10px;
-    padding: 22px 0 10px;
+    padding: 18px 0 10px;
   }
 
   .editor-title {
     margin-top: 20px;
-    font-size: 26px;
+    font-size: 24px;
   }
 
   .type-row,
@@ -708,18 +758,8 @@ function handleDueAt(value: DatePickerValue) {
     gap: 8px;
   }
 
-  .content-card,
   .properties {
     padding: 14px;
-  }
-
-  .toolbar-button > span:last-child {
-    display: none;
-  }
-
-  .toolbar-actions :deep(.toolbar-button) {
-    width: 32px;
-    padding-inline: 0;
   }
 }
 </style>

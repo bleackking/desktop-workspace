@@ -5,8 +5,9 @@
         <p class="eyebrow">桌面工作台</p>
         <h1>{{ title }}</h1>
       </div>
-      <Button type="primary" shape="circle" aria-label="新建条目" @click="emit('create')">
-        ＋
+      <Button class="create-button" type="primary" aria-label="新建条目" @click="emit('create')">
+        <PlusOutlined />
+        <span>新建</span>
       </Button>
     </header>
     <Input
@@ -110,6 +111,7 @@
 
 <script setup lang="ts">
 /** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
+import { PlusOutlined } from '@antdv-next/icons'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button, Empty, Input } from 'antdv-next'
 import type { ItemSummary } from '@shared/items'
@@ -161,7 +163,7 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 <style scoped lang="scss">
 .list-pane {
   min-width: 0;
-  padding: 28px 24px;
+  padding: 22px 18px;
   border-right: 1px solid var(--dw-color-border);
   background: #f8fafc;
 }
@@ -170,23 +172,32 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   align-items: center;
   justify-content: space-between;
 }
+.create-button {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 13px;
+}
 .eyebrow {
   margin: 0 0 4px;
   color: #8a96a7;
-  font-size: 13px;
+  font-size: 12px;
 }
 .list-header h1 {
   margin: 0;
   color: var(--dw-color-text);
-  font-size: 27px;
+  font-size: 24px;
 }
 .search-input {
-  margin-top: 22px;
+  margin-top: 18px;
 }
 .result-count {
-  margin: 16px 0 9px;
+  margin: 12px 0 8px;
   color: #8995a6;
-  font-size: 13px;
+  font-size: 12px;
 }
 .reminder-agenda {
   display: grid;
@@ -280,9 +291,9 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   display: flex;
   align-items: flex-start;
   width: 100%;
-  gap: 13px;
+  gap: 10px;
   height: auto;
-  padding: 15px;
+  padding: 13px 12px;
   border: 1px solid transparent !important;
   border-bottom: 1px solid #edf0f4 !important;
   border-radius: 0;
@@ -312,6 +323,9 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 .item-row.selected {
   background: #f3f7ff;
 }
+.item-row.selected {
+  box-shadow: inset 3px 0 0 var(--dw-color-primary);
+}
 .todo-checkbox {
   display: grid;
   width: 20px;
@@ -330,8 +344,8 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 }
 .note-icon {
   color: #8795a8;
-  font-size: 21px;
-  line-height: 21px;
+  font-size: 18px;
+  line-height: 20px;
 }
 .item-content {
   display: grid;
@@ -346,12 +360,12 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   white-space: nowrap;
 }
 .item-title {
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
 }
 .item-preview {
   color: #748197;
-  font-size: 13px;
+  font-size: 12px;
 }
 .item-title mark,
 .item-preview mark {
@@ -362,14 +376,14 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 }
 .item-meta {
   color: #9aa5b4;
-  font-size: 12px;
+  font-size: 11px;
 }
 .row-actions {
   display: grid;
   justify-items: end;
-  gap: 8px;
+  gap: 6px;
   color: #9aa5b4;
-  font-size: 12px;
+  font-size: 11px;
 }
 .favorite {
   color: #f3a900;
@@ -384,10 +398,10 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 }
 @media (max-width: 1040px) {
   .list-pane {
-    padding: 22px 18px;
+    padding: 18px 14px;
   }
   .list-header h1 {
-    font-size: 24px;
+    font-size: 22px;
   }
   .item-row {
     gap: 10px;

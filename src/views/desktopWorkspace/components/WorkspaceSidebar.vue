@@ -87,15 +87,15 @@ const navigationItems: {
   min-height: 0;
   overflow: hidden;
   flex-direction: column;
-  padding: 21px 18px 30px;
+  padding: 18px 14px 20px;
   border-right: 1px solid var(--dw-color-border);
-  background: linear-gradient(150deg, var(--dw-color-canvas), var(--dw-color-surface) 70%);
+  background: var(--dw-color-surface-muted);
 }
 
 .navigation {
   display: grid;
   flex: 0 0 auto;
-  gap: 8px;
+  gap: 4px;
 }
 
 .navigation-item,
@@ -133,18 +133,18 @@ const navigationItems: {
 .navigation-item {
   position: relative;
   justify-content: flex-start;
-  gap: 18px;
-  height: 55px;
-  padding: 0 22px;
-  border-radius: 10px;
-  font-size: 18px;
+  gap: 12px;
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .navigation-icon {
-  width: 22px;
+  width: 20px;
   color: var(--dw-color-text-secondary);
-  font-size: 20px;
+  font-size: 18px;
   text-align: center;
 }
 
@@ -163,10 +163,10 @@ const navigationItems: {
 
 .navigation-item.active::after {
   position: absolute;
-  top: 7px;
+  top: 8px;
   right: 0;
-  width: 4px;
-  height: 41px;
+  width: 3px;
+  height: 30px;
   content: '';
   border-radius: 5px 0 0 5px;
   background: var(--dw-color-primary);
@@ -175,41 +175,41 @@ const navigationItems: {
 .category-panel {
   flex: 1 1 auto;
   min-height: 0;
-  margin-top: 40px;
-  padding: 0 14px;
+  margin-top: 28px;
+  padding: 0 9px;
   overflow-y: auto;
 }
 
 .category-heading {
-  margin-bottom: 13px;
+  margin-bottom: 8px;
   color: var(--dw-color-text-secondary);
-  font-size: 16px;
+  font-size: 13px;
 }
 
 .category-item {
   justify-content: flex-start;
-  gap: 14px;
-  height: 45px;
-  padding: 0 7px;
+  gap: 11px;
+  height: 38px;
+  padding: 0 8px;
   border-radius: 8px;
-  font-size: 17px;
+  font-size: 14px;
 }
 
 .category-item i {
-  width: 12px;
-  height: 12px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
 }
 
 .settings-button {
-  flex: 0 0 50px;
+  flex: 0 0 44px;
   justify-content: flex-start;
-  gap: 17px;
-  height: 50px;
-  margin-top: 16px;
-  padding: 0 15px;
+  gap: 12px;
+  height: 44px;
+  margin-top: 12px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: 17px;
+  font-size: 14px;
 }
 
 .settings-button.active {
@@ -218,27 +218,25 @@ const navigationItems: {
 
 @media (max-width: 1040px) {
   .sidebar {
-    padding: 18px 12px 24px;
+    padding: 16px 12px 18px;
   }
 
   .navigation-item {
-    gap: 12px;
-    padding: 0 14px;
-    font-size: 16px;
+    padding: 0 12px;
+    font-size: 14px;
   }
 
   .category-panel {
-    margin-top: 26px;
-    padding: 0 8px;
+    margin-top: 24px;
   }
 
   .category-item {
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .settings-button {
-    padding: 0 10px;
-    font-size: 15px;
+    padding: 0 12px;
+    font-size: 14px;
   }
 }
 </style>

@@ -404,40 +404,45 @@ onMounted(loadStatus)
 <style scoped lang="scss">
 .data-safety-settings {
   display: grid;
-  gap: 14px;
+  gap: 0;
 }
 
 .data-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 24px;
-  padding: 20px 22px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
-  background: var(--dw-color-surface);
+  gap: 20px;
+  padding: 18px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--dw-color-border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .card-copy {
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: 4px;
 }
 
 .card-copy strong {
   color: var(--dw-color-text);
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .card-copy span {
   color: var(--dw-color-text-secondary);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .card-copy code {
+  width: fit-content;
+  padding: 3px 6px;
   overflow-wrap: anywhere;
-  color: var(--dw-color-primary);
+  border-radius: 4px;
+  color: var(--dw-color-text-secondary);
+  background: var(--dw-color-surface-muted);
   font-size: 12px;
 }
 
@@ -450,7 +455,7 @@ onMounted(loadStatus)
 
 .automatic-backup-controls {
   display: grid;
-  grid-template-columns: minmax(120px, 150px) minmax(120px, 150px) auto;
+  grid-template-columns: minmax(120px, 140px) minmax(96px, 120px) auto;
   align-items: center;
   gap: 10px;
 }

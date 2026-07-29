@@ -10,13 +10,19 @@
     <div class="reminder-field">
       <label><ThunderboltOutlined />智能解析</label>
       <div class="natural-input">
-        <Input
+        <Input.TextArea
           v-model:value="reminderText"
           placeholder="例如：明天下午三点提醒我跟进"
-          @press-enter="parseReminder"
-        /><Button type="primary" ghost :loading="isParsing" @click="parseReminder">解析</Button>
+          :auto-size="{ minRows: 2 }"
+          allow-clear
+          @keydown="handleReminderKeydown"
+        />
+        <div class="natural-input-actions">
+          <small>支持换行，Ctrl / ⌘ + Enter 解析</small>
+          <Button type="primary" ghost :loading="isParsing" @click="parseReminder">解析</Button>
+        </div>
       </div>
-      <small>输入后按回车即可解析，确认候选时间后再创建提醒。</small>
+      <small>确认候选时间后再创建提醒。</small>
     </div>
     <div v-if="parseResult" class="parse-result">
       <p class="parse-title">{{ parseResult.title || '提醒事项' }}</p>
@@ -169,6 +175,13 @@ async function parseReminder() {
   }
 }
 
+/** 保留回车换行，仅在用户使用组合键时快速触发解析。 */
+function handleReminderKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.key !== 'Enter' || (!event.ctrlKey && !event.metaKey)) return
+  event.preventDefault()
+  void parseReminder()
+}
+
 function selectParsedTime(value: string) {
   selectedAt.value = value
   manualAt.value = toLocalDateTime(value)
@@ -291,34 +304,30 @@ watch(
 <style scoped lang="scss">
 .reminder-panel {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   margin-top: 20px;
-  padding: 20px;
+  padding: 16px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 14px;
-  background: linear-gradient(
-    145deg,
-    var(--dw-color-surface-muted),
-    color-mix(in srgb, var(--dw-color-surface) 88%, var(--dw-color-primary))
-  );
+  border-radius: 8px;
+  background: var(--dw-color-surface);
 }
 
 .panel-heading {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .panel-icon {
   display: grid;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   place-items: center;
-  border-radius: 11px;
+  border-radius: 8px;
   color: var(--dw-color-primary);
   background: color-mix(in srgb, var(--dw-color-primary) 12%, transparent);
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .panel-heading h3,
@@ -340,11 +349,11 @@ watch(
 
 .reminder-field {
   display: grid;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
-  background: var(--dw-color-surface);
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .reminder-field label {
@@ -367,8 +376,22 @@ watch(
 
 .natural-input {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+
+.natural-input-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.natural-input-actions small {
+  min-width: 0;
+}
+
+.natural-input-actions :deep(.ant-btn) {
+  flex: 0 0 auto;
 }
 
 .natural-input :deep(.ant-input),
@@ -377,10 +400,16 @@ watch(
   color: var(--dw-color-text);
   background: var(--dw-color-surface-muted);
 }
+
+.natural-input :deep(textarea.ant-input) {
+  line-height: 1.6;
+  resize: none;
+}
+
 .parse-result {
-  padding: 14px;
+  padding: 12px;
   border: 1px solid color-mix(in srgb, var(--dw-color-primary) 22%, var(--dw-color-border));
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--dw-color-primary) 8%, var(--dw-color-surface));
 }
 
@@ -409,7 +438,7 @@ watch(
 }
 
 .candidate {
-  border-radius: 999px;
+  border-radius: 6px;
   font-size: 12px;
 }
 
@@ -422,9 +451,9 @@ watch(
 .recurring-rules {
   display: grid;
   gap: 10px;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--dw-color-surface);
 }
 
@@ -466,6 +495,8 @@ watch(
 
 .manual-row {
   grid-template-columns: minmax(0, 1fr);
+  padding-top: 12px;
+  border-top: 1px solid var(--dw-color-border);
 }
 
 .manual-row :deep(.ant-picker) {
@@ -479,7 +510,7 @@ watch(
 
 .reminder-footer :deep(.ant-btn) {
   width: 100%;
-  height: 40px;
+  height: 36px;
   font-weight: 650;
 }
 

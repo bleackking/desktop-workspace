@@ -292,12 +292,15 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  grid-template-columns: clamp(200px, 20vw, 280px) minmax(300px, 0.9fr) minmax(360px, 1.2fr);
+  grid-template-columns:
+    clamp(216px, 15vw, 232px)
+    clamp(320px, 23vw, 360px)
+    minmax(0, 1fr);
 }
 
 @media (max-width: 1040px) {
   .workspace-content {
-    grid-template-columns: 200px minmax(280px, 340px) minmax(0, 1fr);
+    grid-template-columns: 208px 320px minmax(0, 1fr);
   }
 }
 </style>
