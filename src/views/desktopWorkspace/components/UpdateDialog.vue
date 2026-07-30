@@ -38,6 +38,16 @@
         </div>
       </div>
 
+      <section v-if="updateStatus.availableVersion" class="release-notes-panel">
+        <h3>本次更新内容</h3>
+        <article
+          class="release-notes-content"
+          aria-label="本次更新内容"
+          @click="handleReleaseNotesLink"
+          v-html="renderedReleaseNotes"
+        ></article>
+      </section>
+
       <div v-if="updateStatus.phase === 'downloading'" class="download-progress">
         <div class="progress-heading">
           <span>下载进度</span>
@@ -89,6 +99,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CheckCircleFilled, CloudDownloadOutlined } from '@antdv-next/icons'
 import { Button, Modal, Progress, type ModalProps } from 'antdv-next'
 import type { ApplicationUpdateStatus } from '@shared/ipc'
+import { isSafeExternalUrl, renderMarkdown } from '@/utils/markdown'
 
 const updateStatus = ref<ApplicationUpdateStatus>({
   phase: 'idle',
@@ -99,6 +110,9 @@ const isStartingDownload = ref(false)
 const isRetrying = ref(false)
 const hasStartedDownload = ref(false)
 const progressPercent = computed(() => Math.round(updateStatus.value.progressPercent ?? 0))
+const renderedReleaseNotes = computed(() =>
+  renderMarkdown(updateStatus.value.releaseNotes?.trim() || '本次更新暂未提供详细说明。'),
+)
 const canDismiss = computed(() => updateStatus.value.phase !== 'downloading')
 const isVisible = computed(() => {
   if (isDismissed.value) return false
@@ -160,6 +174,17 @@ function applyUpdateStatus(status: ApplicationUpdateStatus) {
 function handleStatusChanged(status: ApplicationUpdateStatus) {
   hasReceivedUpdateStatusEvent = true
   applyUpdateStatus(status)
+}
+
+async function handleReleaseNotesLink(event: MouseEvent) {
+  const target = event.target as HTMLElement
+  const anchor = target.closest('a')
+  const href = anchor?.getAttribute('href') ?? ''
+  if (!anchor) return
+  event.preventDefault()
+  if (isSafeExternalUrl(href)) {
+    await window.desktopWorkspace.app.openExternal(href)
+  }
 }
 
 function handleDismiss() {
@@ -293,6 +318,75 @@ h2 {
 .version-arrow {
   color: #4b80ed;
   font-size: 18px;
+}
+
+.release-notes-panel {
+  width: 100%;
+  margin-top: 18px;
+  overflow: hidden;
+  border: 1px solid var(--dw-color-border);
+  border-radius: 12px;
+  background: var(--dw-color-surface-muted);
+  text-align: left;
+
+  > h3 {
+    margin: 0;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--dw-color-border);
+    color: var(--dw-color-text);
+    font-size: 14px;
+    font-weight: 700;
+  }
+}
+
+.release-notes-content {
+  max-height: 220px;
+  padding: 14px 16px;
+  overflow: auto;
+  color: var(--dw-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+
+  :deep(h1),
+  :deep(h2),
+  :deep(h3) {
+    margin: 16px 0 8px;
+    color: var(--dw-color-text);
+    font-size: 14px;
+  }
+
+  :deep(h1:first-child),
+  :deep(h2:first-child),
+  :deep(h3:first-child),
+  :deep(p:first-child) {
+    margin-top: 0;
+  }
+
+  :deep(p),
+  :deep(ul),
+  :deep(ol) {
+    margin: 8px 0;
+  }
+
+  :deep(ul),
+  :deep(ol) {
+    padding-left: 22px;
+  }
+
+  :deep(a) {
+    color: #3574f6;
+  }
+
+  :deep(table) {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  :deep(th),
+  :deep(td) {
+    padding: 6px 8px;
+    border: 1px solid var(--dw-color-border);
+  }
 }
 
 .download-progress {

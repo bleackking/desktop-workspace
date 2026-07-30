@@ -22942,7 +22942,8 @@ var WindowManager = class {
 				preload: path.join(__dirname, "preload.cjs"),
 				nodeIntegration: false,
 				contextIsolation: true,
-				sandbox: true
+				sandbox: true,
+				devTools: !app.isPackaged
 			}
 		});
 		window.once("ready-to-show", () => window.show());

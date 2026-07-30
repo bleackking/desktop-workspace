@@ -127,6 +127,7 @@ export interface ApplicationUpdateStatus {
   phase: ApplicationUpdatePhase
   currentVersion: string
   availableVersion?: string
+  releaseNotes?: string
   progressPercent?: number
   transferredBytes?: number
   totalBytes?: number

@@ -9,6 +9,18 @@ import type { LocalLogger } from '../logging/localLogger'
 
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 
+/** 只提取目标新版本的更新日志，避免跨多个历史版本累计展示。 */
+function resolveTargetReleaseNotes(updateInfo: UpdateInfo) {
+  if (typeof updateInfo.releaseNotes === 'string') {
+    return updateInfo.releaseNotes.trim() || undefined
+  }
+
+  const targetReleaseNotes = updateInfo.releaseNotes?.find(
+    (releaseNote) => releaseNote.version === updateInfo.version,
+  )?.note
+  return targetReleaseNotes?.trim() || undefined
+}
+
 export class ApplicationUpdateService {
   private updateCheckTimer: ReturnType<typeof setInterval> | undefined
   private status: ApplicationUpdateStatus = {
@@ -118,6 +130,7 @@ export class ApplicationUpdateService {
     this.updateStatus({
       phase: 'available',
       availableVersion: updateInfo.version,
+      releaseNotes: resolveTargetReleaseNotes(updateInfo),
       progressPercent: undefined,
       transferredBytes: undefined,
       totalBytes: undefined,
@@ -130,6 +143,7 @@ export class ApplicationUpdateService {
     this.updateStatus({
       phase: 'not-available',
       availableVersion: undefined,
+      releaseNotes: undefined,
       progressPercent: undefined,
       transferredBytes: undefined,
       totalBytes: undefined,

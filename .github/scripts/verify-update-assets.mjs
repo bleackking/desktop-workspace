@@ -32,6 +32,7 @@ async function verifyManifest(manifestName) {
   const manifestContent = readFileSync(manifestPath, 'utf8')
   const primaryPath = readRootValue(manifestContent, 'path', manifestName)
   const primarySha512 = readRootValue(manifestContent, 'sha512', manifestName)
+  assertReleaseNotes(manifestContent, manifestName)
   const entries = readFileEntries(manifestContent, manifestName)
   const primaryEntry = entries.find((entry) => entry.url === primaryPath)
 
@@ -57,6 +58,27 @@ function readRootValue(manifestContent, key, manifestName) {
     throw new Error(`${manifestName} 缺少根节点 ${key}。`)
   }
   return normalizeScalar(match[1])
+}
+
+function assertReleaseNotes(manifestContent, manifestName) {
+  const lines = manifestContent.split(/\r?\n/)
+  const releaseNotesIndex = lines.findIndex((line) => /^releaseNotes:\s*/.test(line))
+  if (releaseNotesIndex < 0) {
+    throw new Error(`${manifestName} 缺少当前版本的更新日志。`)
+  }
+
+  const rootLine = lines[releaseNotesIndex].match(/^releaseNotes:\s*(.*)$/)
+  const inlineValue = normalizeScalar(rootLine?.[1] ?? '')
+  if (inlineValue && !/^[>|][+-]?$/.test(inlineValue)) return
+
+  const blockLines = []
+  for (const line of lines.slice(releaseNotesIndex + 1)) {
+    if (!/^\s/.test(line)) break
+    blockLines.push(line)
+  }
+  if (!blockLines.join('\n').trim()) {
+    throw new Error(`${manifestName} 的当前版本更新日志为空。`)
+  }
 }
 
 function readFileEntries(manifestContent, manifestName) {

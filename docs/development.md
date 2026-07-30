@@ -1,6 +1,6 @@
 # Desktop Workspace 开发指南
 
-本文面向维护 Desktop Workspace `1.3.7` 的开发者。
+本文面向维护 Desktop Workspace `1.4.1` 的开发者。
 
 ## 环境准备
 
@@ -110,7 +110,10 @@ Desktop-Workspace-{version}-{os}-{arch}.{ext}
 
 发布前应同步：
 
-- `README.md` 中的当前版本与最近更新。
-- `docs/release-notes/` 中的版本说明。
+- `docs/release-notes/<version>.md` 中的当前版本说明；该文件是应用更新弹窗和 GitHub Release 的唯一日志来源。
 - `docs/known-issues.md` 的适用版本和限制。
 - 涉及数据或网络行为时的隐私、备份、升级和回滚文档。
+
+版本说明面向最终用户，只记录用户可感知的新功能、体验优化、问题修复、安全性变化和兼容性说明；不要写入构建流程、发布校验、代码结构、状态监听顺序等内部实现细节。
+
+`README.md` 只介绍项目能力和使用入口，不再维护版本更新内容。构建脚本会按 `package.json` 的版本号读取对应日志；文件缺失或内容为空时，安装包发布会直接停止。

@@ -103,11 +103,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          release_version="${RELEASE_TAG#v}"
+          release_notes_path="docs/release-notes/${release_version}.md"
+          if [[ ! -s "${release_notes_path}" ]]; then
+            echo "缺少当前版本更新日志：${release_notes_path}" >&2
+            exit 1
+          fi
+
           # 同名 Release 仅用于重新运行当前工作流时覆盖对应构建产物。
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${RELEASE_TAG}" \
+              --notes-file "${release_notes_path}" \
+              --repo "${GITHUB_REPOSITORY}"
           else
-            gh release create "${RELEASE_TAG}" release-artifacts/* --title "${RELEASE_TAG}" --generate-notes --repo "${GITHUB_REPOSITORY}"
+            gh release create "${RELEASE_TAG}" release-artifacts/* \
+              --title "${RELEASE_TAG}" \
+              --notes-file "${release_notes_path}" \
+              --repo "${GITHUB_REPOSITORY}"
           fi
 
       - name: Publish update files to server
