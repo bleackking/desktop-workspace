@@ -465,6 +465,8 @@ export class WindowManager {
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
+        // 正式安装包关闭开发者工具，开发环境仍保留必要的调试能力。
+        devTools: !app.isPackaged,
       },
     })
 
