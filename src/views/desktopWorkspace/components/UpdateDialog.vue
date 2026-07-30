@@ -141,6 +141,7 @@ const modalStyles: ModalProps['styles'] = {
   footer: { margin: 0, padding: '24px 28px 28px', background: 'var(--dw-color-surface)' },
 }
 let removeUpdateStatusListener: (() => void) | undefined
+let hasReceivedUpdateStatusEvent = false
 
 function formatBytes(value?: number) {
   if (!value || value < 0) return ''
@@ -150,10 +151,15 @@ function formatBytes(value?: number) {
   return `${amount >= 10 || unitIndex === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[unitIndex]}`
 }
 
-function handleStatusChanged(status: ApplicationUpdateStatus) {
+function applyUpdateStatus(status: ApplicationUpdateStatus) {
   updateStatus.value = status
   if (status.phase === 'available' && !hasStartedDownload.value) isDismissed.value = false
   if (status.phase === 'downloaded') hasStartedDownload.value = false
+}
+
+function handleStatusChanged(status: ApplicationUpdateStatus) {
+  hasReceivedUpdateStatusEvent = true
+  applyUpdateStatus(status)
 }
 
 function handleDismiss() {
@@ -186,8 +192,10 @@ async function handleInstall() {
 }
 
 onMounted(async () => {
-  updateStatus.value = await window.desktopWorkspace.app.getUpdateStatus()
   removeUpdateStatusListener = window.desktopWorkspace.app.onUpdateStatusChanged(handleStatusChanged)
+  const initialStatus = await window.desktopWorkspace.app.getUpdateStatus()
+  // 读取快照期间若已收到实时事件，以事件状态为准，避免较旧快照覆盖最新状态。
+  if (!hasReceivedUpdateStatusEvent) applyUpdateStatus(initialStatus)
 })
 
 onBeforeUnmount(() => {
