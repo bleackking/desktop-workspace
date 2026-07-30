@@ -1,6 +1,7 @@
 <template>
   <ConfigProvider :locale="zhCN" :theme="themeConfig" :wave="waveConfig">
-    <QuickCaptureWindow v-if="windowMode === 'quick-capture'" />
+    <ReminderAlertWindow v-if="windowMode === 'reminder-alert'" />
+    <QuickCaptureWindow v-else-if="windowMode === 'quick-capture'" />
     <StickyNoteWindow v-else-if="windowMode === 'sticky'" />
     <DesktopWorkspace v-else />
   </ConfigProvider>
@@ -12,6 +13,7 @@ import { ConfigProvider, theme as antdTheme } from 'antdv-next'
 import zhCN from 'antdv-next/locale/zh_CN'
 import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
+import ReminderAlertWindow from './app/components/ReminderAlertWindow.vue'
 import QuickCaptureWindow from './app/components/QuickCaptureWindow.vue'
 import StickyNoteWindow from './app/components/StickyNoteWindow.vue'
 import { useApplicationStore } from './stores/application'
@@ -25,6 +27,7 @@ const interfaceFontFamily =
     : "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif"
 document.documentElement.dataset.platform = desktopPlatform
 const windowMode = computed(() => new URLSearchParams(window.location.search).get('window'))
+document.documentElement.dataset.windowMode = windowMode.value ?? 'main'
 const isTranslucentSidebar = computed(
   () => !windowMode.value && Boolean(applicationStore.settingsSnapshot?.settings.translucentSidebar),
 )

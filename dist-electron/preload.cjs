@@ -54,6 +54,9 @@ var IPC_CHANNELS = {
 	reminderComplete: "reminders:complete",
 	reminderDismiss: "reminders:dismiss",
 	reminderSnooze: "reminders:snooze",
+	reminderAlertGet: "reminders:alert:get",
+	reminderAlertChanged: "reminders:alert:changed",
+	reminderAlertClose: "reminders:alert:close",
 	reminderRulesList: "reminders:rules:list",
 	reminderRecurringAction: "reminders:recurring:action"
 };
@@ -142,6 +145,13 @@ var desktopWorkspaceApi = {
 		complete: (instanceId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderComplete, instanceId),
 		dismiss: (instanceId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderDismiss, instanceId),
 		snooze: (instanceId, minutes) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes),
+		getAlert: () => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderAlertGet),
+		onAlertChanged: (listener) => {
+			const handler = (_event, payload) => listener(payload);
+			electron.ipcRenderer.on(IPC_CHANNELS.reminderAlertChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.reminderAlertChanged, handler);
+		},
+		closeAlert: () => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderAlertClose),
 		listRules: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderRulesList, itemId),
 		updateRecurring: (ruleId, action) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderRecurringAction, ruleId, action)
 	},

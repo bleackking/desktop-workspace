@@ -8,6 +8,11 @@ export type ReminderInstanceStatus =
   'scheduled' | 'fired' | 'completed' | 'dismissed' | 'snoozed' | 'cancelled' | 'missed'
 export type ReminderConfidence = 'high' | 'medium' | 'low'
 
+export interface ReminderAlertPayload {
+  instanceId: string
+  title: string
+}
+
 export interface RecurrenceRule {
   frequency: 'daily' | 'weekly' | 'monthly'
   interval: number

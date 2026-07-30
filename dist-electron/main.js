@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell } from "electron";
+import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell } from "electron";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -5450,6 +5450,9 @@ var IPC_CHANNELS = {
 	reminderComplete: "reminders:complete",
 	reminderDismiss: "reminders:dismiss",
 	reminderSnooze: "reminders:snooze",
+	reminderAlertGet: "reminders:alert:get",
+	reminderAlertChanged: "reminders:alert:changed",
+	reminderAlertClose: "reminders:alert:close",
 	reminderRulesList: "reminders:rules:list",
 	reminderRecurringAction: "reminders:recurring:action"
 };
@@ -5890,8 +5893,16 @@ function registerIpcHandlers(options) {
 		options.reminderScheduler.rescan();
 		return reminder;
 	});
-	ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId) => options.reminderService.complete(idSchema.parse(instanceId)));
-	ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId) => options.reminderService.dismiss(idSchema.parse(instanceId)));
+	ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId) => {
+		options.reminderService.complete(idSchema.parse(instanceId));
+		options.reminderScheduler.rescan();
+	});
+	ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId) => {
+		options.reminderService.dismiss(idSchema.parse(instanceId));
+		options.reminderScheduler.rescan();
+	});
+	ipcMain.handle(IPC_CHANNELS.reminderAlertGet, (event) => options.windowManager.getReminderAlertByWebContents(event.sender.id));
+	ipcMain.handle(IPC_CHANNELS.reminderAlertClose, (event) => options.windowManager.closeReminderAlertByWebContents(event.sender.id));
 	ipcMain.handle(IPC_CHANNELS.reminderRulesList, (_event, itemId) => options.reminderService.listRules(idSchema.parse(itemId)));
 	ipcMain.handle(IPC_CHANNELS.reminderRecurringAction, (_event, ruleId, action) => {
 		const rule = options.reminderService.updateRecurring(idSchema.parse(ruleId), recurringReminderActionSchema.parse(action));
@@ -5996,39 +6007,16 @@ var LocalLogger = class {
 //#endregion
 //#region electron/main/notifications/reminderNotifier.ts
 /**
-* 系统提醒通知适配器。
-* 操作按钮在不支持的平台会自动降级，用户仍可在应用内处理提醒。
+* 自定义提醒浮窗适配器。
+* 到期提醒统一交由应用窗口展示，避免受系统通知样式与操作能力限制。
 */
-function createReminderNotifier(reminderService, getScheduler, windowManager, settingsService) {
+function createReminderNotifier(windowManager, settingsService) {
 	return (title, instanceId) => {
-		if (!Notification.isSupported()) return;
-		const notification = new Notification({
-			title: "桌面工作台提醒",
-			body: title,
-			silent: !settingsService.getApplicationSettings().notificationSound,
-			actions: [
-				{
-					type: "button",
-					text: "完成"
-				},
-				{
-					type: "button",
-					text: "稍后 10 分钟"
-				},
-				{
-					type: "button",
-					text: "忽略"
-				}
-			]
+		if (settingsService.getApplicationSettings().notificationSound) shell.beep();
+		windowManager.openReminderAlert({
+			instanceId,
+			title
 		});
-		notification.on("click", () => windowManager.showMainWindow());
-		notification.on("action", (_event, index) => {
-			if (index === 0) reminderService.complete(instanceId);
-			if (index === 1) reminderService.snooze(instanceId, 10);
-			if (index === 2) reminderService.dismiss(instanceId);
-			getScheduler()?.rescan();
-		});
-		notification.show();
 	};
 }
 //#endregion
@@ -22611,6 +22599,10 @@ function resolveTrayIconPath() {
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
 var rendererEntry = path.join(__dirname, "../dist/index.html");
+var REMINDER_ALERT_WIDTH = 440;
+var REMINDER_ALERT_HEIGHT = 294;
+var REMINDER_ALERT_MARGIN = 18;
+var REMINDER_ALERT_GAP = 12;
 function intersectsVisibleArea(bounds, workArea) {
 	const intersectionWidth = Math.max(0, Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x));
 	const intersectionHeight = Math.max(0, Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y));
@@ -22623,6 +22615,7 @@ var WindowManager = class {
 	mainWindow;
 	quickCaptureWindow;
 	stickyWindows = /* @__PURE__ */ new Map();
+	reminderAlertWindows = /* @__PURE__ */ new Map();
 	stickySaveTimers = /* @__PURE__ */ new Map();
 	mainWindowSaveTimer;
 	isCloseConfirmationPending = false;
@@ -22768,6 +22761,56 @@ var WindowManager = class {
 	hideQuickCapture() {
 		this.quickCaptureWindow?.hide();
 	}
+	openReminderAlert(payload) {
+		const activeAlert = this.reminderAlertWindows.get(payload.instanceId);
+		if (activeAlert && !activeAlert.window.isDestroyed()) {
+			activeAlert.payload = payload;
+			activeAlert.window.webContents.send(IPC_CHANNELS.reminderAlertChanged, payload);
+			activeAlert.window.showInactive();
+			return;
+		}
+		const reminderWindow = this.createWindow({
+			width: REMINDER_ALERT_WIDTH,
+			height: REMINDER_ALERT_HEIGHT,
+			minWidth: REMINDER_ALERT_WIDTH,
+			minHeight: REMINDER_ALERT_HEIGHT,
+			maxWidth: REMINDER_ALERT_WIDTH,
+			maxHeight: REMINDER_ALERT_HEIGHT,
+			resizable: false,
+			minimizable: false,
+			maximizable: false,
+			fullscreenable: false,
+			alwaysOnTop: true,
+			skipTaskbar: true,
+			transparent: true,
+			backgroundColor: "#00000000",
+			hasShadow: false
+		}, false, true);
+		reminderWindow.setAlwaysOnTop(true, "floating");
+		this.reminderAlertWindows.set(payload.instanceId, {
+			payload,
+			window: reminderWindow
+		});
+		this.repositionReminderAlerts();
+		reminderWindow.webContents.once("did-finish-load", () => {
+			if (!reminderWindow.isDestroyed()) reminderWindow.webContents.send(IPC_CHANNELS.reminderAlertChanged, payload);
+		});
+		this.loadRenderer(reminderWindow, { window: "reminder-alert" });
+		reminderWindow.on("closed", () => {
+			if (this.reminderAlertWindows.get(payload.instanceId)?.window === reminderWindow) this.reminderAlertWindows.delete(payload.instanceId);
+			this.repositionReminderAlerts();
+		});
+	}
+	getReminderAlertByWebContents(webContentsId) {
+		for (const alert of this.reminderAlertWindows.values()) if (!alert.window.isDestroyed() && alert.window.webContents.id === webContentsId) return alert.payload;
+		return null;
+	}
+	closeReminderAlertByWebContents(webContentsId) {
+		for (const alert of this.reminderAlertWindows.values()) if (!alert.window.isDestroyed() && alert.window.webContents.id === webContentsId) {
+			alert.window.close();
+			return;
+		}
+	}
 	openSticky(itemId) {
 		const existingWindow = this.stickyWindows.get(itemId);
 		if (existingWindow) {
@@ -22842,6 +22885,8 @@ var WindowManager = class {
 		this.stickySaveTimers.clear();
 		for (const stickyWindow of this.stickyWindows.values()) if (!stickyWindow.isDestroyed()) stickyWindow.destroy();
 		this.stickyWindows.clear();
+		for (const alert of this.reminderAlertWindows.values()) if (!alert.window.isDestroyed()) alert.window.destroy();
+		this.reminderAlertWindows.clear();
 		this.applyApplicationAppearance(snapshot.settings);
 		this.broadcastSettingsChanged(snapshot);
 		this.broadcast(IPC_CHANNELS.applicationDataRestored, null);
@@ -22916,7 +22961,21 @@ var WindowManager = class {
 				this.saveStickyWindowState(itemId, stickyWindow, true);
 			}
 		}
+		this.repositionReminderAlerts();
 	};
+	repositionReminderAlerts() {
+		const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+		const activeWindows = [...this.reminderAlertWindows.values()].map((alert) => alert.window).filter((window) => !window.isDestroyed()).reverse();
+		const availableHeight = workArea.height - REMINDER_ALERT_MARGIN * 2;
+		const alertsPerColumn = Math.max(1, Math.floor((availableHeight + REMINDER_ALERT_GAP) / 306));
+		activeWindows.forEach((window, index) => {
+			const columnIndex = Math.floor(index / alertsPerColumn);
+			const rowIndex = index % alertsPerColumn;
+			const x = workArea.x + workArea.width - REMINDER_ALERT_WIDTH - REMINDER_ALERT_MARGIN - columnIndex * 452;
+			const y = workArea.y + workArea.height - REMINDER_ALERT_HEIGHT - REMINDER_ALERT_MARGIN - rowIndex * 306;
+			window.setPosition(Math.round(x), Math.round(y), false);
+		});
+	}
 	ensureVisibleBounds(requestedBounds, fallbackSize, useRequestedPosition = true) {
 		const displays = screen.getAllDisplays();
 		if (useRequestedPosition && displays.some((display) => intersectsVisibleArea(requestedBounds, display.workArea))) return requestedBounds;
@@ -22935,7 +22994,7 @@ var WindowManager = class {
 			if (!window.isDestroyed() && window.webContents.id !== excludedWebContentsId) window.webContents.send(channel, payload);
 		});
 	}
-	createWindow(options, useNativeMacOSTitleBar = false) {
+	createWindow(options, useNativeMacOSTitleBar = false, showInactive = false) {
 		const platformWindowOptions = process.platform === "darwin" && useNativeMacOSTitleBar ? {
 			frame: true,
 			titleBarStyle: "hiddenInset",
@@ -22945,11 +23004,11 @@ var WindowManager = class {
 			}
 		} : { frame: false };
 		const window = new BrowserWindow({
-			...options,
-			...platformWindowOptions,
 			show: false,
 			backgroundColor: "#f7f9fd",
 			icon: resolveApplicationIconPath(),
+			...options,
+			...platformWindowOptions,
 			webPreferences: {
 				preload: path.join(__dirname, "preload.cjs"),
 				nodeIntegration: false,
@@ -22958,7 +23017,10 @@ var WindowManager = class {
 				devTools: !app.isPackaged
 			}
 		});
-		window.once("ready-to-show", () => window.show());
+		window.once("ready-to-show", () => {
+			if (showInactive) window.showInactive();
+			else window.show();
+		});
 		window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 		window.webContents.on("will-navigate", (event, url) => {
 			if (url !== window.webContents.getURL()) event.preventDefault();
@@ -22976,12 +23038,17 @@ var WindowManager = class {
 	}
 };
 //#endregion
+//#region electron/main/app/applicationIdentity.ts
+/** 系统菜单、通知与应用信息统一使用的产品名称。 */
+var APPLICATION_NAME = "桌面工作台";
+/** Windows 安装快捷方式与系统通知关联使用的稳定应用标识。 */
+var WINDOWS_APP_USER_MODEL_ID = "com.desktop.workspace";
+//#endregion
 //#region electron/main/app/applicationMenu.ts
 /**
 * macOS 原生应用菜单与程序坞菜单。
 * 菜单动作统一交给窗口管理器转发，避免菜单层直接依赖渲染进程状态。
 */
-var APPLICATION_NAME = "桌面工作台";
 function configureMacOSApplicationMenus(windowManager) {
 	if (process.platform !== "darwin") return;
 	const dispatch = (action) => {
@@ -23123,7 +23190,6 @@ function createTray(windowManager, quitApplication) {
 * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
 */
 var DEFAULT_QUICK_CAPTURE_SHORTCUT = process.platform === "darwin" ? "Command+Option+Space" : "Control+Alt+Space";
-var WINDOWS_APP_USER_MODEL_ID = "com.desktop.workspace";
 /** 保持托盘实例的强引用，避免被垃圾回收后从系统通知区域消失。 */
 var tray;
 function startDesktopApplication() {
@@ -23131,6 +23197,7 @@ function startDesktopApplication() {
 		app.quit();
 		return;
 	}
+	app.setName(APPLICATION_NAME);
 	if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
 	const defaultUserDataPath = app.getPath("userData");
 	const appDataPath = app.getPath("appData");
@@ -23184,7 +23251,7 @@ function startDesktopApplication() {
 		}, prepareForShutdown);
 		configureMacOSApplicationMenus(windowManager);
 		settingsService.initializeShortcut();
-		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours", logger);
+		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours", logger);
 		const getSettingsSnapshot = () => ({
 			settings: settingsService?.getApplicationSettings() ?? {
 				theme: "system",
@@ -23202,7 +23269,7 @@ function startDesktopApplication() {
 				registered: false,
 				errorMessage: "全局快捷键尚未初始化。"
 			},
-			notificationAvailable: Notification.isSupported(),
+			notificationAvailable: true,
 			applicationVersion: app.getVersion(),
 			databasePath: database.getHealth().path
 		});

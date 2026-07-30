@@ -4,9 +4,8 @@
  */
 import { app, Menu, type MenuItemConstructorOptions } from 'electron'
 import type { ApplicationMenuAction } from '@shared/ipc'
+import { APPLICATION_NAME } from './applicationIdentity'
 import type { WindowManager } from '../windows/windowManager'
-
-const APPLICATION_NAME = '桌面工作台'
 
 export function configureMacOSApplicationMenus(windowManager: WindowManager) {
   if (process.platform !== 'darwin') return

@@ -21,6 +21,7 @@ import type {
 } from '@shared/items'
 import type {
   CreateReminderInput,
+  ReminderAlertPayload,
   ParseReminderInput,
   ReminderAgendaEntry,
   ReminderAgendaQuery,
@@ -90,6 +91,9 @@ export const IPC_CHANNELS = {
   reminderComplete: 'reminders:complete',
   reminderDismiss: 'reminders:dismiss',
   reminderSnooze: 'reminders:snooze',
+  reminderAlertGet: 'reminders:alert:get',
+  reminderAlertChanged: 'reminders:alert:changed',
+  reminderAlertClose: 'reminders:alert:close',
   reminderRulesList: 'reminders:rules:list',
   reminderRecurringAction: 'reminders:recurring:action',
 } as const
@@ -186,6 +190,9 @@ export interface DesktopWorkspaceApi {
     complete: (instanceId: string) => Promise<void>
     dismiss: (instanceId: string) => Promise<void>
     snooze: (instanceId: string, minutes: number) => Promise<ReminderInstance | null>
+    getAlert: () => Promise<ReminderAlertPayload | null>
+    onAlertChanged: (listener: (payload: ReminderAlertPayload) => void) => () => void
+    closeAlert: () => Promise<void>
     listRules: (itemId: string) => Promise<ReminderRule[]>
     updateRecurring: (
       ruleId: string,

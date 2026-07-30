@@ -93,6 +93,16 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     dismiss: (instanceId) => ipcRenderer.invoke(IPC_CHANNELS.reminderDismiss, instanceId),
     snooze: (instanceId, minutes) =>
       ipcRenderer.invoke(IPC_CHANNELS.reminderSnooze, instanceId, minutes),
+    getAlert: () => ipcRenderer.invoke(IPC_CHANNELS.reminderAlertGet),
+    onAlertChanged: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        payload: Parameters<typeof listener>[0],
+      ) => listener(payload)
+      ipcRenderer.on(IPC_CHANNELS.reminderAlertChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.reminderAlertChanged, handler)
+    },
+    closeAlert: () => ipcRenderer.invoke(IPC_CHANNELS.reminderAlertClose),
     listRules: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.reminderRulesList, itemId),
     updateRecurring: (ruleId, action) =>
       ipcRenderer.invoke(IPC_CHANNELS.reminderRecurringAction, ruleId, action),

@@ -2,7 +2,7 @@
  * Electron 应用启动编排。
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
-import { app, dialog, Notification, type Tray } from 'electron'
+import { app, dialog, type Tray } from 'electron'
 import { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import { DataSafetyService } from '../backups/dataSafetyService'
 import { SqliteDatabase } from '../database/sqliteDatabase'
@@ -22,12 +22,12 @@ import { ReminderService } from '../services/reminderService'
 import { StickyWindowService } from '../services/stickyWindowService'
 import { ApplicationUpdateService } from '../updater/applicationUpdateService'
 import { WindowManager } from '../windows/windowManager'
+import { APPLICATION_NAME, WINDOWS_APP_USER_MODEL_ID } from './applicationIdentity'
 import { configureMacOSApplicationMenus } from './applicationMenu'
 import { createTray } from './tray'
 
 const DEFAULT_QUICK_CAPTURE_SHORTCUT =
   process.platform === 'darwin' ? 'Command+Option+Space' : 'Control+Alt+Space'
-const WINDOWS_APP_USER_MODEL_ID = 'com.desktop.workspace'
 
 /** 保持托盘实例的强引用，避免被垃圾回收后从系统通知区域消失。 */
 let tray: Tray | undefined
@@ -38,6 +38,7 @@ export function startDesktopApplication() {
     app.quit()
     return
   }
+  app.setName(APPLICATION_NAME)
 
   if (process.platform === 'win32') app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID)
 
@@ -114,12 +115,7 @@ export function startDesktopApplication() {
     configureMacOSApplicationMenus(windowManager)
     settingsService.initializeShortcut()
 
-    const notify = createReminderNotifier(
-      reminderService,
-      () => reminderScheduler,
-      windowManager,
-      settingsService,
-    )
+    const notify = createReminderNotifier(windowManager, settingsService)
     reminderScheduler = new ReminderScheduler(
       reminderService,
       notify,
@@ -143,7 +139,7 @@ export function startDesktopApplication() {
         registered: false,
         errorMessage: '全局快捷键尚未初始化。',
       },
-      notificationAvailable: Notification.isSupported(),
+      notificationAvailable: true,
       applicationVersion: app.getVersion(),
       databasePath: database.getHealth().path,
     })

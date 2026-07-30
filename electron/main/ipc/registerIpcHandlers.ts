@@ -277,11 +277,19 @@ export function registerIpcHandlers(options: {
     options.reminderScheduler.rescan()
     return reminder
   })
-  ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId: unknown) =>
-    options.reminderService.complete(idSchema.parse(instanceId)),
+  ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId: unknown) => {
+    options.reminderService.complete(idSchema.parse(instanceId))
+    options.reminderScheduler.rescan()
+  })
+  ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId: unknown) => {
+    options.reminderService.dismiss(idSchema.parse(instanceId))
+    options.reminderScheduler.rescan()
+  })
+  ipcMain.handle(IPC_CHANNELS.reminderAlertGet, (event) =>
+    options.windowManager.getReminderAlertByWebContents(event.sender.id),
   )
-  ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId: unknown) =>
-    options.reminderService.dismiss(idSchema.parse(instanceId)),
+  ipcMain.handle(IPC_CHANNELS.reminderAlertClose, (event) =>
+    options.windowManager.closeReminderAlertByWebContents(event.sender.id),
   )
   ipcMain.handle(IPC_CHANNELS.reminderRulesList, (_event, itemId: unknown) =>
     options.reminderService.listRules(idSchema.parse(itemId)),

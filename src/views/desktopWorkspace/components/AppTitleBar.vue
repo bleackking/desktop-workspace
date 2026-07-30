@@ -102,7 +102,7 @@ async function handleWindowControl(action: WindowControlAction) {
 }
 
 .title-bar.macos .brand-title {
-  width: 150px;
+  width: 190px;
 }
 
 .title-bar.macos .brand-title-track {
@@ -135,7 +135,7 @@ async function handleWindowControl(action: WindowControlAction) {
 
 .brand-title {
   display: block;
-  width: 180px;
+  width: 210px;
   height: 26px;
   overflow: hidden;
   line-height: 26px;
@@ -154,14 +154,15 @@ async function handleWindowControl(action: WindowControlAction) {
   white-space: nowrap;
 }
 
-/* 说明文字使用常规字重的楷体斜体，与软件名称形成清晰层级。 */
+/* 品牌副标题使用独立展示字体，正文与操作区域继续保持系统字体的可读性。 */
 .brand-title-track > span:nth-child(2) {
   color: var(--dw-color-text);
-  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
-  font-size: 16px;
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: 0.6px;
+  font-family: 'DW XiMai Xihuan', 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
+  font-size: 22px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  -webkit-text-stroke: 0.35px currentColor;
 }
 
 .window-controls {

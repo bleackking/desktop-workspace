@@ -1,6 +1,23 @@
 @import './styles/tokens.css';
 @import 'antdv-next/dist/reset.css';
 
+@font-face {
+  font-family: 'DW XiMai Xihuan';
+  src: url('/fonts/字制区喜脉喜欢体.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* 自定义提醒窗口由组件绘制完整外壳，原生窗口背景必须保持透明。 */
+html[data-window-mode='reminder-alert'],
+html[data-window-mode='reminder-alert'] body,
+html[data-window-mode='reminder-alert'] body #app {
+  overflow: hidden;
+  background: transparent;
+}
+
+
 /* 关闭组件库的波纹覆盖层，避免定制列表在点击时出现瞬态描边。 */
 .ant-wave {
   display: none !important;

@@ -12,6 +12,7 @@ import {
   type MainWindowCloseAction,
 } from '@shared/ipc'
 import type { ItemDetail } from '@shared/items'
+import type { ReminderAlertPayload } from '@shared/reminders'
 import type { ApplicationSettings, ApplicationSettingsSnapshot } from '@shared/settings'
 import type { UpdateStickyWindowInput } from '@shared/stickyWindows'
 import { resolveApplicationIconPath } from '../app/icon'
@@ -21,6 +22,16 @@ import type { StickyWindowService } from '../services/stickyWindowService'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const rendererEntry = path.join(__dirname, '../dist/index.html')
+
+const REMINDER_ALERT_WIDTH = 440
+const REMINDER_ALERT_HEIGHT = 294
+const REMINDER_ALERT_MARGIN = 18
+const REMINDER_ALERT_GAP = 12
+
+interface ReminderAlertWindow {
+  payload: ReminderAlertPayload
+  window: BrowserWindow
+}
 
 function intersectsVisibleArea(bounds: Rectangle, workArea: Rectangle) {
   const intersectionWidth = Math.max(
@@ -40,6 +51,7 @@ export class WindowManager {
   private mainWindow: BrowserWindow | undefined
   private quickCaptureWindow: BrowserWindow | undefined
   private readonly stickyWindows = new Map<string, BrowserWindow>()
+  private readonly reminderAlertWindows = new Map<string, ReminderAlertWindow>()
   private readonly stickySaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private mainWindowSaveTimer: ReturnType<typeof setTimeout> | undefined
   private isCloseConfirmationPending = false
@@ -217,6 +229,75 @@ export class WindowManager {
     this.quickCaptureWindow?.hide()
   }
 
+  openReminderAlert(payload: ReminderAlertPayload) {
+    const activeAlert = this.reminderAlertWindows.get(payload.instanceId)
+    if (activeAlert && !activeAlert.window.isDestroyed()) {
+      activeAlert.payload = payload
+      activeAlert.window.webContents.send(IPC_CHANNELS.reminderAlertChanged, payload)
+      activeAlert.window.showInactive()
+      return
+    }
+
+    const reminderWindow = this.createWindow(
+      {
+        width: REMINDER_ALERT_WIDTH,
+        height: REMINDER_ALERT_HEIGHT,
+        minWidth: REMINDER_ALERT_WIDTH,
+        minHeight: REMINDER_ALERT_HEIGHT,
+        maxWidth: REMINDER_ALERT_WIDTH,
+        maxHeight: REMINDER_ALERT_HEIGHT,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+      },
+      false,
+      true,
+    )
+    reminderWindow.setAlwaysOnTop(true, 'floating')
+    this.reminderAlertWindows.set(payload.instanceId, {
+      payload,
+      window: reminderWindow,
+    })
+    this.repositionReminderAlerts()
+    reminderWindow.webContents.once('did-finish-load', () => {
+      if (!reminderWindow.isDestroyed()) {
+        reminderWindow.webContents.send(IPC_CHANNELS.reminderAlertChanged, payload)
+      }
+    })
+    void this.loadRenderer(reminderWindow, { window: 'reminder-alert' })
+
+    reminderWindow.on('closed', () => {
+      if (this.reminderAlertWindows.get(payload.instanceId)?.window === reminderWindow) {
+        this.reminderAlertWindows.delete(payload.instanceId)
+      }
+      this.repositionReminderAlerts()
+    })
+  }
+
+  getReminderAlertByWebContents(webContentsId: number) {
+    for (const alert of this.reminderAlertWindows.values()) {
+      if (!alert.window.isDestroyed() && alert.window.webContents.id === webContentsId) {
+        return alert.payload
+      }
+    }
+    return null
+  }
+
+  closeReminderAlertByWebContents(webContentsId: number) {
+    for (const alert of this.reminderAlertWindows.values()) {
+      if (!alert.window.isDestroyed() && alert.window.webContents.id === webContentsId) {
+        alert.window.close()
+        return
+      }
+    }
+  }
+
   openSticky(itemId: string) {
     const existingWindow = this.stickyWindows.get(itemId)
     if (existingWindow) {
@@ -308,6 +389,10 @@ export class WindowManager {
       if (!stickyWindow.isDestroyed()) stickyWindow.destroy()
     }
     this.stickyWindows.clear()
+    for (const alert of this.reminderAlertWindows.values()) {
+      if (!alert.window.isDestroyed()) alert.window.destroy()
+    }
+    this.reminderAlertWindows.clear()
     this.applyApplicationAppearance(snapshot.settings)
     this.broadcastSettingsChanged(snapshot)
     this.broadcast(IPC_CHANNELS.applicationDataRestored, null)
@@ -405,6 +490,41 @@ export class WindowManager {
         this.saveStickyWindowState(itemId, stickyWindow, true)
       }
     }
+    this.repositionReminderAlerts()
+  }
+
+  private repositionReminderAlerts() {
+    const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const activeWindows = [...this.reminderAlertWindows.values()]
+      .map((alert) => alert.window)
+      .filter((window) => !window.isDestroyed())
+      .reverse()
+    const availableHeight = workArea.height - REMINDER_ALERT_MARGIN * 2
+    const alertsPerColumn = Math.max(
+      1,
+      Math.floor(
+        (availableHeight + REMINDER_ALERT_GAP) /
+          (REMINDER_ALERT_HEIGHT + REMINDER_ALERT_GAP),
+      ),
+    )
+
+    activeWindows.forEach((window, index) => {
+      const columnIndex = Math.floor(index / alertsPerColumn)
+      const rowIndex = index % alertsPerColumn
+      const x =
+        workArea.x +
+        workArea.width -
+        REMINDER_ALERT_WIDTH -
+        REMINDER_ALERT_MARGIN -
+        columnIndex * (REMINDER_ALERT_WIDTH + REMINDER_ALERT_GAP)
+      const y =
+        workArea.y +
+        workArea.height -
+        REMINDER_ALERT_HEIGHT -
+        REMINDER_ALERT_MARGIN -
+        rowIndex * (REMINDER_ALERT_HEIGHT + REMINDER_ALERT_GAP)
+      window.setPosition(Math.round(x), Math.round(y), false)
+    })
   }
 
   private ensureVisibleBounds(
@@ -445,6 +565,7 @@ export class WindowManager {
   private createWindow(
     options: Electron.BrowserWindowConstructorOptions,
     useNativeMacOSTitleBar = false,
+    showInactive = false,
   ) {
     const platformWindowOptions: Electron.BrowserWindowConstructorOptions =
       process.platform === 'darwin' && useNativeMacOSTitleBar
@@ -455,11 +576,11 @@ export class WindowManager {
           }
         : { frame: false }
     const window = new BrowserWindow({
-      ...options,
-      ...platformWindowOptions,
       show: false,
       backgroundColor: '#f7f9fd',
       icon: resolveApplicationIconPath(),
+      ...options,
+      ...platformWindowOptions,
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         nodeIntegration: false,
@@ -470,7 +591,10 @@ export class WindowManager {
       },
     })
 
-    window.once('ready-to-show', () => window.show())
+    window.once('ready-to-show', () => {
+      if (showInactive) window.showInactive()
+      else window.show()
+    })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.webContents.on('will-navigate', (event, url) => {
       if (url !== window.webContents.getURL()) event.preventDefault()

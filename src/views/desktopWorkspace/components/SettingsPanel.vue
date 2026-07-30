@@ -136,28 +136,28 @@
       <template v-else-if="activeGroup === 'notifications'">
         <header>
           <h1>通知与提醒</h1>
-          <p>控制系统通知声音，以及应用离线期间的错过提醒处理方式。</p>
+          <p>控制提醒浮窗的提示音，以及应用离线期间的错过提醒处理方式。</p>
         </header>
 
         <Alert
           v-if="snapshot && !snapshot.notificationAvailable"
           type="warning"
           show-icon
-          message="当前系统通知不可用"
-          description="提醒仍会保留在“今天”页面，请检查操作系统通知权限。"
+          message="当前提醒浮窗不可用"
+          description="提醒仍会保留在“今天”页面，请重新启动应用后再试。"
         />
         <Alert
           v-else
           type="success"
           show-icon
-          message="系统通知可用"
-          description="到期提醒会通过系统通知展示，并可在应用内继续处理。"
+          message="提醒浮窗已启用"
+          description="到期时会在桌面右下角显示，并提供完成和稍后提醒操作。"
         />
 
         <div class="setting-card">
           <div>
-            <strong>通知声音</strong>
-            <span>关闭后仍显示通知，但不会播放提示音。</span>
+            <strong>提醒声音</strong>
+            <span>关闭后仍显示提醒浮窗，但不会播放提示音。</span>
           </div>
           <Switch
             :checked="settings?.notificationSound"
@@ -211,7 +211,7 @@
             <strong>{{ snapshot?.shortcut.registered ? '正常' : '需要处理' }}</strong>
           </div>
           <div>
-            <span>通知能力</span>
+            <span>提醒浮窗</span>
             <strong>{{ snapshot?.notificationAvailable ? '可用' : '不可用' }}</strong>
           </div>
         </div>
