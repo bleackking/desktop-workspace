@@ -19,7 +19,9 @@
 
     <section class="update-dialog">
       <div :class="['update-icon', updateStatus.phase]" aria-hidden="true">
-        <CheckCircleFilled v-if="updateStatus.phase === 'downloaded'" />
+        <CheckCircleFilled
+          v-if="updateStatus.phase === 'downloaded' || updateStatus.phase === 'installing'"
+        />
         <CloudDownloadOutlined v-else />
       </div>
 
@@ -77,10 +79,14 @@
           正在下载…
         </Button>
 
-        <template v-else-if="updateStatus.phase === 'downloaded'">
-          <Button size="large" @click="handleDismiss">稍后重启</Button>
-          <Button type="primary" size="large" @click="handleInstall">重启并安装</Button>
-        </template>
+        <Button
+          v-else-if="updateStatus.phase === 'downloaded' || updateStatus.phase === 'installing'"
+          type="primary"
+          size="large"
+          disabled
+        >
+          正在安装并重启…
+        </Button>
 
         <template v-else>
           <Button size="large" @click="handleDismiss">关闭</Button>
@@ -94,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-/** 更新确认弹窗：仅在用户确认后下载，并在下载过程中持续反馈进度。 */
+/** 更新确认弹窗：用户确认下载后，自动衔接静默安装与应用重启。 */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CheckCircleFilled, CloudDownloadOutlined } from '@antdv-next/icons'
 import { Button, Modal, Progress, type ModalProps } from 'antdv-next'
@@ -109,14 +115,23 @@ const isDismissed = ref(false)
 const isStartingDownload = ref(false)
 const isRetrying = ref(false)
 const hasStartedDownload = ref(false)
+const emit = defineEmits<{
+  install: []
+}>()
 const progressPercent = computed(() => Math.round(updateStatus.value.progressPercent ?? 0))
 const renderedReleaseNotes = computed(() =>
   renderMarkdown(updateStatus.value.releaseNotes?.trim() || '本次更新暂未提供详细说明。'),
 )
-const canDismiss = computed(() => updateStatus.value.phase !== 'downloading')
+const canDismiss = computed(
+  () => !['downloading', 'downloaded', 'installing'].includes(updateStatus.value.phase),
+)
 const isVisible = computed(() => {
   if (isDismissed.value) return false
-  if (['available', 'downloading', 'downloaded'].includes(updateStatus.value.phase)) return true
+  if (
+    ['available', 'downloading', 'downloaded', 'installing'].includes(updateStatus.value.phase)
+  ) {
+    return true
+  }
   return updateStatus.value.phase === 'error' && hasStartedDownload.value
 })
 const dialogTitle = computed(() => {
@@ -124,14 +139,22 @@ const dialogTitle = computed(() => {
     return `发现新版本 v${updateStatus.value.availableVersion}`
   }
   if (updateStatus.value.phase === 'downloading') return '正在下载新版本'
-  if (updateStatus.value.phase === 'downloaded') return '新版本已下载完成'
+  if (updateStatus.value.phase === 'downloaded') return '新版本已下载完成，正在准备安装'
+  if (updateStatus.value.phase === 'installing') return '正在静默安装新版本'
   return '更新暂未完成'
 })
 const dialogDescription = computed(() => {
-  if (updateStatus.value.phase === 'available') return '新版已准备就绪。下载完成后，重启应用即可完成安装。'
-  if (updateStatus.value.phase === 'downloading') return '下载将在后台继续进行，请保持网络连接。'
-  if (updateStatus.value.phase === 'downloaded') {
-    return `重启后将自动安装 v${updateStatus.value.availableVersion}，未保存的内容会保留。`
+  if (updateStatus.value.phase === 'available') {
+    return '确认下载后，应用将在下载完成时静默安装并自动重启。'
+  }
+  if (updateStatus.value.phase === 'downloading') {
+    return '下载将在后台继续进行，完成后应用会自动保存内容并重启。'
+  }
+  if (
+    updateStatus.value.phase === 'downloaded' ||
+    updateStatus.value.phase === 'installing'
+  ) {
+    return `正在安装 v${updateStatus.value.availableVersion}，完成后应用将自动重新打开。`
   }
   return updateStatus.value.errorMessage || '暂时无法完成更新，请稍后重试。'
 })
@@ -168,7 +191,10 @@ function formatBytes(value?: number) {
 function applyUpdateStatus(status: ApplicationUpdateStatus) {
   updateStatus.value = status
   if (status.phase === 'available' && !hasStartedDownload.value) isDismissed.value = false
-  if (status.phase === 'downloaded') hasStartedDownload.value = false
+  if (status.phase === 'downloaded' && hasStartedDownload.value) {
+    hasStartedDownload.value = false
+    emit('install')
+  }
 }
 
 function handleStatusChanged(status: ApplicationUpdateStatus) {
@@ -212,9 +238,6 @@ async function handleRetry() {
   }
 }
 
-async function handleInstall() {
-  await window.desktopWorkspace.app.installUpdate()
-}
 
 onMounted(async () => {
   removeUpdateStatusListener = window.desktopWorkspace.app.onUpdateStatusChanged(handleStatusChanged)
@@ -267,7 +290,8 @@ onBeforeUnmount(() => {
   font-size: 32px;
 }
 
-.update-icon.downloaded {
+.update-icon.downloaded,
+.update-icon.installing {
   color: #19a974;
   background: linear-gradient(145deg, rgb(25 169 116 / 18%), rgb(25 169 116 / 6%));
   box-shadow: inset 0 0 0 1px rgb(25 169 116 / 14%);

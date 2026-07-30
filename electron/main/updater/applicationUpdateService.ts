@@ -30,13 +30,16 @@ export class ApplicationUpdateService {
 
   private readonly logger: LocalLogger
   private readonly onStatusChanged: (status: ApplicationUpdateStatus) => void
+  private readonly prepareForInstallation: () => void
 
   constructor(
     logger: LocalLogger,
     onStatusChanged: (status: ApplicationUpdateStatus) => void,
+    prepareForInstallation: () => void,
   ) {
     this.logger = logger
     this.onStatusChanged = onStatusChanged
+    this.prepareForInstallation = prepareForInstallation
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.allowPrerelease = false
@@ -108,7 +111,13 @@ export class ApplicationUpdateService {
 
   installUpdate() {
     if (this.status.phase !== 'downloaded') return
-    autoUpdater.quitAndInstall()
+    this.updateStatus({ phase: 'installing' })
+    this.logger.info('application-update.installing', {
+      version: this.status.availableVersion,
+    })
+    // 更新器会先关闭窗口，需提前放行窗口关闭并保存窗口状态。
+    this.prepareForInstallation()
+    autoUpdater.quitAndInstall(true, true)
   }
 
   dispose() {

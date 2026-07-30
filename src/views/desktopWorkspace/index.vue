@@ -2,7 +2,7 @@
   <div class="workspace-shell">
     <AppTitleBar />
     <CloseConfirmationModal />
-    <UpdateDialog />
+    <UpdateDialog @install="handleInstallUpdate" />
     <DeleteItemConfirmationModal
       :item="pendingRemoveItem"
       @confirm="handleConfirmRemove"
@@ -221,6 +221,12 @@ async function handleOpenSticky() {
   if (!item) return
   await autoSave.flush(item.id)
   await window.desktopWorkspace.windows.openSticky(item.id)
+}
+
+async function handleInstallUpdate() {
+  // 安装前提交所有待保存内容，避免自动重启打断防抖保存队列。
+  await autoSave.flushAll()
+  await window.desktopWorkspace.app.installUpdate()
 }
 
 function handleRemove() {

@@ -121,6 +121,7 @@ export type ApplicationUpdatePhase =
   | 'not-available'
   | 'downloading'
   | 'downloaded'
+  | 'installing'
   | 'error'
 
 export interface ApplicationUpdateStatus {

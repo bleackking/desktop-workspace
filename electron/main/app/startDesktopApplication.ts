@@ -61,6 +61,14 @@ export function startDesktopApplication() {
   const handleUnhandledRejection = (reason: unknown) => {
     logger.error('application.unhandled-rejection', reason)
   }
+  const prepareForShutdown = () => {
+    if (isQuitting) return
+    isQuitting = true
+    windowManager?.setQuitting()
+    reminderScheduler?.stop()
+    automaticBackupScheduler?.stop()
+    logger.info('application.stopping')
+  }
   process.on('uncaughtExceptionMonitor', handleUncaughtException)
   process.on('unhandledRejection', handleUnhandledRejection)
 
@@ -96,9 +104,13 @@ export function startDesktopApplication() {
     )
     windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit())
     windowManager.registerDisplayListeners()
-    updateService = new ApplicationUpdateService(logger, (status) => {
-      windowManager?.broadcastApplicationUpdateStatus(status)
-    })
+    updateService = new ApplicationUpdateService(
+      logger,
+      (status) => {
+        windowManager?.broadcastApplicationUpdateStatus(status)
+      },
+      prepareForShutdown,
+    )
     configureMacOSApplicationMenus(windowManager)
     settingsService.initializeShortcut()
 
@@ -206,11 +218,7 @@ export function startDesktopApplication() {
   })
 
   app.on('before-quit', () => {
-    isQuitting = true
-    windowManager?.setQuitting()
-    reminderScheduler?.stop()
-    automaticBackupScheduler?.stop()
-    logger.info('application.stopping')
+    prepareForShutdown()
   })
 
   app.on('will-quit', () => {

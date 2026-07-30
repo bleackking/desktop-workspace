@@ -17,6 +17,7 @@ interface SaveQueue {
   revision: number
   timer: ReturnType<typeof setTimeout> | undefined
   isRunning: boolean
+  activeSave: Promise<void> | undefined
   delay: number
   retryCount: number
 }
@@ -38,6 +39,7 @@ export function useItemAutoSave(options: {
       revision: item.revision,
       timer: undefined,
       isRunning: false,
+      activeSave: undefined,
       delay: AUTO_SAVE_DELAY,
       retryCount: 0,
     }
@@ -56,6 +58,10 @@ export function useItemAutoSave(options: {
     if (!queue || queue.isRunning || !Object.keys(queue.patch).length) return
     queue.timer = undefined
     queue.isRunning = true
+    let resolveActiveSave: () => void = () => undefined
+    queue.activeSave = new Promise<void>((resolve) => {
+      resolveActiveSave = resolve
+    })
     const patch = queue.patch
     queue.patch = {}
     // Electron IPC 无法克隆 Vue 响应式数组，发送前统一转换为普通数组。
@@ -94,6 +100,8 @@ export function useItemAutoSave(options: {
           void persist(itemId)
         }, queue.delay)
       }
+      resolveActiveSave()
+      queue.activeSave = undefined
     }
   }
 
@@ -122,7 +130,14 @@ export function useItemAutoSave(options: {
   async function flush(itemId: string) {
     const queue = queues.get(itemId)
     if (queue?.timer) clearTimeout(queue.timer)
+    // 已在写入时等待当前请求结束，再提交期间累积的新补丁。
+    if (queue?.activeSave) await queue.activeSave
+    if (queue?.timer) clearTimeout(queue.timer)
     await persist(itemId)
+  }
+
+  async function flushAll() {
+    await Promise.all([...queues.keys()].map((itemId) => flush(itemId)))
   }
 
   function dispose() {
@@ -137,5 +152,15 @@ export function useItemAutoSave(options: {
     Object.keys(saveStates).forEach((itemId) => delete saveStates[itemId])
   }
 
-  return { saveStates, schedule, scheduleMetadata, syncExternal, retry, flush, reset, dispose }
+  return {
+    saveStates,
+    schedule,
+    scheduleMetadata,
+    syncExternal,
+    retry,
+    flush,
+    flushAll,
+    reset,
+    dispose,
+  }
 }

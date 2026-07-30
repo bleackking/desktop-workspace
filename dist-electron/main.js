@@ -22434,6 +22434,11 @@ var import_main = (/* @__PURE__ */ __commonJSMin(((exports) => {
 	});
 })))();
 var UPDATE_CHECK_INTERVAL_MS = 14400 * 1e3;
+/** 只提取目标新版本的更新日志，避免跨多个历史版本累计展示。 */
+function resolveTargetReleaseNotes(updateInfo) {
+	if (typeof updateInfo.releaseNotes === "string") return updateInfo.releaseNotes.trim() || void 0;
+	return (updateInfo.releaseNotes?.find((releaseNote) => releaseNote.version === updateInfo.version)?.note)?.trim() || void 0;
+}
 var ApplicationUpdateService = class {
 	updateCheckTimer;
 	status = {
@@ -22442,9 +22447,11 @@ var ApplicationUpdateService = class {
 	};
 	logger;
 	onStatusChanged;
-	constructor(logger, onStatusChanged) {
+	prepareForInstallation;
+	constructor(logger, onStatusChanged, prepareForInstallation) {
 		this.logger = logger;
 		this.onStatusChanged = onStatusChanged;
+		this.prepareForInstallation = prepareForInstallation;
 		import_main.autoUpdater.autoDownload = false;
 		import_main.autoUpdater.autoInstallOnAppQuit = false;
 		import_main.autoUpdater.allowPrerelease = false;
@@ -22500,7 +22507,10 @@ var ApplicationUpdateService = class {
 	}
 	installUpdate() {
 		if (this.status.phase !== "downloaded") return;
-		import_main.autoUpdater.quitAndInstall();
+		this.updateStatus({ phase: "installing" });
+		this.logger.info("application-update.installing", { version: this.status.availableVersion });
+		this.prepareForInstallation();
+		import_main.autoUpdater.quitAndInstall(true, true);
 	}
 	dispose() {
 		if (this.updateCheckTimer) clearInterval(this.updateCheckTimer);
@@ -22519,6 +22529,7 @@ var ApplicationUpdateService = class {
 		this.updateStatus({
 			phase: "available",
 			availableVersion: updateInfo.version,
+			releaseNotes: resolveTargetReleaseNotes(updateInfo),
 			progressPercent: void 0,
 			transferredBytes: void 0,
 			totalBytes: void 0,
@@ -22530,6 +22541,7 @@ var ApplicationUpdateService = class {
 		this.updateStatus({
 			phase: "not-available",
 			availableVersion: void 0,
+			releaseNotes: void 0,
 			progressPercent: void 0,
 			transferredBytes: void 0,
 			totalBytes: void 0,
@@ -23139,6 +23151,14 @@ function startDesktopApplication() {
 	const handleUnhandledRejection = (reason) => {
 		logger.error("application.unhandled-rejection", reason);
 	};
+	const prepareForShutdown = () => {
+		if (isQuitting) return;
+		isQuitting = true;
+		windowManager?.setQuitting();
+		reminderScheduler?.stop();
+		automaticBackupScheduler?.stop();
+		logger.info("application.stopping");
+	};
 	process.on("uncaughtExceptionMonitor", handleUncaughtException);
 	process.on("unhandledRejection", handleUnhandledRejection);
 	app.on("second-instance", () => windowManager?.showMainWindow());
@@ -23161,7 +23181,7 @@ function startDesktopApplication() {
 		windowManager.registerDisplayListeners();
 		updateService = new ApplicationUpdateService(logger, (status) => {
 			windowManager?.broadcastApplicationUpdateStatus(status);
-		});
+		}, prepareForShutdown);
 		configureMacOSApplicationMenus(windowManager);
 		settingsService.initializeShortcut();
 		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(reminderService, () => reminderScheduler, windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours", logger);
@@ -23237,11 +23257,7 @@ function startDesktopApplication() {
 		updateService.start();
 	});
 	app.on("before-quit", () => {
-		isQuitting = true;
-		windowManager?.setQuitting();
-		reminderScheduler?.stop();
-		automaticBackupScheduler?.stop();
-		logger.info("application.stopping");
+		prepareForShutdown();
 	});
 	app.on("will-quit", () => {
 		tray?.destroy();
