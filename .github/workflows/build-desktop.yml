@@ -15,8 +15,44 @@ permissions:
   contents: write
 
 jobs:
+  prepare-github-release:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - name: Prepare draft GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_version="${RELEASE_TAG#v}"
+          release_notes_path="docs/release-notes/${release_version}.md"
+          if [[ ! -s "${release_notes_path}" ]]; then
+            echo "缺少当前版本更新日志：${release_notes_path}" >&2
+            exit 1
+          fi
+
+          # 重新运行发布流程时复用同名 Release，避免重复创建。
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            exit 0
+          fi
+
+          gh release create "${RELEASE_TAG}" \
+            --title "${RELEASE_TAG}" \
+            --notes-file "${release_notes_path}" \
+            --draft \
+            --repo "${GITHUB_REPOSITORY}"
+
   build:
     name: Build ${{ matrix.name }} package
+    needs: prepare-github-release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -57,18 +93,30 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
-      - name: Upload package
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-workspace-${{ matrix.name }}
-          path: |
+      - name: Upload package to GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          # Release 作为跨平台任务的中转区，避免安装包占用 Actions Artifact 配额。
+          shopt -s nullglob
+          release_assets=(
             release/*.exe
             release/*.dmg
             release/*.zip
             release/*.yml
             release/*.blockmap
-          if-no-files-found: error
-          retention-days: 14
+          )
+
+          if ((${#release_assets[@]} == 0)); then
+            echo "未找到可上传的桌面安装包或更新文件。" >&2
+            exit 1
+          fi
+
+          gh release upload "${RELEASE_TAG}" "${release_assets[@]}" \
+            --clobber \
+            --repo "${GITHUB_REPOSITORY}"
 
   publish-github-release:
     name: Publish desktop release
@@ -88,17 +136,20 @@ jobs:
         with:
           node-version: 22.13.0
 
-      - name: Download desktop packages
-        uses: actions/download-artifact@v4
-        with:
-          pattern: desktop-workspace-*
-          path: release-artifacts
-          merge-multiple: true
+      - name: Download desktop packages from GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-artifacts
+          gh release download "${RELEASE_TAG}" \
+            --dir release-artifacts \
+            --repo "${GITHUB_REPOSITORY}"
 
       - name: Verify update assets
         run: node .github/scripts/verify-update-assets.mjs release-artifacts
 
-      - name: Create or update GitHub release
+      - name: Publish GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,18 +161,10 @@ jobs:
             exit 1
           fi
 
-          # 同名 Release 仅用于重新运行当前工作流时覆盖对应构建产物。
-          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" release-artifacts/* --clobber --repo "${GITHUB_REPOSITORY}"
-            gh release edit "${RELEASE_TAG}" \
-              --notes-file "${release_notes_path}" \
-              --repo "${GITHUB_REPOSITORY}"
-          else
-            gh release create "${RELEASE_TAG}" release-artifacts/* \
-              --title "${RELEASE_TAG}" \
-              --notes-file "${release_notes_path}" \
-              --repo "${GITHUB_REPOSITORY}"
-          fi
+          gh release edit "${RELEASE_TAG}" \
+            --notes-file "${release_notes_path}" \
+            --draft=false \
+            --repo "${GITHUB_REPOSITORY}"
 
       - name: Publish update files to server
         shell: bash
