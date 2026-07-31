@@ -99,7 +99,8 @@ import { Button, Input, Slider } from 'antdv-next'
 import type { ItemDetail, UpdateItemInput } from '@shared/items'
 import type { StickyWindowState, StickyWindowTheme } from '@shared/stickyWindows'
 
-const itemId = new URLSearchParams(window.location.search).get('itemId') ?? ''
+const windowParameters = new URLSearchParams(window.location.search)
+const itemId = windowParameters.get('itemId') ?? ''
 const item = ref<ItemDetail>()
 const state = ref<StickyWindowState>()
 const saveMessage = ref('已同步')
@@ -117,7 +118,15 @@ const themeOptions: { value: StickyWindowTheme; label: string }[] = [
   { value: 'pink', label: '浅粉' },
   { value: 'white', label: '灰白' },
 ]
-const themeClass = computed(() => `theme-${state.value?.theme ?? 'yellow'}`)
+function isStickyWindowTheme(value: string | null): value is StickyWindowTheme {
+  return themeOptions.some((option) => option.value === value)
+}
+
+const requestedInitialTheme = windowParameters.get('stickyTheme')
+const initialTheme: StickyWindowTheme = isStickyWindowTheme(requestedInitialTheme)
+  ? requestedInitialTheme
+  : 'yellow'
+const themeClass = computed(() => `theme-${state.value?.theme ?? initialTheme}`)
 const opacityPercent = computed(() => Math.round((state.value?.opacity ?? 1) * 100))
 
 // 输入组件的事件值兼容 number 与 undefined，持久化模型统一保存为字符串。
@@ -178,6 +187,10 @@ async function updateStickyState(input: {
 }) {
   if (!state.value) return
   state.value = await window.desktopWorkspace.sticky.updateState(itemId, { ...input })
+  if (input.theme) {
+    windowParameters.set('stickyTheme', input.theme)
+    window.history.replaceState(null, '', `?${windowParameters.toString()}`)
+  }
 }
 
 function handleExternalChange(changedItem: ItemDetail) {

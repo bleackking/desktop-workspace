@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 var DEFAULT_THEME_SCHEME_ID = "desktop-workspace-default";
-var BUILT_IN_THEME_SCHEMES = [{
+var DEFAULT_THEME_SCHEME = {
 	schemaVersion: 1,
 	id: DEFAULT_THEME_SCHEME_ID,
 	name: "桌面工作台",
@@ -99,7 +99,8 @@ var BUILT_IN_THEME_SCHEMES = [{
 			motion: true
 		}
 	}
-}];
+};
+var BUILT_IN_THEME_SCHEMES = [DEFAULT_THEME_SCHEME];
 /** 为旧设置或首次启动创建独立主题偏好对象。 */
 function createDefaultThemePreferences(appearanceMode = "system") {
 	return {
@@ -107,6 +108,10 @@ function createDefaultThemePreferences(appearanceMode = "system") {
 		activeSchemeId: DEFAULT_THEME_SCHEME_ID,
 		customSchemes: []
 	};
+}
+/** 按当前选择解析主题方案，无效引用始终回退到内置默认主题。 */
+function resolveThemeScheme(preferences) {
+	return BUILT_IN_THEME_SCHEMES.find((scheme) => scheme.id === preferences.activeSchemeId) ?? preferences.customSchemes.find((scheme) => scheme.id === preferences.activeSchemeId) ?? DEFAULT_THEME_SCHEME;
 }
 //#endregion
 //#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constants.js
@@ -5523,6 +5528,7 @@ var IPC_CHANNELS = {
 	windowControl: "window:control",
 	windowMaximizedStateGet: "window:maximized-state:get",
 	windowMaximizedChanged: "window:maximized:changed",
+	windowAppearanceReady: "window:appearance:ready",
 	windowCloseRequested: "window:close-requested",
 	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
@@ -6010,6 +6016,7 @@ function registerIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action) => options.windowManager.controlMainWindow(windowControlSchema.parse(action)));
 	ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, () => options.windowManager.isMainWindowMaximized());
+	ipcMain.handle(IPC_CHANNELS.windowAppearanceReady, (event) => options.windowManager.markWindowAppearanceReady(event.sender.id));
 	ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture());
 	ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input) => {
 		const decision = mainWindowCloseDecisionSchema.parse(input);
@@ -22801,6 +22808,13 @@ var REMINDER_ALERT_WIDTH = 440;
 var REMINDER_ALERT_HEIGHT = 294;
 var REMINDER_ALERT_MARGIN = 18;
 var REMINDER_ALERT_GAP = 12;
+var STICKY_WINDOW_BACKGROUNDS = {
+	yellow: "#fff4bd",
+	blue: "#dfeeff",
+	green: "#dff4df",
+	pink: "#f9e3eb",
+	white: "#f3f4f6"
+};
 function intersectsVisibleArea(bounds, workArea) {
 	const intersectionWidth = Math.max(0, Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x));
 	const intersectionHeight = Math.max(0, Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y));
@@ -22814,6 +22828,7 @@ var WindowManager = class {
 	quickCaptureWindow;
 	stickyWindows = /* @__PURE__ */ new Map();
 	reminderAlertWindows = /* @__PURE__ */ new Map();
+	windowDisplayStates = /* @__PURE__ */ new Map();
 	stickySaveTimers = /* @__PURE__ */ new Map();
 	mainWindowSaveTimer;
 	isCloseConfirmationPending = false;
@@ -22826,6 +22841,7 @@ var WindowManager = class {
 	registerDisplayListeners() {
 		screen.on("display-removed", this.handleDisplayChange);
 		screen.on("display-metrics-changed", this.handleDisplayChange);
+		nativeTheme.on("updated", this.handleNativeThemeUpdated);
 	}
 	createMainWindow() {
 		const applicationSettings = this.settingsService.getApplicationSettings();
@@ -22848,8 +22864,7 @@ var WindowManager = class {
 			minWidth: 960,
 			minHeight: 640
 		}, true);
-		this.mainWindow.setBackgroundColor("#00000000");
-		this.applyTranslucentSidebar(applicationSettings.translucentSidebar);
+		this.applyApplicationAppearance(applicationSettings);
 		this.loadRenderer(this.mainWindow);
 		this.mainWindow.on("maximize", this.notifyMainWindowMaximizedState);
 		this.mainWindow.on("unmaximize", this.notifyMainWindowMaximizedState);
@@ -22878,8 +22893,7 @@ var WindowManager = class {
 		if (process.platform === "darwin") app.show();
 		if (!this.mainWindow) return this.createMainWindow();
 		if (this.mainWindow.isMinimized()) this.mainWindow.restore();
-		this.mainWindow.show();
-		this.mainWindow.focus();
+		this.requestWindowShow(this.mainWindow, true);
 		return this.mainWindow;
 	}
 	dispatchApplicationMenuAction(action) {
@@ -22896,12 +22910,14 @@ var WindowManager = class {
 	/** 同步原生窗口主题与侧边栏材质，确保标题栏和内容外壳使用相同明暗状态。 */
 	applyApplicationAppearance(settings) {
 		nativeTheme.themeSource = settings.themePreferences.appearanceMode;
+		this.applyQuickCaptureBackground();
 		this.applyTranslucentSidebar(settings.translucentSidebar);
 	}
 	/** 为主窗口应用系统背景材质，内容区域仍由渲染层决定是否不透明。 */
 	applyTranslucentSidebar(enabled) {
 		const mainWindow = this.mainWindow;
 		if (!mainWindow || mainWindow.isDestroyed()) return;
+		mainWindow.setBackgroundColor(enabled ? "#00000000" : this.resolveApplicationBackgroundColor("canvas"));
 		if (process.platform === "win32") {
 			mainWindow.setBackgroundMaterial(enabled ? "mica" : "none");
 			return;
@@ -22910,6 +22926,14 @@ var WindowManager = class {
 	}
 	isMainWindowMaximized() {
 		return this.mainWindow?.isMaximized() ?? false;
+	}
+	/** 仅在主题变量完成首帧应用后显示窗口，避免异步设置读取造成明暗闪烁。 */
+	markWindowAppearanceReady(webContentsId) {
+		const displayState = this.windowDisplayStates.get(webContentsId);
+		if (!displayState) return;
+		displayState.isAppearanceReady = true;
+		const targetWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.id === webContentsId);
+		if (targetWindow) this.showWindowIfReady(targetWindow, displayState);
 	}
 	async controlMainWindow(action) {
 		const targetWindow = this.mainWindow;
@@ -22931,8 +22955,7 @@ var WindowManager = class {
 	openQuickCapture() {
 		if (process.platform === "darwin") app.show();
 		if (this.quickCaptureWindow) {
-			this.quickCaptureWindow.show();
-			this.quickCaptureWindow.focus();
+			this.requestWindowShow(this.quickCaptureWindow, true);
 			return;
 		}
 		this.quickCaptureWindow = this.createWindow({
@@ -22942,7 +22965,8 @@ var WindowManager = class {
 			minHeight: 180,
 			maxHeight: 440,
 			alwaysOnTop: true,
-			skipTaskbar: true
+			skipTaskbar: true,
+			backgroundColor: this.resolveApplicationBackgroundColor("surface")
 		});
 		this.loadRenderer(this.quickCaptureWindow, { window: "quick-capture" });
 		this.quickCaptureWindow.on("closed", () => {
@@ -22951,20 +22975,20 @@ var WindowManager = class {
 	}
 	toggleQuickCapture() {
 		if (this.quickCaptureWindow?.isVisible()) {
-			this.quickCaptureWindow.hide();
+			this.requestWindowHide(this.quickCaptureWindow);
 			return;
 		}
 		this.openQuickCapture();
 	}
 	hideQuickCapture() {
-		this.quickCaptureWindow?.hide();
+		if (this.quickCaptureWindow) this.requestWindowHide(this.quickCaptureWindow);
 	}
 	openReminderAlert(payload) {
 		const activeAlert = this.reminderAlertWindows.get(payload.instanceId);
 		if (activeAlert && !activeAlert.window.isDestroyed()) {
 			activeAlert.payload = payload;
 			activeAlert.window.webContents.send(IPC_CHANNELS.reminderAlertChanged, payload);
-			activeAlert.window.showInactive();
+			this.requestWindowShow(activeAlert.window);
 			return;
 		}
 		const reminderWindow = this.createWindow({
@@ -23012,8 +23036,7 @@ var WindowManager = class {
 	openSticky(itemId) {
 		const existingWindow = this.stickyWindows.get(itemId);
 		if (existingWindow) {
-			existingWindow.show();
-			existingWindow.focus();
+			this.requestWindowShow(existingWindow, true);
 			return;
 		}
 		const state = this.stickyWindowService.get(itemId);
@@ -23034,12 +23057,14 @@ var WindowManager = class {
 			minHeight: 140,
 			alwaysOnTop: state.alwaysOnTop,
 			opacity: state.opacity,
-			skipTaskbar: false
+			skipTaskbar: false,
+			backgroundColor: STICKY_WINDOW_BACKGROUNDS[state.theme]
 		});
 		this.stickyWindows.set(itemId, stickyWindow);
 		this.loadRenderer(stickyWindow, {
 			window: "sticky",
-			itemId
+			itemId,
+			stickyTheme: state.theme
 		});
 		this.saveStickyWindowState(itemId, stickyWindow, true);
 		stickyWindow.on("move", () => this.scheduleStickyWindowStateSave(itemId, stickyWindow));
@@ -23064,6 +23089,7 @@ var WindowManager = class {
 		const stickyWindow = this.stickyWindows.get(itemId);
 		if (stickyWindow && input.alwaysOnTop !== void 0) stickyWindow.setAlwaysOnTop(input.alwaysOnTop);
 		if (stickyWindow && input.opacity !== void 0) stickyWindow.setOpacity(input.opacity);
+		if (stickyWindow && input.theme !== void 0) stickyWindow.setBackgroundColor(STICKY_WINDOW_BACKGROUNDS[input.theme]);
 		return this.stickyWindowService.updateAppearance(itemId, input);
 	}
 	broadcastItemChanged(item, excludedWebContentsId) {
@@ -23098,9 +23124,11 @@ var WindowManager = class {
 	dispose() {
 		screen.removeListener("display-removed", this.handleDisplayChange);
 		screen.removeListener("display-metrics-changed", this.handleDisplayChange);
+		nativeTheme.removeListener("updated", this.handleNativeThemeUpdated);
 		if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer);
 		for (const timer of this.stickySaveTimers.values()) clearTimeout(timer);
 		this.stickySaveTimers.clear();
+		this.windowDisplayStates.clear();
 	}
 	/** 将系统级最大化变化同步到渲染进程，包括标题栏双击与系统菜单操作。 */
 	notifyMainWindowMaximizedState = () => {
@@ -23117,7 +23145,7 @@ var WindowManager = class {
 			this.quitApplication();
 			return;
 		}
-		this.mainWindow?.hide();
+		if (this.mainWindow) this.requestWindowHide(this.mainWindow);
 	}
 	saveMainWindowState() {
 		const mainWindow = this.mainWindow;
@@ -23145,6 +23173,11 @@ var WindowManager = class {
 			isOpen
 		});
 	}
+	handleNativeThemeUpdated = () => {
+		const settings = this.settingsService.getApplicationSettings();
+		this.applyQuickCaptureBackground();
+		this.applyTranslucentSidebar(settings.translucentSidebar);
+	};
 	handleDisplayChange = () => {
 		for (const [itemId, stickyWindow] of this.stickyWindows) {
 			const currentBounds = stickyWindow.getBounds();
@@ -23192,6 +23225,42 @@ var WindowManager = class {
 			if (!window.isDestroyed() && window.webContents.id !== excludedWebContentsId) window.webContents.send(channel, payload);
 		});
 	}
+	resolveApplicationBackgroundColor(role) {
+		const preferences = this.settingsService.getApplicationSettings().themePreferences;
+		const scheme = resolveThemeScheme(preferences);
+		return (preferences.appearanceMode === "dark" || preferences.appearanceMode === "system" && nativeTheme.shouldUseDarkColors ? scheme.dark : scheme.light).colors[role];
+	}
+	applyQuickCaptureBackground() {
+		const quickCaptureWindow = this.quickCaptureWindow;
+		if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) return;
+		quickCaptureWindow.setBackgroundColor(this.resolveApplicationBackgroundColor("surface"));
+	}
+	requestWindowShow(targetWindow, focusWhenShown = false) {
+		const displayState = this.windowDisplayStates.get(targetWindow.webContents.id);
+		if (!displayState) {
+			targetWindow.show();
+			if (focusWhenShown) targetWindow.focus();
+			return;
+		}
+		displayState.shouldShow = true;
+		displayState.focusWhenShown ||= focusWhenShown;
+		this.showWindowIfReady(targetWindow, displayState);
+	}
+	requestWindowHide(targetWindow) {
+		const displayState = this.windowDisplayStates.get(targetWindow.webContents.id);
+		if (displayState) {
+			displayState.shouldShow = false;
+			displayState.focusWhenShown = false;
+		}
+		targetWindow.hide();
+	}
+	showWindowIfReady(targetWindow, displayState) {
+		if (!displayState.shouldShow || !displayState.isAppearanceReady || targetWindow.isDestroyed()) return;
+		if (displayState.showInactive) targetWindow.showInactive();
+		else targetWindow.show();
+		if (displayState.focusWhenShown) targetWindow.focus();
+		displayState.focusWhenShown = false;
+	}
 	createWindow(options, useNativeMacOSTitleBar = false, showInactive = false) {
 		const platformWindowOptions = process.platform === "darwin" && useNativeMacOSTitleBar ? {
 			frame: true,
@@ -23215,9 +23284,23 @@ var WindowManager = class {
 				devTools: !app.isPackaged
 			}
 		});
-		window.once("ready-to-show", () => {
-			if (showInactive) window.showInactive();
-			else window.show();
+		const webContentsId = window.webContents.id;
+		const displayState = {
+			isAppearanceReady: false,
+			shouldShow: true,
+			showInactive,
+			focusWhenShown: !showInactive
+		};
+		this.windowDisplayStates.set(webContentsId, displayState);
+		window.webContents.on("did-start-loading", () => {
+			const activeState = this.windowDisplayStates.get(webContentsId);
+			if (!activeState) return;
+			if (window.isVisible()) activeState.focusWhenShown = window.isFocused();
+			activeState.isAppearanceReady = false;
+			if (window.isVisible()) window.hide();
+		});
+		window.on("closed", () => {
+			this.windowDisplayStates.delete(webContentsId);
 		});
 		window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 		window.webContents.on("will-navigate", (event, url) => {

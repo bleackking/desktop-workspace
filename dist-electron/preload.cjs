@@ -26,6 +26,7 @@ var IPC_CHANNELS = {
 	windowControl: "window:control",
 	windowMaximizedStateGet: "window:maximized-state:get",
 	windowMaximizedChanged: "window:maximized:changed",
+	windowAppearanceReady: "window:appearance:ready",
 	windowCloseRequested: "window:close-requested",
 	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
@@ -166,6 +167,7 @@ var desktopWorkspaceApi = {
 	windows: {
 		control: (action) => electron.ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
 		getIsMaximized: () => electron.ipcRenderer.invoke(IPC_CHANNELS.windowMaximizedStateGet),
+		appearanceReady: () => electron.ipcRenderer.invoke(IPC_CHANNELS.windowAppearanceReady),
 		onMaximizedChanged: (listener) => {
 			const handler = (_event, isMaximized) => listener(isMaximized);
 			electron.ipcRenderer.on(IPC_CHANNELS.windowMaximizedChanged, handler);

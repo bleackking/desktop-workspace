@@ -63,6 +63,7 @@ export const IPC_CHANNELS = {
   windowControl: 'window:control',
   windowMaximizedStateGet: 'window:maximized-state:get',
   windowMaximizedChanged: 'window:maximized:changed',
+  windowAppearanceReady: 'window:appearance:ready',
   windowCloseRequested: 'window:close-requested',
   windowCloseDecision: 'window:close-decision',
   quickCapture: 'window:quick-capture',
@@ -210,6 +211,7 @@ export interface DesktopWorkspaceApi {
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>
     getIsMaximized: () => Promise<boolean>
+    appearanceReady: () => Promise<void>
     onMaximizedChanged: (listener: (isMaximized: boolean) => void) => () => void
     resolveClose: (decision: MainWindowCloseDecision) => Promise<void>
     onCloseRequested: (listener: (defaultBehavior: MainWindowCloseBehavior) => void) => () => void

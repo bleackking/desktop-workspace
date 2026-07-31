@@ -14,7 +14,11 @@ import {
 import type { ItemDetail } from '@shared/items'
 import type { ReminderAlertPayload } from '@shared/reminders'
 import type { ApplicationSettings, ApplicationSettingsSnapshot } from '@shared/settings'
-import type { UpdateStickyWindowInput } from '@shared/stickyWindows'
+import { resolveThemeScheme } from '@shared/theme'
+import type {
+  StickyWindowTheme,
+  UpdateStickyWindowInput,
+} from '@shared/stickyWindows'
 import { resolveApplicationIconPath } from '../app/icon'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
 import type { StickyWindowService } from '../services/stickyWindowService'
@@ -27,10 +31,24 @@ const REMINDER_ALERT_WIDTH = 440
 const REMINDER_ALERT_HEIGHT = 294
 const REMINDER_ALERT_MARGIN = 18
 const REMINDER_ALERT_GAP = 12
+const STICKY_WINDOW_BACKGROUNDS: Record<StickyWindowTheme, string> = {
+  yellow: '#fff4bd',
+  blue: '#dfeeff',
+  green: '#dff4df',
+  pink: '#f9e3eb',
+  white: '#f3f4f6',
+}
 
 interface ReminderAlertWindow {
   payload: ReminderAlertPayload
   window: BrowserWindow
+}
+
+interface WindowDisplayState {
+  isAppearanceReady: boolean
+  shouldShow: boolean
+  showInactive: boolean
+  focusWhenShown: boolean
 }
 
 function intersectsVisibleArea(bounds: Rectangle, workArea: Rectangle) {
@@ -52,6 +70,7 @@ export class WindowManager {
   private quickCaptureWindow: BrowserWindow | undefined
   private readonly stickyWindows = new Map<string, BrowserWindow>()
   private readonly reminderAlertWindows = new Map<string, ReminderAlertWindow>()
+  private readonly windowDisplayStates = new Map<number, WindowDisplayState>()
   private readonly stickySaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private mainWindowSaveTimer: ReturnType<typeof setTimeout> | undefined
   private isCloseConfirmationPending = false
@@ -66,6 +85,7 @@ export class WindowManager {
   registerDisplayListeners() {
     screen.on('display-removed', this.handleDisplayChange)
     screen.on('display-metrics-changed', this.handleDisplayChange)
+    nativeTheme.on('updated', this.handleNativeThemeUpdated)
   }
 
   createMainWindow() {
@@ -94,8 +114,7 @@ export class WindowManager {
       },
       true,
     )
-    this.mainWindow.setBackgroundColor('#00000000')
-    this.applyTranslucentSidebar(applicationSettings.translucentSidebar)
+    this.applyApplicationAppearance(applicationSettings)
     this.loadRenderer(this.mainWindow)
     this.mainWindow.on('maximize', this.notifyMainWindowMaximizedState)
     this.mainWindow.on('unmaximize', this.notifyMainWindowMaximizedState)
@@ -132,8 +151,7 @@ export class WindowManager {
     if (process.platform === 'darwin') app.show()
     if (!this.mainWindow) return this.createMainWindow()
     if (this.mainWindow.isMinimized()) this.mainWindow.restore()
-    this.mainWindow.show()
-    this.mainWindow.focus()
+    this.requestWindowShow(this.mainWindow, true)
     return this.mainWindow
   }
 
@@ -157,6 +175,7 @@ export class WindowManager {
     settings: Pick<ApplicationSettings, 'themePreferences' | 'translucentSidebar'>,
   ) {
     nativeTheme.themeSource = settings.themePreferences.appearanceMode
+    this.applyQuickCaptureBackground()
     this.applyTranslucentSidebar(settings.translucentSidebar)
   }
 
@@ -164,6 +183,9 @@ export class WindowManager {
   applyTranslucentSidebar(enabled: boolean) {
     const mainWindow = this.mainWindow
     if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.setBackgroundColor(
+      enabled ? '#00000000' : this.resolveApplicationBackgroundColor('canvas'),
+    )
     if (process.platform === 'win32') {
       mainWindow.setBackgroundMaterial(enabled ? 'mica' : 'none')
       return
@@ -173,6 +195,17 @@ export class WindowManager {
 
   isMainWindowMaximized() {
     return this.mainWindow?.isMaximized() ?? false
+  }
+
+  /** 仅在主题变量完成首帧应用后显示窗口，避免异步设置读取造成明暗闪烁。 */
+  markWindowAppearanceReady(webContentsId: number) {
+    const displayState = this.windowDisplayStates.get(webContentsId)
+    if (!displayState) return
+    displayState.isAppearanceReady = true
+    const targetWindow = BrowserWindow.getAllWindows().find(
+      (window) => window.webContents.id === webContentsId,
+    )
+    if (targetWindow) this.showWindowIfReady(targetWindow, displayState)
   }
 
   async controlMainWindow(action: 'minimize' | 'toggle-maximize' | 'close') {
@@ -197,8 +230,7 @@ export class WindowManager {
   openQuickCapture() {
     if (process.platform === 'darwin') app.show()
     if (this.quickCaptureWindow) {
-      this.quickCaptureWindow.show()
-      this.quickCaptureWindow.focus()
+      this.requestWindowShow(this.quickCaptureWindow, true)
       return
     }
 
@@ -210,6 +242,7 @@ export class WindowManager {
       maxHeight: 440,
       alwaysOnTop: true,
       skipTaskbar: true,
+      backgroundColor: this.resolveApplicationBackgroundColor('surface'),
     })
     this.loadRenderer(this.quickCaptureWindow, { window: 'quick-capture' })
     this.quickCaptureWindow.on('closed', () => {
@@ -219,14 +252,14 @@ export class WindowManager {
 
   toggleQuickCapture() {
     if (this.quickCaptureWindow?.isVisible()) {
-      this.quickCaptureWindow.hide()
+      this.requestWindowHide(this.quickCaptureWindow)
       return
     }
     this.openQuickCapture()
   }
 
   hideQuickCapture() {
-    this.quickCaptureWindow?.hide()
+    if (this.quickCaptureWindow) this.requestWindowHide(this.quickCaptureWindow)
   }
 
   openReminderAlert(payload: ReminderAlertPayload) {
@@ -234,7 +267,7 @@ export class WindowManager {
     if (activeAlert && !activeAlert.window.isDestroyed()) {
       activeAlert.payload = payload
       activeAlert.window.webContents.send(IPC_CHANNELS.reminderAlertChanged, payload)
-      activeAlert.window.showInactive()
+      this.requestWindowShow(activeAlert.window)
       return
     }
 
@@ -301,8 +334,7 @@ export class WindowManager {
   openSticky(itemId: string) {
     const existingWindow = this.stickyWindows.get(itemId)
     if (existingWindow) {
-      existingWindow.show()
-      existingWindow.focus()
+      this.requestWindowShow(existingWindow, true)
       return
     }
 
@@ -324,9 +356,10 @@ export class WindowManager {
       alwaysOnTop: state.alwaysOnTop,
       opacity: state.opacity,
       skipTaskbar: false,
+      backgroundColor: STICKY_WINDOW_BACKGROUNDS[state.theme],
     })
     this.stickyWindows.set(itemId, stickyWindow)
-    this.loadRenderer(stickyWindow, { window: 'sticky', itemId })
+    this.loadRenderer(stickyWindow, { window: 'sticky', itemId, stickyTheme: state.theme })
     this.saveStickyWindowState(itemId, stickyWindow, true)
 
     stickyWindow.on('move', () => this.scheduleStickyWindowStateSave(itemId, stickyWindow))
@@ -359,6 +392,9 @@ export class WindowManager {
     }
     if (stickyWindow && input.opacity !== undefined) {
       stickyWindow.setOpacity(input.opacity)
+    }
+    if (stickyWindow && input.theme !== undefined) {
+      stickyWindow.setBackgroundColor(STICKY_WINDOW_BACKGROUNDS[input.theme])
     }
     return this.stickyWindowService.updateAppearance(itemId, input)
   }
@@ -410,9 +446,11 @@ export class WindowManager {
   dispose() {
     screen.removeListener('display-removed', this.handleDisplayChange)
     screen.removeListener('display-metrics-changed', this.handleDisplayChange)
+    nativeTheme.removeListener('updated', this.handleNativeThemeUpdated)
     if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer)
     for (const timer of this.stickySaveTimers.values()) clearTimeout(timer)
     this.stickySaveTimers.clear()
+    this.windowDisplayStates.clear()
   }
 
   /** 将系统级最大化变化同步到渲染进程，包括标题栏双击与系统菜单操作。 */
@@ -432,7 +470,7 @@ export class WindowManager {
       this.quitApplication()
       return
     }
-    this.mainWindow?.hide()
+    if (this.mainWindow) this.requestWindowHide(this.mainWindow)
   }
 
   private saveMainWindowState() {
@@ -469,6 +507,12 @@ export class WindowManager {
       opacity: stickyWindow.getOpacity(),
       isOpen,
     })
+  }
+
+  private readonly handleNativeThemeUpdated = () => {
+    const settings = this.settingsService.getApplicationSettings()
+    this.applyQuickCaptureBackground()
+    this.applyTranslucentSidebar(settings.translucentSidebar)
   }
 
   private readonly handleDisplayChange = () => {
@@ -562,6 +606,52 @@ export class WindowManager {
     })
   }
 
+  private resolveApplicationBackgroundColor(role: 'canvas' | 'surface') {
+    const preferences = this.settingsService.getApplicationSettings().themePreferences
+    const scheme = resolveThemeScheme(preferences)
+    const isDark =
+      preferences.appearanceMode === 'dark' ||
+      (preferences.appearanceMode === 'system' && nativeTheme.shouldUseDarkColors)
+    return (isDark ? scheme.dark : scheme.light).colors[role]
+  }
+
+  private applyQuickCaptureBackground() {
+    const quickCaptureWindow = this.quickCaptureWindow
+    if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) return
+    quickCaptureWindow.setBackgroundColor(this.resolveApplicationBackgroundColor('surface'))
+  }
+
+  private requestWindowShow(targetWindow: BrowserWindow, focusWhenShown = false) {
+    const displayState = this.windowDisplayStates.get(targetWindow.webContents.id)
+    if (!displayState) {
+      targetWindow.show()
+      if (focusWhenShown) targetWindow.focus()
+      return
+    }
+    displayState.shouldShow = true
+    displayState.focusWhenShown ||= focusWhenShown
+    this.showWindowIfReady(targetWindow, displayState)
+  }
+
+  private requestWindowHide(targetWindow: BrowserWindow) {
+    const displayState = this.windowDisplayStates.get(targetWindow.webContents.id)
+    if (displayState) {
+      displayState.shouldShow = false
+      displayState.focusWhenShown = false
+    }
+    targetWindow.hide()
+  }
+
+  private showWindowIfReady(targetWindow: BrowserWindow, displayState: WindowDisplayState) {
+    if (!displayState.shouldShow || !displayState.isAppearanceReady || targetWindow.isDestroyed()) {
+      return
+    }
+    if (displayState.showInactive) targetWindow.showInactive()
+    else targetWindow.show()
+    if (displayState.focusWhenShown) targetWindow.focus()
+    displayState.focusWhenShown = false
+  }
+
   private createWindow(
     options: Electron.BrowserWindowConstructorOptions,
     useNativeMacOSTitleBar = false,
@@ -591,9 +681,23 @@ export class WindowManager {
       },
     })
 
-    window.once('ready-to-show', () => {
-      if (showInactive) window.showInactive()
-      else window.show()
+    const webContentsId = window.webContents.id
+    const displayState: WindowDisplayState = {
+      isAppearanceReady: false,
+      shouldShow: true,
+      showInactive,
+      focusWhenShown: !showInactive,
+    }
+    this.windowDisplayStates.set(webContentsId, displayState)
+    window.webContents.on('did-start-loading', () => {
+      const activeState = this.windowDisplayStates.get(webContentsId)
+      if (!activeState) return
+      if (window.isVisible()) activeState.focusWhenShown = window.isFocused()
+      activeState.isAppearanceReady = false
+      if (window.isVisible()) window.hide()
+    })
+    window.on('closed', () => {
+      this.windowDisplayStates.delete(webContentsId)
     })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.webContents.on('will-navigate', (event, url) => {

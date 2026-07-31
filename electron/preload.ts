@@ -120,6 +120,7 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     control: (action: WindowControlAction) =>
       ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),
     getIsMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.windowMaximizedStateGet),
+    appearanceReady: () => ipcRenderer.invoke(IPC_CHANNELS.windowAppearanceReady),
     onMaximizedChanged: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, isMaximized: boolean) =>
         listener(isMaximized)
