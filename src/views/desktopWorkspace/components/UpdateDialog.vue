@@ -11,10 +11,7 @@
     @cancel="handleDismiss"
   >
     <template #title>
-      <div class="update-dialog-title">
-        <span>应用更新</span>
-        <span class="update-channel">稳定版</span>
-      </div>
+      <div class="update-dialog-title">应用更新</div>
     </template>
 
     <section class="update-dialog">
@@ -253,21 +250,9 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .update-dialog-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   color: var(--dw-color-text);
   font-size: 18px;
   font-weight: 700;
-}
-
-.update-channel {
-  padding: 3px 8px;
-  border-radius: 999px;
-  color: var(--dw-color-primary-strong);
-  background: var(--dw-color-primary-soft);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .update-dialog {

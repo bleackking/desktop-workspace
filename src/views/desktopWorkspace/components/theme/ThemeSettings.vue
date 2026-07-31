@@ -387,6 +387,17 @@ async function save(input: UpdateApplicationSettingsInput) {
   }
 }
 
+/** IPC 只接收纯对象，避免 Vue 响应式代理导致结构化克隆失败。 */
+function createPreferencesInput(
+  overrides: Partial<ThemePreferences> = {},
+): ThemePreferences {
+  const customSchemes = overrides.customSchemes ?? props.preferences.customSchemes
+  return {
+    appearanceMode: overrides.appearanceMode ?? props.preferences.appearanceMode,
+    activeSchemeId: overrides.activeSchemeId ?? props.preferences.activeSchemeId,
+    customSchemes: customSchemes.map(cloneThemeScheme),
+  }
+}
 async function handleImportTheme() {
   if (!canCreate.value || isDirty.value) return
   isFileOperationPending.value = true
@@ -431,10 +442,9 @@ function confirmThemeImport() {
 
 async function confirmRestoreDefault() {
   const saved = await save({
-    themePreferences: {
-      ...props.preferences,
+    themePreferences: createPreferencesInput({
       activeSchemeId: DEFAULT_THEME_SCHEME.id,
-    },
+    }),
   })
   if (!saved) return
   restorePromptOpen.value = false
@@ -444,10 +454,7 @@ async function confirmRestoreDefault() {
 async function handleAppearanceChange(value: unknown) {
   const appearanceMode = value as ThemeAppearanceMode
   await save({
-    themePreferences: {
-      ...props.preferences,
-      appearanceMode,
-    },
+    themePreferences: createPreferencesInput({ appearanceMode }),
   })
 }
 
@@ -467,10 +474,7 @@ async function applySchemeSelection(schemeId: string) {
   }
 
   const saved = await save({
-    themePreferences: {
-      ...props.preferences,
-      activeSchemeId: schemeId,
-    },
+    themePreferences: createPreferencesInput({ activeSchemeId: schemeId }),
   })
   if (saved) cancelDraft()
 }
@@ -493,10 +497,7 @@ async function confirmDiscardAndSelect() {
     return
   }
   const saved = await save({
-    themePreferences: {
-      ...props.preferences,
-      activeSchemeId: schemeId,
-    },
+    themePreferences: createPreferencesInput({ activeSchemeId: schemeId }),
   })
   if (!saved) return
 
@@ -526,11 +527,10 @@ async function applyDraft() {
         scheme.id === nextScheme.id ? nextScheme : scheme,
       )
   const saved = await save({
-    themePreferences: {
-      ...props.preferences,
+    themePreferences: createPreferencesInput({
       activeSchemeId: nextScheme.id,
       customSchemes,
-    },
+    }),
   })
   if (!saved) return
 
@@ -603,11 +603,10 @@ async function confirmThemeRemoval() {
       ? fallbackSchemeId.value
       : props.preferences.activeSchemeId
   const saved = await save({
-    themePreferences: {
-      ...props.preferences,
+    themePreferences: createPreferencesInput({
       activeSchemeId,
       customSchemes,
-    },
+    }),
   })
   if (!saved) return
 
