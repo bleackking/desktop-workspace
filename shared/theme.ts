@@ -7,6 +7,9 @@ export type ThemeDensity = 'comfortable' | 'compact'
 export type ThemeShadowLevel = 'none' | 'soft' | 'strong'
 
 export const THEME_SCHEMA_VERSION = 1 as const
+export const THEME_EXPORT_FORMAT = 'desktop-workspace-theme' as const
+export const THEME_EXPORT_SCHEMA_VERSION = 1 as const
+export const MAX_THEME_EXPORT_FILE_BYTES = 256 * 1024
 export const DEFAULT_THEME_SCHEME_ID = 'desktop-workspace-default'
 export const MAX_CUSTOM_THEME_SCHEMES = 20
 export const MAX_THEME_NAME_LENGTH = 32
@@ -76,6 +79,27 @@ export interface ThemePreferences {
   customSchemes: ThemeScheme[]
 }
 
+export interface ThemeExportFile {
+  format: typeof THEME_EXPORT_FORMAT
+  schemaVersion: typeof THEME_EXPORT_SCHEMA_VERSION
+  scheme: ThemeScheme
+}
+
+export interface ThemeImportPreview extends ThemeExportFile {
+  coverage: readonly string[]
+}
+
+export type ThemeFileErrorCode =
+  | 'INVALID_THEME_FILE'
+  | 'UNSUPPORTED_THEME_VERSION'
+  | 'THEME_FILE_TOO_LARGE'
+  | 'THEME_FILE_READ_FAILED'
+  | 'THEME_FILE_WRITE_FAILED'
+
+export type ThemeFileOperationResult<T = undefined> =
+  | { status: 'success'; message: string; data: T }
+  | { status: 'cancelled'; message: string }
+  | { status: 'error'; code: ThemeFileErrorCode; message: string }
 const LIGHT_VARIANT: ThemeVariant = {
   colors: {
     primary: '#3574f6',

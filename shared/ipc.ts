@@ -36,6 +36,11 @@ import type {
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
 import type { StickyWindowState, UpdateStickyWindowInput } from '@shared/stickyWindows'
+import type {
+  ThemeFileOperationResult,
+  ThemeImportPreview,
+  ThemeScheme,
+} from '@shared/theme'
 
 export const IPC_CHANNELS = {
   applicationHealth: 'application:health',
@@ -49,6 +54,8 @@ export const IPC_CHANNELS = {
   applicationSettingsChanged: 'application:settings:changed',
   applicationDataRestored: 'application:data-restored',
   applicationMenuAction: 'application:menu-action',
+  themeExport: 'application:theme:export',
+  themeImportSelect: 'application:theme:import:select',
   dataSafetyStatus: 'data-safety:status',
   backupExport: 'data-safety:backup:export',
   backupSelectRestore: 'data-safety:backup:select-restore',
@@ -154,6 +161,8 @@ export interface DesktopWorkspaceApi {
     onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void
     onDataRestored: (listener: () => void) => () => void
     onMenuAction: (listener: (action: ApplicationMenuAction) => void) => () => void
+    exportTheme: (scheme: ThemeScheme) => Promise<ThemeFileOperationResult>
+    selectThemeImport: () => Promise<ThemeFileOperationResult<ThemeImportPreview>>
     openExternal: (url: string) => Promise<void>
   }
   dataSafety: {

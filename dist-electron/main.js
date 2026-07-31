@@ -3,10 +3,12 @@ import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, native
 import { randomUUID } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
+var THEME_EXPORT_FORMAT = "desktop-workspace-theme";
 var DEFAULT_THEME_SCHEME_ID = "desktop-workspace-default";
 var DEFAULT_THEME_SCHEME = {
 	schemaVersion: 1,
@@ -5514,6 +5516,8 @@ var IPC_CHANNELS = {
 	applicationSettingsChanged: "application:settings:changed",
 	applicationDataRestored: "application:data-restored",
 	applicationMenuAction: "application:menu-action",
+	themeExport: "application:theme:export",
+	themeImportSelect: "application:theme:import:select",
 	dataSafetyStatus: "data-safety:status",
 	backupExport: "data-safety:backup:export",
 	backupSelectRestore: "data-safety:backup:select-restore",
@@ -5571,15 +5575,15 @@ var IPC_CHANNELS = {
 */
 var selectionIdSchema = string().uuid();
 var itemIdSchema = string().uuid();
-function getParentWindow(event) {
+function getParentWindow$1(event) {
 	return BrowserWindow.fromWebContents(event.sender) ?? void 0;
 }
-async function showSaveDialog(event, options) {
-	const parentWindow = getParentWindow(event);
+async function showSaveDialog$1(event, options) {
+	const parentWindow = getParentWindow$1(event);
 	return parentWindow ? dialog.showSaveDialog(parentWindow, options) : dialog.showSaveDialog(options);
 }
-async function showOpenDialog(event, options) {
-	const parentWindow = getParentWindow(event);
+async function showOpenDialog$1(event, options) {
+	const parentWindow = getParentWindow$1(event);
 	return parentWindow ? dialog.showOpenDialog(parentWindow, options) : dialog.showOpenDialog(options);
 }
 function createErrorResult(error, fallbackMessage) {
@@ -5598,7 +5602,7 @@ function registerDataSafetyIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () => options.dataSafetyService.getStatus());
 	const handleMarkdownExport = async (event, itemId) => {
 		try {
-			const result = await showOpenDialog(event, {
+			const result = await showOpenDialog$1(event, {
 				title: itemId ? "导出当前 Markdown 条目" : "批量导出 Markdown 条目",
 				buttonLabel: "选择导出目录",
 				properties: ["openDirectory", "createDirectory"]
@@ -5627,7 +5631,7 @@ function registerDataSafetyIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.markdownExportItem, (event, itemId) => handleMarkdownExport(event, itemIdSchema.parse(itemId)));
 	ipcMain.handle(IPC_CHANNELS.backupExport, async (event) => {
 		try {
-			const result = await showSaveDialog(event, {
+			const result = await showSaveDialog$1(event, {
 				title: "导出完整数据备份",
 				defaultPath: path.join(options.dataSafetyService.backupDirectory, `desktop-workspace-backup-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`),
 				filters: [{
@@ -5651,7 +5655,7 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.backupSelectRestore, async (event) => {
 		try {
-			const result = await showOpenDialog(event, {
+			const result = await showOpenDialog$1(event, {
 				title: "选择要恢复的备份",
 				properties: ["openFile"],
 				filters: [{
@@ -5700,7 +5704,7 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.dataDirectoryChoose, async (event) => {
 		try {
-			const result = await showOpenDialog(event, {
+			const result = await showOpenDialog$1(event, {
 				title: "选择应用本地数据目录",
 				buttonLabel: "使用此文件夹",
 				properties: ["openDirectory", "createDirectory"]
@@ -5738,7 +5742,7 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.diagnosticExport, async (event) => {
 		try {
-			const result = await showSaveDialog(event, {
+			const result = await showSaveDialog$1(event, {
 				title: "导出脱敏诊断日志",
 				defaultPath: path.join(options.dataSafetyService.backupDirectory, `desktop-workspace-diagnostics-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`),
 				filters: [{
@@ -5825,13 +5829,20 @@ var themeVariantSchema = object({
 		motion: boolean()
 	}).strict()
 }).strict();
-var customThemeSchemeSchema = object({
+var themeSchemeBaseSchema = object({
 	schemaVersion: literal(1),
 	id: string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
 	name: string().trim().min(1).max(32),
 	light: themeVariantSchema,
 	dark: themeVariantSchema
-}).strict().extend({ isBuiltIn: literal(false) });
+}).strict();
+var customThemeSchemeSchema = themeSchemeBaseSchema.extend({ isBuiltIn: literal(false) });
+var themeSchemeSchema = themeSchemeBaseSchema.extend({ isBuiltIn: boolean() });
+var themeExportFileSchema = object({
+	format: literal(THEME_EXPORT_FORMAT),
+	schemaVersion: literal(1),
+	scheme: themeSchemeSchema
+}).strict();
 var themePreferencesSchema = object({
 	appearanceMode: _enum([
 		"system",
@@ -6098,6 +6109,149 @@ function registerIpcHandlers(options) {
 		options.reminderScheduler.rescan();
 		return reminder;
 	});
+}
+//#endregion
+//#region electron/main/ipc/registerThemeIpcHandlers.ts
+/**
+* 主题文件 IPC 边界。
+* 文件路径和原始内容只停留在主进程，渲染进程仅接收严格校验后的主题预览。
+*/
+var THEME_COVERAGE = [
+	"浅色与深色语义颜色",
+	"圆角与基础字号",
+	"界面密度与阴影",
+	"界面动效偏好"
+];
+function getParentWindow(event) {
+	return BrowserWindow.fromWebContents(event.sender) ?? void 0;
+}
+async function showSaveDialog(event, options) {
+	const parentWindow = getParentWindow(event);
+	return parentWindow ? dialog.showSaveDialog(parentWindow, options) : dialog.showSaveDialog(options);
+}
+async function showOpenDialog(event, options) {
+	const parentWindow = getParentWindow(event);
+	return parentWindow ? dialog.showOpenDialog(parentWindow, options) : dialog.showOpenDialog(options);
+}
+function createExportFile(scheme) {
+	const parsedScheme = themeSchemeSchema.safeParse(scheme);
+	if (!parsedScheme.success) return void 0;
+	return {
+		format: THEME_EXPORT_FORMAT,
+		schemaVersion: 1,
+		scheme: parsedScheme.data
+	};
+}
+function createSafeFileName(name) {
+	return `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "").trim() || "desktop-workspace-theme"}.json`;
+}
+function isRecord$1(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+async function exportTheme(event, scheme) {
+	const exportFile = createExportFile(scheme);
+	if (!exportFile) return {
+		status: "error",
+		code: "INVALID_THEME_FILE",
+		message: "当前主题数据不完整，无法导出。"
+	};
+	const result = await showSaveDialog(event, {
+		title: "导出主题",
+		buttonLabel: "导出",
+		defaultPath: createSafeFileName(exportFile.scheme.name),
+		filters: [{
+			name: "Desktop Workspace 主题",
+			extensions: ["json"]
+		}]
+	});
+	if (result.canceled || !result.filePath) return {
+		status: "cancelled",
+		message: "已取消主题导出。"
+	};
+	try {
+		const serialized = `${JSON.stringify(exportFile, null, 2)}\n`;
+		await writeFile(result.filePath, serialized, "utf8");
+		return {
+			status: "success",
+			message: "主题文件已导出。",
+			data: void 0
+		};
+	} catch {
+		return {
+			status: "error",
+			code: "THEME_FILE_WRITE_FAILED",
+			message: "主题文件写入失败，请检查目标位置后重试。"
+		};
+	}
+}
+async function selectThemeImport(event) {
+	const result = await showOpenDialog(event, {
+		title: "导入主题",
+		buttonLabel: "选择主题",
+		properties: ["openFile"],
+		filters: [{
+			name: "Desktop Workspace 主题",
+			extensions: ["json"]
+		}]
+	});
+	const sourcePath = result.filePaths[0];
+	if (result.canceled || !sourcePath) return {
+		status: "cancelled",
+		message: "已取消主题导入。"
+	};
+	try {
+		const fileStats = await stat(sourcePath);
+		if (!fileStats.isFile() || fileStats.size > 262144) return {
+			status: "error",
+			code: "THEME_FILE_TOO_LARGE",
+			message: "主题文件无效或超过 256 KB，未修改当前设置。"
+		};
+		const source = await readFile(sourcePath);
+		if (source.byteLength > 262144) return {
+			status: "error",
+			code: "THEME_FILE_TOO_LARGE",
+			message: "主题文件超过 256 KB，未修改当前设置。"
+		};
+		const candidate = JSON.parse(source.toString("utf8"));
+		if (isRecord$1(candidate) && typeof candidate.schemaVersion === "number" && candidate.schemaVersion !== 1) return {
+			status: "error",
+			code: "UNSUPPORTED_THEME_VERSION",
+			message: "暂不支持此主题文件版本，未修改当前设置。"
+		};
+		const parsed = themeExportFileSchema.safeParse(candidate);
+		if (!parsed.success) return {
+			status: "error",
+			code: "INVALID_THEME_FILE",
+			message: "主题文件结构或字段不符合要求，未修改当前设置。"
+		};
+		return {
+			status: "success",
+			message: "主题文件已验证。",
+			data: {
+				...parsed.data,
+				scheme: {
+					...parsed.data.scheme,
+					isBuiltIn: false
+				},
+				coverage: THEME_COVERAGE
+			}
+		};
+	} catch (error) {
+		if (error instanceof SyntaxError) return {
+			status: "error",
+			code: "INVALID_THEME_FILE",
+			message: "主题文件不是有效的 JSON，未修改当前设置。"
+		};
+		return {
+			status: "error",
+			code: "THEME_FILE_READ_FAILED",
+			message: "无法读取主题文件，未修改当前设置。"
+		};
+	}
+}
+function registerThemeIpcHandlers() {
+	ipcMain.handle(IPC_CHANNELS.themeExport, exportTheme);
+	ipcMain.handle(IPC_CHANNELS.themeImportSelect, selectThemeImport);
 }
 //#endregion
 //#region electron/main/logging/localLogger.ts
@@ -22775,6 +22929,163 @@ var ApplicationUpdateService = class {
 	}
 };
 //#endregion
+//#region shared/themeAccessibility.ts
+var CONTRAST_CHECKS = [
+	{
+		key: "text-on-canvas",
+		label: "正文与页面背景",
+		foreground: "text",
+		background: "canvas",
+		minimumRatio: 4.5,
+		severity: "critical"
+	},
+	{
+		key: "text-on-surface",
+		label: "正文与内容表面",
+		foreground: "text",
+		background: "surface",
+		minimumRatio: 4.5,
+		severity: "critical"
+	},
+	{
+		key: "focus-on-canvas",
+		label: "焦点轮廓与页面背景",
+		foreground: "focus",
+		background: "canvas",
+		minimumRatio: 3,
+		severity: "critical"
+	},
+	{
+		key: "focus-on-surface",
+		label: "焦点轮廓与内容表面",
+		foreground: "focus",
+		background: "surface",
+		minimumRatio: 3,
+		severity: "critical"
+	},
+	{
+		key: "secondary-text",
+		label: "辅助文字与内容表面",
+		foreground: "textSecondary",
+		background: "surface",
+		minimumRatio: 4.5,
+		severity: "warning"
+	},
+	{
+		key: "accent-text",
+		label: "强调色文字与品牌色",
+		foreground: "onAccent",
+		background: "primary",
+		minimumRatio: 4.5,
+		severity: "warning"
+	},
+	{
+		key: "success-status",
+		label: "成功状态与内容表面",
+		foreground: "success",
+		background: "surface",
+		minimumRatio: 3,
+		severity: "warning"
+	},
+	{
+		key: "warning-status",
+		label: "警告状态与内容表面",
+		foreground: "warning",
+		background: "surface",
+		minimumRatio: 3,
+		severity: "warning"
+	},
+	{
+		key: "error-status",
+		label: "错误状态与内容表面",
+		foreground: "error",
+		background: "surface",
+		minimumRatio: 3,
+		severity: "warning"
+	},
+	{
+		key: "info-status",
+		label: "信息状态与内容表面",
+		foreground: "info",
+		background: "surface",
+		minimumRatio: 3,
+		severity: "warning"
+	}
+];
+function parseHexColor(color) {
+	return {
+		red: Number.parseInt(color.slice(1, 3), 16),
+		green: Number.parseInt(color.slice(3, 5), 16),
+		blue: Number.parseInt(color.slice(5, 7), 16),
+		alpha: color.length === 9 ? Number.parseInt(color.slice(7, 9), 16) / 255 : 1
+	};
+}
+function compositeColor(foreground, background) {
+	const alpha = foreground.alpha + background.alpha * (1 - foreground.alpha);
+	if (alpha === 0) return {
+		red: 0,
+		green: 0,
+		blue: 0,
+		alpha: 0
+	};
+	return {
+		red: (foreground.red * foreground.alpha + background.red * background.alpha * (1 - foreground.alpha)) / alpha,
+		green: (foreground.green * foreground.alpha + background.green * background.alpha * (1 - foreground.alpha)) / alpha,
+		blue: (foreground.blue * foreground.alpha + background.blue * background.alpha * (1 - foreground.alpha)) / alpha,
+		alpha
+	};
+}
+function resolveOpaqueColor(color, baseColor) {
+	return compositeColor(parseHexColor(color), baseColor);
+}
+function resolveLuminance(color) {
+	const normalizeChannel = (channel) => {
+		const normalized = channel / 255;
+		return normalized <= .04045 ? normalized / 12.92 : ((normalized + .055) / 1.055) ** 2.4;
+	};
+	return .2126 * normalizeChannel(color.red) + .7152 * normalizeChannel(color.green) + .0722 * normalizeChannel(color.blue);
+}
+function calculateContrastRatio(foreground, background, variantMode) {
+	const opaqueBackground = resolveOpaqueColor(background, variantMode === "dark" ? {
+		red: 0,
+		green: 0,
+		blue: 0,
+		alpha: 1
+	} : {
+		red: 255,
+		green: 255,
+		blue: 255,
+		alpha: 1
+	});
+	const foregroundLuminance = resolveLuminance(resolveOpaqueColor(foreground, opaqueBackground));
+	const backgroundLuminance = resolveLuminance(opaqueBackground);
+	const lighter = Math.max(foregroundLuminance, backgroundLuminance);
+	const darker = Math.min(foregroundLuminance, backgroundLuminance);
+	return (lighter + .05) / (darker + .05);
+}
+function auditThemeVariantContrast(variant, variantMode) {
+	return CONTRAST_CHECKS.flatMap((check) => {
+		const ratio = calculateContrastRatio(variant.colors[check.foreground], variant.colors[check.background], variantMode);
+		if (ratio >= check.minimumRatio) return [];
+		const roundedRatio = Number(ratio.toFixed(2));
+		return [{
+			variantMode,
+			severity: check.severity,
+			key: check.key,
+			label: check.label,
+			ratio: roundedRatio,
+			minimumRatio: check.minimumRatio,
+			message: `${check.label}对比度为 ${roundedRatio}:1，建议至少 ${check.minimumRatio}:1。`
+		}];
+	});
+}
+/**
+* 旧设置或异常主题即使绕过编辑器，也不能让正文和恢复入口失去可读性。
+*/
+function resolveSafeThemeVariant(variant, fallback, variantMode) {
+	return auditThemeVariantContrast(variant, variantMode).some((issue) => issue.severity === "critical") ? fallback : variant;
+}
+//#endregion
 //#region electron/main/app/icon.ts
 /**
 * 应用图标路径解析。
@@ -23228,7 +23539,8 @@ var WindowManager = class {
 	resolveApplicationBackgroundColor(role) {
 		const preferences = this.settingsService.getApplicationSettings().themePreferences;
 		const scheme = resolveThemeScheme(preferences);
-		return (preferences.appearanceMode === "dark" || preferences.appearanceMode === "system" && nativeTheme.shouldUseDarkColors ? scheme.dark : scheme.light).colors[role];
+		const variantMode = preferences.appearanceMode === "dark" || preferences.appearanceMode === "system" && nativeTheme.shouldUseDarkColors ? "dark" : "light";
+		return resolveSafeThemeVariant(scheme[variantMode], DEFAULT_THEME_SCHEME[variantMode], variantMode).colors[role];
 	}
 	applyQuickCaptureBackground() {
 		const quickCaptureWindow = this.quickCaptureWindow;
@@ -23440,7 +23752,7 @@ function createTray(windowManager, quitApplication) {
 	tray.setToolTip("桌面工作台");
 	tray.setContextMenu(Menu.buildFromTemplate([
 		{
-			label: "显示工作台",
+			label: "工作台",
 			click: () => windowManager.showMainWindow()
 		},
 		{
@@ -23452,12 +23764,12 @@ function createTray(windowManager, quitApplication) {
 			click: () => windowManager.dispatchApplicationMenuAction("show-today")
 		},
 		{
-			label: "设置…",
+			label: "设置",
 			click: () => windowManager.dispatchApplicationMenuAction("show-settings")
 		},
 		{ type: "separator" },
 		{
-			label: "退出桌面工作台",
+			label: "退出",
 			click: quitApplication
 		}
 	]));
@@ -23571,6 +23883,7 @@ function startDesktopApplication() {
 			windowManager,
 			getSettingsSnapshot
 		});
+		registerThemeIpcHandlers();
 		registerDataSafetyIpcHandlers({
 			dataSafetyService,
 			dataDirectoryService,

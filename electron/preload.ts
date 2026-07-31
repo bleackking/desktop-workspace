@@ -45,6 +45,8 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler)
     },
+    exportTheme: (scheme) => ipcRenderer.invoke(IPC_CHANNELS.themeExport, scheme),
+    selectThemeImport: () => ipcRenderer.invoke(IPC_CHANNELS.themeImportSelect),
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.externalOpen, url),
   },
   dataSafety: {

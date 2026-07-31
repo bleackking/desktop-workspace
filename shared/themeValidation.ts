@@ -10,6 +10,8 @@ import {
   MAX_THEME_NAME_LENGTH,
   MIN_THEME_BORDER_RADIUS,
   MIN_THEME_FONT_SIZE,
+  THEME_EXPORT_FORMAT,
+  THEME_EXPORT_SCHEMA_VERSION,
   THEME_SCHEMA_VERSION,
 } from './theme'
 
@@ -84,6 +86,18 @@ const themeSchemeBaseSchema = z
 export const customThemeSchemeSchema = themeSchemeBaseSchema.extend({
   isBuiltIn: z.literal(false),
 })
+
+export const themeSchemeSchema = themeSchemeBaseSchema.extend({
+  isBuiltIn: z.boolean(),
+})
+
+export const themeExportFileSchema = z
+  .object({
+    format: z.literal(THEME_EXPORT_FORMAT),
+    schemaVersion: z.literal(THEME_EXPORT_SCHEMA_VERSION),
+    scheme: themeSchemeSchema,
+  })
+  .strict()
 
 export const themePreferencesSchema = z
   .object({

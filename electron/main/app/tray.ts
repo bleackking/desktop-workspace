@@ -14,18 +14,18 @@ export function createTray(windowManager: WindowManager, quitApplication: () => 
   tray.setToolTip('桌面工作台')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: '显示工作台', click: () => windowManager.showMainWindow() },
+      { label: '工作台', click: () => windowManager.showMainWindow() },
       { label: '快速记录', click: () => windowManager.openQuickCapture() },
       {
         label: '今日事项',
         click: () => windowManager.dispatchApplicationMenuAction('show-today'),
       },
       {
-        label: '设置…',
+        label: '设置',
         click: () => windowManager.dispatchApplicationMenuAction('show-settings'),
       },
       { type: 'separator' },
-      { label: '退出桌面工作台', click: quitApplication },
+      { label: '退出', click: quitApplication },
     ]),
   )
   if (process.platform !== 'darwin') {

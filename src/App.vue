@@ -19,6 +19,7 @@ import {
   resolveThemeScheme,
   type ThemeVariant,
 } from '@shared/theme'
+import { resolveSafeThemeVariant } from '@shared/themeAccessibility'
 import ReminderAlertWindow from './app/components/ReminderAlertWindow.vue'
 import QuickCaptureWindow from './app/components/QuickCaptureWindow.vue'
 import StickyNoteWindow from './app/components/StickyNoteWindow.vue'

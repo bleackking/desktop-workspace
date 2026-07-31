@@ -12,6 +12,8 @@ var IPC_CHANNELS = {
 	applicationSettingsChanged: "application:settings:changed",
 	applicationDataRestored: "application:data-restored",
 	applicationMenuAction: "application:menu-action",
+	themeExport: "application:theme:export",
+	themeImportSelect: "application:theme:import:select",
 	dataSafetyStatus: "data-safety:status",
 	backupExport: "data-safety:backup:export",
 	backupSelectRestore: "data-safety:backup:select-restore",
@@ -101,6 +103,8 @@ var desktopWorkspaceApi = {
 			electron.ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler);
 		},
+		exportTheme: (scheme) => electron.ipcRenderer.invoke(IPC_CHANNELS.themeExport, scheme),
+		selectThemeImport: () => electron.ipcRenderer.invoke(IPC_CHANNELS.themeImportSelect),
 		openExternal: (url) => electron.ipcRenderer.invoke(IPC_CHANNELS.externalOpen, url)
 	},
 	dataSafety: {

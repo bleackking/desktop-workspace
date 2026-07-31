@@ -14,7 +14,8 @@ import {
 import type { ItemDetail } from '@shared/items'
 import type { ReminderAlertPayload } from '@shared/reminders'
 import type { ApplicationSettings, ApplicationSettingsSnapshot } from '@shared/settings'
-import { resolveThemeScheme } from '@shared/theme'
+import { DEFAULT_THEME_SCHEME, resolveThemeScheme } from '@shared/theme'
+import { resolveSafeThemeVariant } from '@shared/themeAccessibility'
 import type {
   StickyWindowTheme,
   UpdateStickyWindowInput,
@@ -612,7 +613,13 @@ export class WindowManager {
     const isDark =
       preferences.appearanceMode === 'dark' ||
       (preferences.appearanceMode === 'system' && nativeTheme.shouldUseDarkColors)
-    return (isDark ? scheme.dark : scheme.light).colors[role]
+    const variantMode = isDark ? 'dark' : 'light'
+    const variant = resolveSafeThemeVariant(
+      scheme[variantMode],
+      DEFAULT_THEME_SCHEME[variantMode],
+      variantMode,
+    )
+    return variant.colors[role]
   }
 
   private applyQuickCaptureBackground() {

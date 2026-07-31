@@ -40,6 +40,34 @@
       @remove="requestThemeRemoval"
     />
 
+    <div class="theme-file-actions" aria-label="主题文件与恢复操作">
+      <div>
+        <strong>主题文件</strong>
+        <span>导入仅创建本地草稿；有未保存修改时请先应用或取消。</span>
+      </div>
+      <div>
+        <Button
+          :disabled="isBusy || isDirty || !canCreate"
+          @click="handleImportTheme"
+        >
+          导入主题
+        </Button>
+        <Button :disabled="isBusy" @click="handleExportTheme">导出当前主题</Button>
+        <Button danger :disabled="isBusy" @click="restorePromptOpen = true">
+          恢复默认主题
+        </Button>
+      </div>
+    </div>
+
+    <Alert
+      v-if="localNotice"
+      type="success"
+      show-icon
+      closable
+      :message="localNotice"
+      @close="localNotice = ''"
+    />
+
     <Alert
       v-if="visibleError"
       type="error"
@@ -59,6 +87,28 @@
         v-model:variant-mode="variantMode"
         :reset-scheme="DEFAULT_THEME_SCHEME"
       />
+
+      <Alert
+        v-if="draftContrastIssues.length"
+        :type="hasCriticalDraftIssue ? 'error' : 'warning'"
+        show-icon
+        :message="
+          hasCriticalDraftIssue
+            ? '关键文字或焦点轮廓对比度不足，暂时无法应用。'
+            : '部分辅助颜色对比度偏低，建议继续调整。'
+        "
+      >
+        <template #description>
+          <ul class="contrast-issues">
+            <li
+              v-for="issue in draftContrastIssues"
+              :key="`${issue.variantMode}-${issue.key}`"
+            >
+              {{ issue.variantMode === 'light' ? '浅色' : '深色' }}：{{ issue.message }}
+            </li>
+          </ul>
+        </template>
+      </Alert>
 
       <ThemePreview
         :variant="draft[variantMode]"
@@ -82,7 +132,7 @@
           <Button
             type="primary"
             :loading="isSaving"
-            :disabled="!isDirty"
+            :disabled="!isDirty || hasCriticalDraftIssue"
             @click="applyDraft"
           >
             应用主题
@@ -97,6 +147,28 @@
       :is-dark="variantMode === 'dark'"
     />
 
+    <ThemeImportPreviewModal
+      :open="Boolean(importPreview)"
+      :preview="importPreview"
+      :contrast-issues="importContrastIssues"
+      :pending="isFileOperationPending"
+      @confirm="confirmThemeImport"
+      @cancel="closeImportPreview"
+    />
+
+    <Modal
+      :open="restorePromptOpen"
+      title="恢复内置默认主题？"
+      ok-text="恢复默认"
+      cancel-text="取消"
+      :confirm-loading="isSaving"
+      @ok="confirmRestoreDefault"
+      @cancel="restorePromptOpen = false"
+    >
+      <p class="modal-copy">
+        应用将切回内置默认主题，并放弃当前未保存草稿；已保存的自定义主题不会被删除。
+      </p>
+    </Modal>
     <Modal
       :open="Boolean(pendingSchemeId)"
       title="放弃未保存的主题修改？"
@@ -149,6 +221,7 @@
 import { computed, ref, watch } from 'vue'
 import { Alert, Button, Modal, Segmented, Select, Switch } from 'antdv-next'
 import type { UpdateApplicationSettingsInput } from '@shared/settings'
+import { auditThemeSchemeContrast } from '@shared/themeAccessibility'
 import {
   BUILT_IN_THEME_SCHEMES,
   DEFAULT_THEME_SCHEME,
@@ -157,11 +230,13 @@ import {
   THEME_SCHEMA_VERSION,
   resolveThemeScheme,
   type ThemeAppearanceMode,
+  type ThemeImportPreview,
   type ThemePreferences,
   type ThemeScheme,
 } from '@shared/theme'
 import { cloneThemeScheme } from '@/theme/themeUtilities'
 import ThemeEditor from './ThemeEditor.vue'
+import ThemeImportPreviewModal from './ThemeImportPreviewModal.vue'
 import ThemePreview from './ThemePreview.vue'
 import ThemeSchemeList from './ThemeSchemeList.vue'
 
@@ -182,6 +257,10 @@ const appearanceOptions = [
 
 const isSaving = ref(false)
 const localError = ref('')
+const localNotice = ref('')
+const isFileOperationPending = ref(false)
+const importPreview = ref<ThemeImportPreview>()
+const restorePromptOpen = ref(false)
 const draft = ref<ThemeScheme>()
 const draftBaseline = ref<ThemeScheme>()
 const isNewDraft = ref(false)
@@ -206,6 +285,16 @@ const isDirty = computed(() => {
   return JSON.stringify(draft.value) !== JSON.stringify(draftBaseline.value)
 })
 const visibleError = computed(() => localError.value || props.errorMessage)
+const isBusy = computed(() => isSaving.value || isFileOperationPending.value)
+const draftContrastIssues = computed(() =>
+  draft.value ? auditThemeSchemeContrast(draft.value) : [],
+)
+const hasCriticalDraftIssue = computed(() =>
+  draftContrastIssues.value.some((issue) => issue.severity === 'critical'),
+)
+const importContrastIssues = computed(() =>
+  importPreview.value ? auditThemeSchemeContrast(importPreview.value.scheme) : [],
+)
 const deletingScheme = computed(() =>
   props.preferences.customSchemes.find((scheme) => scheme.id === deletingSchemeId.value),
 )
@@ -233,17 +322,21 @@ function createSchemeId() {
 
 function createUniqueName(baseName: string) {
   const existingNames = new Set(allSchemes.value.map((scheme) => scheme.name))
-  if (!existingNames.has(baseName)) return baseName
+  const normalizedBase = baseName.trim().slice(0, MAX_THEME_NAME_LENGTH) || '导入主题'
+  if (!existingNames.has(normalizedBase)) return normalizedBase
 
+  const resolveCandidate = (suffix: number) => {
+    const suffixText = ` ${suffix}`
+    return `${normalizedBase.slice(0, MAX_THEME_NAME_LENGTH - suffixText.length)}${suffixText}`
+  }
   let suffix = 2
-  let candidate = `${baseName} ${suffix}`
+  let candidate = resolveCandidate(suffix)
   while (existingNames.has(candidate)) {
     suffix += 1
-    candidate = `${baseName} ${suffix}`
+    candidate = resolveCandidate(suffix)
   }
-  return candidate.slice(0, MAX_THEME_NAME_LENGTH)
+  return candidate
 }
-
 function createDraftFrom(source: ThemeScheme, name: string) {
   const nextScheme = cloneThemeScheme(source)
   nextScheme.schemaVersion = THEME_SCHEMA_VERSION
@@ -294,6 +387,60 @@ async function save(input: UpdateApplicationSettingsInput) {
   }
 }
 
+async function handleImportTheme() {
+  if (!canCreate.value || isDirty.value) return
+  isFileOperationPending.value = true
+  localError.value = ''
+  localNotice.value = ''
+  try {
+    const result = await window.desktopWorkspace.app.selectThemeImport()
+    if (result.status === 'success') importPreview.value = result.data
+    if (result.status === 'error') localError.value = result.message
+  } catch {
+    localError.value = '主题文件选择失败，请稍后重试。'
+  } finally {
+    isFileOperationPending.value = false
+  }
+}
+
+async function handleExportTheme() {
+  isFileOperationPending.value = true
+  localError.value = ''
+  localNotice.value = ''
+  try {
+    const result = await window.desktopWorkspace.app.exportTheme(activeScheme.value)
+    if (result.status === 'success') localNotice.value = result.message
+    if (result.status === 'error') localError.value = result.message
+  } catch {
+    localError.value = '主题导出失败，请稍后重试。'
+  } finally {
+    isFileOperationPending.value = false
+  }
+}
+
+function closeImportPreview() {
+  importPreview.value = undefined
+}
+
+function confirmThemeImport() {
+  if (!importPreview.value || !canCreate.value) return
+  createDraftFrom(importPreview.value.scheme, importPreview.value.scheme.name)
+  closeImportPreview()
+  localNotice.value = '主题已作为新草稿导入，请确认预览后应用。'
+}
+
+async function confirmRestoreDefault() {
+  const saved = await save({
+    themePreferences: {
+      ...props.preferences,
+      activeSchemeId: DEFAULT_THEME_SCHEME.id,
+    },
+  })
+  if (!saved) return
+  restorePromptOpen.value = false
+  cancelDraft()
+  localNotice.value = '已恢复内置默认主题，自定义主题仍保留在本机。'
+}
 async function handleAppearanceChange(value: unknown) {
   const appearanceMode = value as ThemeAppearanceMode
   await save({
@@ -309,6 +456,11 @@ async function handleTranslucentChange(translucentSidebar: boolean) {
 }
 
 async function applySchemeSelection(schemeId: string) {
+  const scheme = findScheme(schemeId)
+  if (!scheme || auditThemeSchemeContrast(scheme).some((issue) => issue.severity === 'critical')) {
+    localError.value = '该主题的关键文字或焦点轮廓对比度不足，无法应用。'
+    return
+  }
   if (schemeId === props.preferences.activeSchemeId) {
     cancelDraft()
     return
@@ -334,6 +486,12 @@ function requestSchemeSelection(schemeId: string) {
 async function confirmDiscardAndSelect() {
   const schemeId = pendingSchemeId.value
   if (!schemeId) return
+  const scheme = findScheme(schemeId)
+  if (!scheme || auditThemeSchemeContrast(scheme).some((issue) => issue.severity === 'critical')) {
+    pendingSchemeId.value = ''
+    localError.value = '该主题的关键文字或焦点轮廓对比度不足，无法应用。'
+    return
+  }
   const saved = await save({
     themePreferences: {
       ...props.preferences,
@@ -348,6 +506,10 @@ async function confirmDiscardAndSelect() {
 
 async function applyDraft() {
   if (!draft.value) return
+  if (hasCriticalDraftIssue.value) {
+    localError.value = '请先修复关键对比度问题，再应用主题。'
+    return
+  }
   const name = draft.value.name.trim()
   if (!name) {
     localError.value = '请输入主题名称后再应用。'
@@ -535,6 +697,43 @@ defineExpose({ requestLeave })
   font-size: 11px;
 }
 
+.theme-file-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--dw-color-border);
+  border-radius: calc(var(--dw-radius) + 2px);
+  background: var(--dw-color-surface-muted);
+}
+
+.theme-file-actions > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.theme-file-actions strong {
+  color: var(--dw-color-text);
+  font-size: 13px;
+}
+
+.theme-file-actions span {
+  color: var(--dw-color-text-secondary);
+  font-size: 11px;
+}
+
+.theme-file-actions > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contrast-issues {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.65;
+}
 .studio-divider {
   display: flex;
   align-items: center;
@@ -613,6 +812,7 @@ defineExpose({ requestLeave })
     grid-template-columns: 1fr;
   }
 
+  .theme-file-actions,
   .editor-actions {
     align-items: stretch;
     flex-direction: column;

@@ -9,6 +9,7 @@
       <Segmented
         :value="variantMode"
         :options="variantOptions"
+        aria-label="编辑的主题模式"
         @change="$emit('update:variantMode', $event as 'light' | 'dark')"
       />
     </div>
@@ -44,6 +45,7 @@
           <div class="color-control">
             <ColorPicker
               :value="activeVariant.colors[field.key]"
+              :aria-label="resolveColorPickerLabel(field.label)"
               show-text
               format="hex"
               @update:value="updateColor(field.key, $event)"
@@ -86,6 +88,7 @@
             <div class="color-control">
               <ColorPicker
                 :value="activeVariant.colors[field.key]"
+                :aria-label="resolveColorPickerLabel(field.label)"
                 show-text
                 format="hex"
                 @update:value="updateColor(field.key, $event)"
@@ -253,6 +256,10 @@ const advancedColorFields: ColorField[] = [
 const activeVariant = computed(() => props.modelValue[props.variantMode])
 const resetVariantValue = computed(() => props.resetScheme[props.variantMode])
 
+function resolveColorPickerLabel(fieldLabel: string) {
+  const modeLabel = props.variantMode === 'dark' ? '深色' : '浅色'
+  return `${modeLabel}模式${fieldLabel}颜色`
+}
 function cloneScheme() {
   return cloneThemeScheme(props.modelValue)
 }

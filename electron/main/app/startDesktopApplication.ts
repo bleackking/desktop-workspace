@@ -9,6 +9,7 @@ import { DataSafetyService } from '../backups/dataSafetyService'
 import { SqliteDatabase } from '../database/sqliteDatabase'
 import { registerDataSafetyIpcHandlers } from '../ipc/registerDataSafetyIpcHandlers'
 import { registerIpcHandlers } from '../ipc/registerIpcHandlers'
+import { registerThemeIpcHandlers } from '../ipc/registerThemeIpcHandlers'
 import { LocalLogger } from '../logging/localLogger'
 import { createReminderNotifier } from '../notifications/reminderNotifier'
 import { ItemRepository } from '../repositories/itemRepository'
@@ -179,6 +180,7 @@ export function startDesktopApplication() {
       windowManager,
       getSettingsSnapshot,
     })
+    registerThemeIpcHandlers()
     registerDataSafetyIpcHandlers({
       dataSafetyService,
       dataDirectoryService,
