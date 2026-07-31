@@ -144,6 +144,7 @@
 
     <Modal
       v-model:open="restoreModalOpen"
+      centered
       title="确认覆盖当前数据"
       ok-text="生成快照并恢复"
       cancel-text="取消"

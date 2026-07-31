@@ -158,6 +158,7 @@
 
     <Modal
       :open="restorePromptOpen"
+      centered
       title="恢复内置默认主题？"
       ok-text="恢复默认"
       cancel-text="取消"
@@ -171,6 +172,7 @@
     </Modal>
     <Modal
       :open="Boolean(pendingSchemeId)"
+      centered
       title="放弃未保存的主题修改？"
       ok-text="放弃并切换"
       cancel-text="继续编辑"
@@ -183,6 +185,7 @@
 
     <Modal
       :open="leavePromptOpen"
+      centered
       title="离开主题编辑器？"
       ok-text="放弃并离开"
       cancel-text="继续编辑"
@@ -194,6 +197,7 @@
 
     <Modal
       :open="Boolean(deletingScheme)"
+      centered
       title="删除自定义主题？"
       ok-text="删除主题"
       cancel-text="取消"

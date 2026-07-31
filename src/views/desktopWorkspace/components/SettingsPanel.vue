@@ -7,7 +7,14 @@
         :class="{ active: activeGroup === 'general' }"
         @click="handleGroupChange('general')"
       >
-        常规与外观
+        常规
+      </Button>
+      <Button
+        type="text"
+        :class="{ active: activeGroup === 'appearance' }"
+        @click="handleGroupChange('appearance')"
+      >
+        外观
       </Button>
       <Button
         type="text"
@@ -31,18 +38,10 @@
     <section v-subtle-scrollbar class="settings-content dw-scrollable">
       <template v-if="activeGroup === 'general'">
         <header>
-          <h1>常规与外观</h1>
-          <p>外观选项即时保存，主题草稿确认应用后再同步到所有窗口。</p>
+          <h1>常规</h1>
+          <p>管理主窗口关闭行为与快速记录快捷键。</p>
         </header>
 
-        <ThemeSettings
-          v-if="settings"
-          ref="themeSettings"
-          :preferences="settings.themePreferences"
-          :translucent-sidebar="settings.translucentSidebar"
-          :error-message="applicationStore.settingsError"
-          :save-settings="saveThemeSettings"
-        />
         <div class="setting-card">
           <div>
             <strong>关闭主窗口时</strong>
@@ -114,6 +113,22 @@
             {{ shortcutDisplayText }}
           </p>
         </div>
+      </template>
+
+      <template v-else-if="activeGroup === 'appearance'">
+        <header>
+          <h1>外观</h1>
+          <p>外观选项即时保存，主题草稿确认应用后再同步到所有窗口。</p>
+        </header>
+
+        <ThemeSettings
+          v-if="settings"
+          ref="themeSettings"
+          :preferences="settings.themePreferences"
+          :translucent-sidebar="settings.translucentSidebar"
+          :error-message="applicationStore.settingsError"
+          :save-settings="saveThemeSettings"
+        />
       </template>
 
       <template v-else-if="activeGroup === 'notifications'">
@@ -217,7 +232,7 @@
       </template>
 
       <Alert
-        v-if="applicationStore.settingsError && activeGroup !== 'general'"
+        v-if="applicationStore.settingsError && activeGroup !== 'appearance'"
         type="error"
         show-icon
         :message="applicationStore.settingsError"
@@ -242,7 +257,7 @@ import { useApplicationStore } from '@/stores/application'
 import DataSafetySettings from './DataSafetySettings.vue'
 import ThemeSettings from './theme/ThemeSettings.vue'
 
-type SettingsGroup = 'general' | 'notifications' | 'data' | 'about'
+type SettingsGroup = 'general' | 'appearance' | 'notifications' | 'data' | 'about'
 type ThemeSettingsExpose = { requestLeave: () => Promise<boolean> }
 
 const applicationStore = useApplicationStore()
@@ -278,7 +293,7 @@ watch(
 
 /** 离开外观分组前先处理主题编辑器中的未保存草稿。 */
 async function handleGroupChange(group: SettingsGroup) {
-  if (activeGroup.value === 'general' && group !== 'general') {
+  if (activeGroup.value === 'appearance' && group !== 'appearance') {
     const canLeave = (await themeSettings.value?.requestLeave()) ?? true
     if (!canLeave) return
   }

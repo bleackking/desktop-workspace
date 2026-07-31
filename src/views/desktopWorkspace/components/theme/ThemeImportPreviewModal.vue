@@ -1,6 +1,7 @@
 <template>
   <Modal
     :open="open"
+    centered
     title="预览导入主题"
     ok-text="导入为新主题"
     cancel-text="取消"

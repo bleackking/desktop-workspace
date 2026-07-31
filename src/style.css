@@ -43,6 +43,27 @@ html[data-window-mode='reminder-alert'] body #app {
   inset-inline: 0;
 }
 
+/* 所有模态弹窗统一按窗口高度居中，并保留外层容器的纵向滚动能力。 */
+body .ant-modal-root .ant-modal-wrap {
+  text-align: center;
+}
+
+body .ant-modal-root .ant-modal-wrap::before {
+  display: inline-block;
+  width: 0;
+  height: 100%;
+  vertical-align: middle;
+  content: '';
+}
+
+body .ant-modal-root .ant-modal-wrap .ant-modal {
+  top: 0;
+  display: inline-block;
+  padding-bottom: 0;
+  text-align: start;
+  vertical-align: middle;
+}
+
 /* 存量工作台仍有局部浅色背景，暗色主题在统一入口覆盖这些稳定业务类名。 */
 html[data-theme='dark'] body #app .title-bar,
 html[data-theme='dark'] body #app .sidebar,
