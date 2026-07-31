@@ -222,7 +222,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Alert, Button, Modal, Segmented, Select, Switch } from 'antdv-next'
 import type { UpdateApplicationSettingsInput } from '@shared/settings'
 import { auditThemeSchemeContrast } from '@shared/themeAccessibility'
@@ -269,6 +269,8 @@ const draft = ref<ThemeScheme>()
 const draftBaseline = ref<ThemeScheme>()
 const isNewDraft = ref(false)
 const variantMode = ref<VariantMode>('light')
+const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)')
+const systemPrefersDark = ref(systemThemeQuery.matches)
 const pendingSchemeId = ref('')
 const leavePromptOpen = ref(false)
 const deletingSchemeId = ref('')
@@ -309,12 +311,25 @@ const fallbackOptions = computed(() =>
 )
 
 watch(
-  () => props.preferences.appearanceMode,
-  (mode) => {
-    if (mode === 'light' || mode === 'dark') variantMode.value = mode
+  [() => props.preferences.appearanceMode, systemPrefersDark],
+  ([mode, prefersDark]) => {
+    variantMode.value = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode
   },
   { immediate: true },
 )
+
+function handleSystemThemeChange(event: MediaQueryListEvent) {
+  systemPrefersDark.value = event.matches
+}
+
+onMounted(() => {
+  // 跟随系统时，隔离预览应与应用当前实际使用的明暗方案保持一致。
+  systemThemeQuery.addEventListener('change', handleSystemThemeChange)
+})
+
+onBeforeUnmount(() => {
+  systemThemeQuery.removeEventListener('change', handleSystemThemeChange)
+})
 
 function findScheme(schemeId: string) {
   return allSchemes.value.find((scheme) => scheme.id === schemeId)
