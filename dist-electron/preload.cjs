@@ -10,6 +10,8 @@ var IPC_CHANNELS = {
 	applicationSettingsGet: "application:settings:get",
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
+	applicationAppearanceCapabilitiesGet: "application:appearance-capabilities:get",
+	applicationAppearanceCapabilitiesChanged: "application:appearance-capabilities:changed",
 	applicationDataRestored: "application:data-restored",
 	applicationMenuAction: "application:menu-action",
 	themeExport: "application:theme:export",
@@ -92,6 +94,12 @@ var desktopWorkspaceApi = {
 			const handler = (_event, snapshot) => listener(snapshot);
 			electron.ipcRenderer.on(IPC_CHANNELS.applicationSettingsChanged, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationSettingsChanged, handler);
+		},
+		getAppearanceCapabilities: () => electron.ipcRenderer.invoke(IPC_CHANNELS.applicationAppearanceCapabilitiesGet),
+		onAppearanceCapabilitiesChanged: (listener) => {
+			const handler = (_event, capabilities) => listener(capabilities);
+			electron.ipcRenderer.on(IPC_CHANNELS.applicationAppearanceCapabilitiesChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationAppearanceCapabilitiesChanged, handler);
 		},
 		onDataRestored: (listener) => {
 			const handler = () => listener();

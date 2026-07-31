@@ -126,6 +126,7 @@
           ref="themeSettings"
           :preferences="settings.themePreferences"
           :translucent-sidebar="settings.translucentSidebar"
+          :appearance-capabilities="applicationStore.appearanceCapabilities"
           :error-message="applicationStore.settingsError"
           :save-settings="saveThemeSettings"
         />

@@ -3,15 +3,16 @@
  * 统一保存健康信息与类型化设置快照，供所有窗口共享相同主题和状态提示。
  */
 import { defineStore } from 'pinia'
-import type { ApplicationHealth } from '@shared/ipc'
 import type {
-  ApplicationSettingsSnapshot,
-  UpdateApplicationSettingsInput,
-} from '@shared/settings'
+  ApplicationAppearanceCapabilities,
+  ApplicationHealth,
+} from '@shared/ipc'
+import type { ApplicationSettingsSnapshot, UpdateApplicationSettingsInput } from '@shared/settings'
 
 export const useApplicationStore = defineStore('application', {
   state: () => ({
     health: undefined as ApplicationHealth | undefined,
+    appearanceCapabilities: undefined as ApplicationAppearanceCapabilities | undefined,
     settingsSnapshot: undefined as ApplicationSettingsSnapshot | undefined,
     healthError: '',
     settingsError: '',
@@ -19,12 +20,14 @@ export const useApplicationStore = defineStore('application', {
   actions: {
     async initialize() {
       try {
-        const [health, settingsSnapshot] = await Promise.all([
+        const [health, settingsSnapshot, appearanceCapabilities] = await Promise.all([
           window.desktopWorkspace.app.getHealth(),
           window.desktopWorkspace.app.getSettings(),
+          window.desktopWorkspace.app.getAppearanceCapabilities(),
         ])
         this.health = health
         this.settingsSnapshot = settingsSnapshot
+        this.appearanceCapabilities = appearanceCapabilities
         this.healthError = ''
         this.settingsError = ''
       } catch {
@@ -34,6 +37,9 @@ export const useApplicationStore = defineStore('application', {
     applySettingsSnapshot(snapshot: ApplicationSettingsSnapshot) {
       this.settingsSnapshot = snapshot
       this.settingsError = ''
+    },
+    applyAppearanceCapabilities(capabilities: ApplicationAppearanceCapabilities) {
+      this.appearanceCapabilities = capabilities
     },
     async updateSettings(input: UpdateApplicationSettingsInput) {
       try {

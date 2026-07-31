@@ -64,51 +64,6 @@ body .ant-modal-root .ant-modal-wrap .ant-modal {
   vertical-align: middle;
 }
 
-/* 存量工作台仍有局部浅色背景，暗色主题在统一入口覆盖这些稳定业务类名。 */
-html[data-theme='dark'] body #app .title-bar,
-html[data-theme='dark'] body #app .sidebar,
-html[data-theme='dark'] body #app .list-pane,
-html[data-theme='dark'] body #app .item-list,
-html[data-theme='dark'] body #app .item-row,
-html[data-theme='dark'] body #app .editor-pane,
-html[data-theme='dark'] body #app .editor-content,
-html[data-theme='dark'] body #app .editor-toolbar {
-  color: var(--dw-color-text);
-  background: var(--dw-color-surface);
-  border-color: var(--dw-color-border);
-}
-
-html[data-theme='dark'] body #app .list-pane {
-  background: var(--dw-color-surface-muted);
-}
-
-html[data-theme='dark'] body #app .navigation-item,
-html[data-theme='dark'] body #app .category-item,
-html[data-theme='dark'] body #app .settings-button,
-html[data-theme='dark'] body #app .type-row label,
-html[data-theme='dark'] body #app .property label {
-  color: var(--dw-color-text-secondary);
-}
-
-html[data-theme='dark'] body #app .navigation-item:hover,
-html[data-theme='dark'] body #app .category-item:hover,
-html[data-theme='dark'] body #app .settings-button:hover,
-html[data-theme='dark'] body #app .category-item.active {
-  background: var(--dw-color-hover);
-}
-
-html[data-theme='dark'] body #app .navigation-item.active,
-html[data-theme='dark'] body #app .item-row:hover,
-html[data-theme='dark'] body #app .item-row.selected {
-  background: var(--dw-color-selected);
-}
-
-html[data-theme='dark'] body #app .editor-title,
-html[data-theme='dark'] body #app .editor-textarea,
-html[data-theme='dark'] body #app .item-row {
-  color: var(--dw-color-text);
-}
-
 /* 半透明侧边栏只作用于主窗口外壳，编辑区继续使用不透明内容背景。 */
 html[data-translucent-sidebar='true'],
 html[data-translucent-sidebar='true'] body,

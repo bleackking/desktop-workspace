@@ -34,6 +34,20 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       ipcRenderer.on(IPC_CHANNELS.applicationSettingsChanged, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.applicationSettingsChanged, handler)
     },
+    getAppearanceCapabilities: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.applicationAppearanceCapabilitiesGet),
+    onAppearanceCapabilitiesChanged: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        capabilities: Parameters<typeof listener>[0],
+      ) => listener(capabilities)
+      ipcRenderer.on(IPC_CHANNELS.applicationAppearanceCapabilitiesChanged, handler)
+      return () =>
+        ipcRenderer.removeListener(
+          IPC_CHANNELS.applicationAppearanceCapabilitiesChanged,
+          handler,
+        )
+    },
     onDataRestored: (listener) => {
       const handler = () => listener()
       ipcRenderer.on(IPC_CHANNELS.applicationDataRestored, handler)

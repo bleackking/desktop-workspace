@@ -10,99 +10,156 @@ var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).expor
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 var THEME_EXPORT_FORMAT = "desktop-workspace-theme";
 var DEFAULT_THEME_SCHEME_ID = "desktop-workspace-default";
+var LIGHT_VARIANT = {
+	colors: {
+		primary: "#3574f6",
+		success: "#35a16b",
+		warning: "#b87800",
+		warningSurface: "#fffaf0",
+		warningBorder: "#fee1a4",
+		error: "#e25a5a",
+		info: "#3978f6",
+		onAccent: "#ffffff",
+		canvas: "#f7f9fd",
+		surface: "#ffffff",
+		surfaceMuted: "#f8fafc",
+		surfaceElevated: "#ffffff",
+		surfaceDisabled: "#f3f5f8",
+		text: "#17233a",
+		textSecondary: "#6f7b8e",
+		textTertiary: "#8a96a7",
+		textDisabled: "#9aa5b4",
+		border: "#e1e7f0",
+		borderSecondary: "#edf0f4",
+		hover: "#eef4ff",
+		selected: "#f3f7ff",
+		focus: "#3574f6",
+		overlay: "#060c1694",
+		highlight: "#ffe59a",
+		favorite: "#e8a008",
+		translucentChrome: "#ffffff14",
+		translucentPanel: "#f8f8fa33",
+		translucentSurface: "#ffffff6b",
+		glassBorder: "#16161612",
+		glassHighlight: "#ffffff57"
+	},
+	shape: {
+		borderRadius: 8,
+		fontSize: 14,
+		density: "comfortable"
+	},
+	effects: {
+		shadow: "soft",
+		motion: true
+	}
+};
+var DARK_VARIANT = {
+	colors: {
+		primary: "#339cff",
+		success: "#5cc58a",
+		warning: "#f3b845",
+		warningSurface: "#342b18",
+		warningBorder: "#6d5523",
+		error: "#ff7a7a",
+		info: "#6c97ff",
+		onAccent: "#ffffff",
+		canvas: "#151515",
+		surface: "#181818",
+		surfaceMuted: "#1e1e1e",
+		surfaceElevated: "#222222",
+		surfaceDisabled: "#242424",
+		text: "#f2f2f2",
+		textSecondary: "#a1a1a1",
+		textTertiary: "#858585",
+		textDisabled: "#686868",
+		border: "#303030",
+		borderSecondary: "#292929",
+		hover: "#292929",
+		selected: "#333333",
+		focus: "#6c97ff",
+		overlay: "#000000ad",
+		highlight: "#6d5523",
+		favorite: "#f3b845",
+		translucentChrome: "#0c0c0c1f",
+		translucentPanel: "#1414143d",
+		translucentSurface: "#ffffff12",
+		glassBorder: "#ffffff14",
+		glassHighlight: "#ffffff0f"
+	},
+	shape: {
+		borderRadius: 8,
+		fontSize: 14,
+		density: "comfortable"
+	},
+	effects: {
+		shadow: "soft",
+		motion: true
+	}
+};
 var DEFAULT_THEME_SCHEME = {
 	schemaVersion: 1,
 	id: DEFAULT_THEME_SCHEME_ID,
 	name: "桌面工作台",
 	isBuiltIn: true,
+	light: LIGHT_VARIANT,
+	dark: DARK_VARIANT
+};
+var BUILT_IN_THEME_SCHEMES = [DEFAULT_THEME_SCHEME, {
+	schemaVersion: 1,
+	id: "midnight-blue",
+	name: "暗夜蓝",
+	isBuiltIn: true,
 	light: {
 		colors: {
-			primary: "#3574f6",
-			success: "#35a16b",
-			warning: "#b87800",
-			warningSurface: "#fffaf0",
-			warningBorder: "#fee1a4",
-			error: "#e25a5a",
-			info: "#3978f6",
-			onAccent: "#ffffff",
-			canvas: "#f7f9fd",
-			surface: "#ffffff",
-			surfaceMuted: "#f8fafc",
-			surfaceElevated: "#ffffff",
-			surfaceDisabled: "#f3f5f8",
-			text: "#17233a",
-			textSecondary: "#6f7b8e",
-			textTertiary: "#8a96a7",
-			textDisabled: "#9aa5b4",
-			border: "#e1e7f0",
-			borderSecondary: "#edf0f4",
-			hover: "#eef4ff",
-			selected: "#f3f7ff",
-			focus: "#3574f6",
-			overlay: "#060c1694",
-			highlight: "#ffe59a",
-			favorite: "#e8a008",
-			translucentChrome: "#ffffff14",
-			translucentPanel: "#f8f8fa33",
-			translucentSurface: "#ffffff6b",
-			glassBorder: "#16161612",
-			glassHighlight: "#ffffff57"
+			...LIGHT_VARIANT.colors,
+			primary: "#2563eb",
+			hover: "#edf3ff",
+			selected: "#e6efff",
+			focus: "#2563eb",
+			translucentChrome: "#eff6ff24",
+			translucentPanel: "#eaf2ff3d",
+			translucentSurface: "#ffffff73"
 		},
-		shape: {
-			borderRadius: 8,
-			fontSize: 14,
-			density: "comfortable"
-		},
-		effects: {
-			shadow: "soft",
-			motion: true
-		}
+		shape: { ...LIGHT_VARIANT.shape },
+		effects: { ...LIGHT_VARIANT.effects }
 	},
 	dark: {
 		colors: {
-			primary: "#339cff",
+			primary: "#60a5fa",
 			success: "#5cc58a",
 			warning: "#f3b845",
 			warningSurface: "#342b18",
 			warningBorder: "#6d5523",
 			error: "#ff7a7a",
-			info: "#6c97ff",
-			onAccent: "#ffffff",
-			canvas: "#151515",
-			surface: "#181818",
-			surfaceMuted: "#1e1e1e",
-			surfaceElevated: "#222222",
-			surfaceDisabled: "#242424",
-			text: "#f2f2f2",
-			textSecondary: "#a1a1a1",
-			textTertiary: "#858585",
-			textDisabled: "#686868",
-			border: "#303030",
-			borderSecondary: "#292929",
-			hover: "#292929",
-			selected: "#333333",
-			focus: "#6c97ff",
-			overlay: "#000000ad",
-			highlight: "#6d5523",
-			favorite: "#f3b845",
-			translucentChrome: "#0c0c0c1f",
-			translucentPanel: "#1414143d",
+			info: "#7bb4ff",
+			onAccent: "#0f172a",
+			canvas: "#0f172a",
+			surface: "#172033",
+			surfaceMuted: "#141f32",
+			surfaceElevated: "#1e293b",
+			surfaceDisabled: "#263449",
+			text: "#e2e8f0",
+			textSecondary: "#94a3b8",
+			textTertiary: "#7f8da3",
+			textDisabled: "#64748b",
+			border: "#334155",
+			borderSecondary: "#27364a",
+			hover: "#243247",
+			selected: "#2b3c55",
+			focus: "#60a5fa",
+			overlay: "#020617ad",
+			highlight: "#5b481e",
+			favorite: "#fbbf24",
+			translucentChrome: "#0f172a24",
+			translucentPanel: "#17203352",
 			translucentSurface: "#ffffff12",
-			glassBorder: "#ffffff14",
-			glassHighlight: "#ffffff0f"
+			glassBorder: "#ffffff17",
+			glassHighlight: "#ffffff12"
 		},
-		shape: {
-			borderRadius: 8,
-			fontSize: 14,
-			density: "comfortable"
-		},
-		effects: {
-			shadow: "soft",
-			motion: true
-		}
+		shape: { ...DARK_VARIANT.shape },
+		effects: { ...DARK_VARIANT.effects }
 	}
-};
-var BUILT_IN_THEME_SCHEMES = [DEFAULT_THEME_SCHEME];
+}];
 /** 为旧设置或首次启动创建独立主题偏好对象。 */
 function createDefaultThemePreferences(appearanceMode = "system") {
 	return {
@@ -5514,6 +5571,8 @@ var IPC_CHANNELS = {
 	applicationSettingsGet: "application:settings:get",
 	applicationSettingsUpdate: "application:settings:update",
 	applicationSettingsChanged: "application:settings:changed",
+	applicationAppearanceCapabilitiesGet: "application:appearance-capabilities:get",
+	applicationAppearanceCapabilitiesChanged: "application:appearance-capabilities:changed",
 	applicationDataRestored: "application:data-restored",
 	applicationMenuAction: "application:menu-action",
 	themeExport: "application:theme:export",
@@ -6012,6 +6071,7 @@ function registerIpcHandlers(options) {
 		};
 	});
 	ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot());
+	ipcMain.handle(IPC_CHANNELS.applicationAppearanceCapabilitiesGet, () => options.windowManager.getAppearanceCapabilities());
 	ipcMain.handle(IPC_CHANNELS.applicationUpdateStatusGet, () => options.updateService.getStatus());
 	ipcMain.handle(IPC_CHANNELS.applicationUpdateCheck, () => options.updateService.checkForUpdates());
 	ipcMain.handle(IPC_CHANNELS.applicationUpdateDownload, () => options.updateService.downloadUpdate());
@@ -23228,12 +23288,21 @@ var WindowManager = class {
 	applyTranslucentSidebar(enabled) {
 		const mainWindow = this.mainWindow;
 		if (!mainWindow || mainWindow.isDestroyed()) return;
-		mainWindow.setBackgroundColor(enabled ? "#00000000" : this.resolveApplicationBackgroundColor("canvas"));
+		const capabilities = this.getAppearanceCapabilities();
+		const shouldEnable = enabled && capabilities.supportsTranslucentSidebar && !capabilities.prefersReducedTransparency;
+		mainWindow.setBackgroundColor(shouldEnable ? "#00000000" : this.resolveApplicationBackgroundColor("canvas"));
 		if (process.platform === "win32") {
-			mainWindow.setBackgroundMaterial(enabled ? "mica" : "none");
+			mainWindow.setBackgroundMaterial(shouldEnable ? "mica" : "none");
 			return;
 		}
-		if (process.platform === "darwin") mainWindow.setVibrancy(enabled ? "sidebar" : null);
+		if (process.platform === "darwin") mainWindow.setVibrancy(shouldEnable ? "sidebar" : null);
+	}
+	/** Linux 不启用透明侧边栏，并尊重系统减少透明效果偏好。 */
+	getAppearanceCapabilities() {
+		return {
+			supportsTranslucentSidebar: process.platform === "win32" || process.platform === "darwin",
+			prefersReducedTransparency: nativeTheme.prefersReducedTransparency
+		};
 	}
 	isMainWindowMaximized() {
 		return this.mainWindow?.isMaximized() ?? false;
@@ -23488,6 +23557,7 @@ var WindowManager = class {
 		const settings = this.settingsService.getApplicationSettings();
 		this.applyQuickCaptureBackground();
 		this.applyTranslucentSidebar(settings.translucentSidebar);
+		this.broadcast(IPC_CHANNELS.applicationAppearanceCapabilitiesChanged, this.getAppearanceCapabilities());
 	};
 	handleDisplayChange = () => {
 		for (const [itemId, stickyWindow] of this.stickyWindows) {

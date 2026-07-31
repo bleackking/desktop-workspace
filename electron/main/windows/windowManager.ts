@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   IPC_CHANNELS,
+  type ApplicationAppearanceCapabilities,
   type ApplicationUpdateStatus,
   type ApplicationMenuAction,
   type MainWindowCloseAction,
@@ -184,14 +185,27 @@ export class WindowManager {
   applyTranslucentSidebar(enabled: boolean) {
     const mainWindow = this.mainWindow
     if (!mainWindow || mainWindow.isDestroyed()) return
+    const capabilities = this.getAppearanceCapabilities()
+    const shouldEnable =
+      enabled &&
+      capabilities.supportsTranslucentSidebar &&
+      !capabilities.prefersReducedTransparency
     mainWindow.setBackgroundColor(
-      enabled ? '#00000000' : this.resolveApplicationBackgroundColor('canvas'),
+      shouldEnable ? '#00000000' : this.resolveApplicationBackgroundColor('canvas'),
     )
     if (process.platform === 'win32') {
-      mainWindow.setBackgroundMaterial(enabled ? 'mica' : 'none')
+      mainWindow.setBackgroundMaterial(shouldEnable ? 'mica' : 'none')
       return
     }
-    if (process.platform === 'darwin') mainWindow.setVibrancy(enabled ? 'sidebar' : null)
+    if (process.platform === 'darwin') mainWindow.setVibrancy(shouldEnable ? 'sidebar' : null)
+  }
+
+  /** Linux 不启用透明侧边栏，并尊重系统减少透明效果偏好。 */
+  getAppearanceCapabilities(): ApplicationAppearanceCapabilities {
+    return {
+      supportsTranslucentSidebar: process.platform === 'win32' || process.platform === 'darwin',
+      prefersReducedTransparency: nativeTheme.prefersReducedTransparency,
+    }
   }
 
   isMainWindowMaximized() {
@@ -514,6 +528,10 @@ export class WindowManager {
     const settings = this.settingsService.getApplicationSettings()
     this.applyQuickCaptureBackground()
     this.applyTranslucentSidebar(settings.translucentSidebar)
+    this.broadcast(
+      IPC_CHANNELS.applicationAppearanceCapabilitiesChanged,
+      this.getAppearanceCapabilities(),
+    )
   }
 
   private readonly handleDisplayChange = () => {

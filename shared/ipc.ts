@@ -52,6 +52,8 @@ export const IPC_CHANNELS = {
   applicationSettingsGet: 'application:settings:get',
   applicationSettingsUpdate: 'application:settings:update',
   applicationSettingsChanged: 'application:settings:changed',
+  applicationAppearanceCapabilitiesGet: 'application:appearance-capabilities:get',
+  applicationAppearanceCapabilitiesChanged: 'application:appearance-capabilities:changed',
   applicationDataRestored: 'application:data-restored',
   applicationMenuAction: 'application:menu-action',
   themeExport: 'application:theme:export',
@@ -124,6 +126,12 @@ export interface ApplicationHealth {
   shortcutRegistered: boolean
 }
 
+/** 当前系统允许应用使用的原生外观能力。 */
+export interface ApplicationAppearanceCapabilities {
+  supportsTranslucentSidebar: boolean
+  prefersReducedTransparency: boolean
+}
+
 /** 桌面端更新流程状态，仅传递用户界面展示所需的最小信息。 */
 export type ApplicationUpdatePhase =
   | 'idle'
@@ -159,6 +167,10 @@ export interface DesktopWorkspaceApi {
     getSettings: () => Promise<ApplicationSettingsSnapshot>
     updateSettings: (input: UpdateApplicationSettingsInput) => Promise<ApplicationSettingsSnapshot>
     onSettingsChanged: (listener: (snapshot: ApplicationSettingsSnapshot) => void) => () => void
+    getAppearanceCapabilities: () => Promise<ApplicationAppearanceCapabilities>
+    onAppearanceCapabilitiesChanged: (
+      listener: (capabilities: ApplicationAppearanceCapabilities) => void,
+    ) => () => void
     onDataRestored: (listener: () => void) => () => void
     onMenuAction: (listener: (action: ApplicationMenuAction) => void) => () => void
     exportTheme: (scheme: ThemeScheme) => Promise<ThemeFileOperationResult>

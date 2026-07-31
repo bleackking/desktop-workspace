@@ -45,7 +45,9 @@ const isStickyWindow = computed(() => windowMode.value === 'sticky')
 const isTranslucentSidebar = computed(
   () =>
     !windowMode.value &&
-    Boolean(applicationStore.settingsSnapshot?.settings.translucentSidebar),
+    Boolean(applicationStore.settingsSnapshot?.settings.translucentSidebar) &&
+    Boolean(applicationStore.appearanceCapabilities?.supportsTranslucentSidebar) &&
+    !applicationStore.appearanceCapabilities?.prefersReducedTransparency,
 )
 const systemPrefersDark = ref(window.matchMedia('(prefers-color-scheme: dark)').matches)
 const waveConfig = { disabled: true }
@@ -77,6 +79,7 @@ const themeConfig = computed(() =>
 )
 const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)')
 let removeSettingsListener: (() => void) | undefined
+let removeAppearanceCapabilitiesListener: (() => void) | undefined
 let removeDataRestoredListener: (() => void) | undefined
 
 function handleSystemThemeChange(event: MediaQueryListEvent) {
@@ -115,6 +118,10 @@ onMounted(async () => {
   removeSettingsListener = window.desktopWorkspace.app.onSettingsChanged((snapshot) => {
     applicationStore.applySettingsSnapshot(snapshot)
   })
+  removeAppearanceCapabilitiesListener =
+    window.desktopWorkspace.app.onAppearanceCapabilitiesChanged((capabilities) => {
+      applicationStore.applyAppearanceCapabilities(capabilities)
+    })
   removeDataRestoredListener = window.desktopWorkspace.app.onDataRestored(() => {
     // 快速记录窗口保留独立草稿，恢复后重新载入以读取备份中的最新状态。
     if (windowMode.value === 'quick-capture') window.location.reload()
@@ -126,6 +133,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   removeSettingsListener?.()
+  removeAppearanceCapabilitiesListener?.()
   removeDataRestoredListener?.()
   darkModeQuery.removeEventListener('change', handleSystemThemeChange)
 })

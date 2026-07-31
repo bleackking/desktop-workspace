@@ -174,6 +174,9 @@ export function registerIpcHandlers(options: {
     }
   })
   ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot())
+  ipcMain.handle(IPC_CHANNELS.applicationAppearanceCapabilitiesGet, () =>
+    options.windowManager.getAppearanceCapabilities(),
+  )
   ipcMain.handle(IPC_CHANNELS.applicationUpdateStatusGet, () => options.updateService.getStatus())
   ipcMain.handle(IPC_CHANNELS.applicationUpdateCheck, () => options.updateService.checkForUpdates())
   ipcMain.handle(IPC_CHANNELS.applicationUpdateDownload, () => options.updateService.downloadUpdate())

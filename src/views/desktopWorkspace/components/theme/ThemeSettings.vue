@@ -16,11 +16,11 @@
         <label class="translucent-control">
           <span>
             <strong>半透明侧边栏</strong>
-            <small>支持的系统会呈现更轻盈的窗口材质。</small>
+            <small>{{ translucentSidebarDescription }}</small>
           </span>
           <Switch
-            :checked="translucentSidebar"
-            :disabled="isSaving"
+            :checked="translucentSidebar && canUseTranslucentSidebar"
+            :disabled="isSaving || !canUseTranslucentSidebar"
             @change="handleTranslucentChange(Boolean($event))"
           />
         </label>
@@ -224,6 +224,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Alert, Button, Modal, Segmented, Select, Switch } from 'antdv-next'
+import type { ApplicationAppearanceCapabilities } from '@shared/ipc'
 import type { UpdateApplicationSettingsInput } from '@shared/settings'
 import { auditThemeSchemeContrast } from '@shared/themeAccessibility'
 import {
@@ -249,6 +250,7 @@ type VariantMode = 'light' | 'dark'
 const props = defineProps<{
   preferences: ThemePreferences
   translucentSidebar: boolean
+  appearanceCapabilities?: ApplicationAppearanceCapabilities
   errorMessage: string
   saveSettings: (input: UpdateApplicationSettingsInput) => Promise<boolean>
 }>()
@@ -292,6 +294,20 @@ const isDirty = computed(() => {
 })
 const visibleError = computed(() => localError.value || props.errorMessage)
 const isBusy = computed(() => isSaving.value || isFileOperationPending.value)
+const canUseTranslucentSidebar = computed(
+  () =>
+    Boolean(props.appearanceCapabilities?.supportsTranslucentSidebar) &&
+    !props.appearanceCapabilities?.prefersReducedTransparency,
+)
+const translucentSidebarDescription = computed(() => {
+  if (!props.appearanceCapabilities?.supportsTranslucentSidebar) {
+    return '当前系统不支持此窗口材质。'
+  }
+  if (props.appearanceCapabilities.prefersReducedTransparency) {
+    return '系统已启用减少透明效果，当前不会显示半透明材质。'
+  }
+  return '使用当前系统提供的窗口材质。'
+})
 const draftContrastIssues = computed(() =>
   draft.value ? auditThemeSchemeContrast(draft.value) : [],
 )

@@ -197,7 +197,71 @@ export const DEFAULT_THEME_SCHEME: ThemeScheme = {
   dark: DARK_VARIANT,
 }
 
-export const BUILT_IN_THEME_SCHEMES: readonly ThemeScheme[] = [DEFAULT_THEME_SCHEME]
+const MIDNIGHT_BLUE_LIGHT_VARIANT: ThemeVariant = {
+  colors: {
+    ...LIGHT_VARIANT.colors,
+    primary: '#2563eb',
+    hover: '#edf3ff',
+    selected: '#e6efff',
+    focus: '#2563eb',
+    translucentChrome: '#eff6ff24',
+    translucentPanel: '#eaf2ff3d',
+    translucentSurface: '#ffffff73',
+  },
+  shape: { ...LIGHT_VARIANT.shape },
+  effects: { ...LIGHT_VARIANT.effects },
+}
+
+const MIDNIGHT_BLUE_DARK_VARIANT: ThemeVariant = {
+  colors: {
+    primary: '#60a5fa',
+    success: '#5cc58a',
+    warning: '#f3b845',
+    warningSurface: '#342b18',
+    warningBorder: '#6d5523',
+    error: '#ff7a7a',
+    info: '#7bb4ff',
+    onAccent: '#0f172a',
+    canvas: '#0f172a',
+    surface: '#172033',
+    surfaceMuted: '#141f32',
+    surfaceElevated: '#1e293b',
+    surfaceDisabled: '#263449',
+    text: '#e2e8f0',
+    textSecondary: '#94a3b8',
+    textTertiary: '#7f8da3',
+    textDisabled: '#64748b',
+    border: '#334155',
+    borderSecondary: '#27364a',
+    hover: '#243247',
+    selected: '#2b3c55',
+    focus: '#60a5fa',
+    overlay: '#020617ad',
+    highlight: '#5b481e',
+    favorite: '#fbbf24',
+    translucentChrome: '#0f172a24',
+    translucentPanel: '#17203352',
+    translucentSurface: '#ffffff12',
+    glassBorder: '#ffffff17',
+    glassHighlight: '#ffffff12',
+  },
+  shape: { ...DARK_VARIANT.shape },
+  effects: { ...DARK_VARIANT.effects },
+}
+
+export const MIDNIGHT_BLUE_THEME_SCHEME: ThemeScheme = {
+  schemaVersion: THEME_SCHEMA_VERSION,
+  id: 'midnight-blue',
+  name: '暗夜蓝',
+  isBuiltIn: true,
+  light: MIDNIGHT_BLUE_LIGHT_VARIANT,
+  dark: MIDNIGHT_BLUE_DARK_VARIANT,
+}
+
+export const BUILT_IN_THEME_SCHEMES: readonly ThemeScheme[] = [
+  DEFAULT_THEME_SCHEME,
+  MIDNIGHT_BLUE_THEME_SCHEME,
+]
 
 /** 为旧设置或首次启动创建独立主题偏好对象。 */
 export function createDefaultThemePreferences(
