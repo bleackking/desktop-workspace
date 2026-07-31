@@ -63,29 +63,29 @@ const selectedBehavior = ref<MainWindowCloseBehavior>('quit')
 const doNotAskAgain = ref(false)
 const modalStyles: ModalProps['styles'] = {
   mask: {
-    background: 'rgb(6 12 22 / 58%)',
+    background: 'var(--dw-color-overlay)',
   },
   container: {
     overflow: 'hidden',
     padding: 0,
     border: '1px solid var(--dw-color-border)',
     borderRadius: '14px',
-    background: 'var(--dw-color-surface)',
-    boxShadow: '0 22px 56px rgb(0 0 0 / 28%)',
+    background: 'var(--dw-color-surface-elevated)',
+    boxShadow: 'var(--dw-shadow-strong)',
   },
   header: {
     margin: 0,
     padding: '24px 28px 12px',
-    background: 'var(--dw-color-surface)',
+    background: 'var(--dw-color-surface-elevated)',
   },
   body: {
     padding: '6px 28px 0',
-    background: 'var(--dw-color-surface)',
+    background: 'var(--dw-color-surface-elevated)',
   },
   footer: {
     margin: 0,
     padding: '24px 28px 28px',
-    background: 'var(--dw-color-surface)',
+    background: 'var(--dw-color-surface-elevated)',
   },
 }
 let removeCloseRequestedListener: (() => void) | undefined
@@ -157,14 +157,14 @@ onBeforeUnmount(() => {
   margin: 12px 0 24px;
   place-items: center;
   border-radius: 50%;
-  color: #ff8a1f;
-  background: rgb(255 138 31 / 8%);
+  color: var(--dw-color-warning);
+  background: color-mix(in srgb, var(--dw-color-warning) 8%, transparent);
   font-size: 28px;
 
   &::before,
   &::after {
     position: absolute;
-    border: 1px solid rgb(255 138 31 / 18%);
+    border: 1px solid color-mix(in srgb, var(--dw-color-warning) 18%, transparent);
     border-radius: 50%;
     content: '';
   }

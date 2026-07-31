@@ -3,6 +3,7 @@
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
 import { app, dialog, type Tray } from 'electron'
+import { createDefaultThemePreferences } from '@shared/theme'
 import { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import { DataSafetyService } from '../backups/dataSafetyService'
 import { SqliteDatabase } from '../database/sqliteDatabase'
@@ -124,7 +125,8 @@ export function startDesktopApplication() {
     )
     const getSettingsSnapshot = () => ({
       settings: settingsService?.getApplicationSettings() ?? {
-        theme: 'system' as const,
+        themePreferences: createDefaultThemePreferences(),
+        translucentSidebar: false,
         quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
         closeBehavior: 'tray' as const,
         confirmBeforeClose: process.platform !== 'darwin',

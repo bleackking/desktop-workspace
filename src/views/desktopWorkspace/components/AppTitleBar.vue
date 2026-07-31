@@ -82,7 +82,7 @@ async function handleWindowControl(action: WindowControlAction) {
   height: 56px;
   padding-left: 24px;
   border-bottom: 1px solid var(--dw-color-border);
-  background: linear-gradient(110deg, #f8fbff, #fff);
+  background: linear-gradient(110deg, var(--dw-color-surface-muted), var(--dw-color-surface));
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -124,9 +124,9 @@ async function handleWindowControl(action: WindowControlAction) {
   height: 28px;
   place-items: center;
   border-radius: 7px;
-  color: #fff;
-  background: linear-gradient(135deg, #5a8eff, #2768ef);
-  box-shadow: 0 5px 12px rgb(44 104 239 / 22%);
+  color: var(--dw-color-on-accent);
+  background: linear-gradient(135deg, var(--dw-color-primary), var(--dw-color-primary-strong));
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--dw-color-primary) 22%, transparent);
 }
 .brand-icon svg {
   width: 17px;
@@ -179,8 +179,8 @@ async function handleWindowControl(action: WindowControlAction) {
   color: var(--dw-color-text);
   background: transparent;
   transition:
-    color 150ms ease,
-    background-color 150ms ease;
+    color var(--dw-motion-fast) ease,
+    background-color var(--dw-motion-fast) ease;
 }
 .window-controls button:hover {
   background: var(--dw-color-hover);
@@ -190,12 +190,12 @@ async function handleWindowControl(action: WindowControlAction) {
 }
 
 .window-controls .close-button:hover {
-  color: #fff;
-  background: #e64545;
+  color: var(--dw-color-on-accent);
+  background: var(--dw-color-error);
 }
 
 .window-controls .close-button:active {
-  background: #c93434;
+  background: color-mix(in srgb, var(--dw-color-error) 78%, black);
 }
 
 .window-icon {

@@ -426,7 +426,7 @@ watch(
 
 .parse-warning {
   margin-top: 5px;
-  color: #c28a16;
+  color: var(--dw-color-warning);
   font-size: 12px;
 }
 
@@ -522,12 +522,12 @@ watch(
 }
 
 .message.error {
-  color: #e25a5a;
-  background: rgb(226 90 90 / 9%);
+  color: var(--dw-color-error);
+  background: var(--dw-color-error-soft);
 }
 
 .message.success {
-  color: #35a16b;
-  background: rgb(53 161 107 / 9%);
+  color: var(--dw-color-success);
+  background: var(--dw-color-success-soft);
 }
 </style>

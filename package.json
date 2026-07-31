@@ -2,7 +2,7 @@
   "name": "desktop-workspace",
   "description": "本地优先的桌面记录、提醒与便签工作台",
   "private": true,
-  "version": "1.4.2",
+  "version": "1.5.0",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {

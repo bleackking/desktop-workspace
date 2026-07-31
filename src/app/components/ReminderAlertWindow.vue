@@ -180,19 +180,19 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .reminder-window {
-  --alert-ink: #15233d;
-  --alert-secondary: #66758c;
-  --alert-blue: #3f72ec;
-  --alert-blue-strong: #315fd2;
-  --alert-blue-soft: #eaf1ff;
-  --alert-border: rgb(22 42 78 / 10%);
-  --alert-surface: #fbfcff;
-  --alert-subtle: #f2f5fa;
+  --alert-ink: var(--dw-color-text);
+  --alert-secondary: var(--dw-color-text-secondary);
+  --alert-blue: var(--dw-color-primary);
+  --alert-blue-strong: var(--dw-color-primary-strong);
+  --alert-blue-soft: var(--dw-color-primary-soft);
+  --alert-border: var(--dw-color-border);
+  --alert-surface: var(--dw-color-surface-elevated);
+  --alert-subtle: var(--dw-color-surface-muted);
   width: 100%;
   height: 100%;
   padding: 10px;
   transform: translate3d(calc(100% + 24px), 0, 0);
-  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dw-motion-slow) cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
@@ -202,7 +202,7 @@ onBeforeUnmount(() => {
 
 .reminder-window.is-ready.is-leaving {
   transform: translate3d(calc(100% + 24px), 0, 0);
-  transition-duration: 320ms;
+  transition-duration: var(--dw-motion-slow);
   transition-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
 }
 
@@ -217,9 +217,7 @@ onBeforeUnmount(() => {
   border-radius: 24px;
   color: var(--alert-ink);
   background: var(--alert-surface);
-  box-shadow:
-    0 8px 20px rgb(21 35 61 / 16%),
-    0 2px 8px rgb(21 35 61 / 8%);
+  box-shadow: var(--dw-shadow-soft);
 }
 
 .reminder-card::before {
@@ -254,7 +252,7 @@ onBeforeUnmount(() => {
   height: 18px;
   flex: 0 0 18px;
   place-items: center;
-  border: 1px solid rgb(63 114 236 / 32%);
+  border: 1px solid color-mix(in srgb, var(--alert-blue) 32%, transparent);
   border-radius: 50%;
   background: var(--alert-blue-soft);
 }
@@ -264,7 +262,7 @@ onBeforeUnmount(() => {
   height: 6px;
   border-radius: 50%;
   background: var(--alert-blue);
-  box-shadow: 0 0 0 3px rgb(63 114 236 / 12%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--alert-blue) 12%, transparent);
 }
 
 .brand-name,
@@ -320,10 +318,10 @@ onBeforeUnmount(() => {
   width: 70px;
   height: 70px;
   place-items: center;
-  border: 1px solid rgb(63 114 236 / 20%);
+  border: 1px solid color-mix(in srgb, var(--alert-blue) 20%, transparent);
   border-radius: 50%;
   background: var(--alert-blue-soft);
-  box-shadow: inset 0 0 0 8px rgb(255 255 255 / 42%);
+  box-shadow: inset 0 0 0 8px color-mix(in srgb, var(--alert-surface) 42%, transparent);
 }
 
 .clock-face {
@@ -333,8 +331,8 @@ onBeforeUnmount(() => {
   place-items: center;
   border-radius: 50%;
   color: var(--alert-blue);
-  background: #ffffff;
-  box-shadow: 0 6px 16px rgb(49 95 210 / 16%);
+  background: var(--alert-surface);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--alert-blue) 16%, transparent);
   font-size: 20px;
 }
 
@@ -354,7 +352,7 @@ onBeforeUnmount(() => {
   border: 2px solid var(--alert-surface);
   border-radius: 50%;
   background: var(--alert-blue);
-  box-shadow: 0 2px 6px rgb(49 95 210 / 30%);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--alert-blue) 30%, transparent);
   content: '';
   transform: translate(-50%, -50%);
 }
@@ -405,13 +403,13 @@ h1 {
 }
 
 .supporting-copy.is-error {
-  color: #c64242;
+  color: var(--dw-color-error);
 }
 
 .reminder-actions {
   padding: 8px 20px 12px;
   border-top: 1px solid var(--alert-border);
-  background: rgb(242 245 250 / 62%);
+  background: color-mix(in srgb, var(--alert-subtle) 62%, transparent);
   -webkit-app-region: no-drag;
 }
 
@@ -440,13 +438,13 @@ h1 {
 }
 
 .snooze-button {
-  border-color: rgb(63 114 236 / 18%);
+  border-color: color-mix(in srgb, var(--alert-blue) 18%, transparent);
   color: var(--alert-blue-strong);
-  background: #ffffff;
+  background: var(--alert-surface);
 }
 
 .snooze-button:hover {
-  border-color: rgb(63 114 236 / 38%) !important;
+  border-color: color-mix(in srgb, var(--alert-blue) 38%, transparent) !important;
   color: var(--alert-blue-strong) !important;
   background: var(--alert-blue-soft) !important;
 }
@@ -471,34 +469,10 @@ h1 {
   }
 }
 
-:global(html[data-theme='dark']) .reminder-window {
-  --alert-ink: #f1f5ff;
-  --alert-secondary: #9ba9be;
-  --alert-blue: #6c97ff;
-  --alert-blue-strong: #8babff;
-  --alert-blue-soft: #1d315c;
-  --alert-border: rgb(171 190 224 / 14%);
-  --alert-surface: #172036;
-  --alert-subtle: #222d45;
-}
-
-:global(html[data-theme='dark']) .clock-face,
-:global(html[data-theme='dark']) .snooze-button {
-  background: #202c46;
-}
-
-:global(html[data-theme='dark']) .time-orbit {
-  box-shadow: inset 0 0 0 8px rgb(17 26 45 / 28%);
-}
-
-:global(html[data-theme='dark']) .reminder-actions {
-  background: rgb(14 22 38 / 44%);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .reminder-window {
     opacity: 0;
-    transition: opacity 90ms ease;
+    transition: opacity var(--dw-motion-fast) ease;
     transform: none;
   }
 

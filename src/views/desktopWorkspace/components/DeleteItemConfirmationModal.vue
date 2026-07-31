@@ -44,29 +44,29 @@ const emit = defineEmits<{
 
 const modalStyles: ModalProps['styles'] = {
   mask: {
-    background: 'rgb(6 12 22 / 46%)',
+    background: 'var(--dw-color-overlay)',
   },
   container: {
     overflow: 'hidden',
     padding: 0,
     border: '1px solid var(--dw-color-border)',
     borderRadius: '16px',
-    background: 'var(--dw-color-surface)',
-    boxShadow: '0 20px 48px rgb(15 35 65 / 20%)',
+    background: 'var(--dw-color-surface-elevated)',
+    boxShadow: 'var(--dw-shadow-strong)',
   },
   header: {
     margin: 0,
     padding: '22px 24px 8px',
-    background: 'var(--dw-color-surface)',
+    background: 'var(--dw-color-surface-elevated)',
   },
   body: {
     padding: '12px 24px 0',
-    background: 'var(--dw-color-surface)',
+    background: 'var(--dw-color-surface-elevated)',
   },
   footer: {
     margin: 0,
     padding: '24px',
-    background: 'var(--dw-color-surface)',
+    background: 'var(--dw-color-surface-elevated)',
   },
 }
 </script>
@@ -84,8 +84,8 @@ const modalStyles: ModalProps['styles'] = {
   height: 44px;
   place-items: center;
   border-radius: 12px;
-  color: #df5656;
-  background: rgb(223 86 86 / 10%);
+  color: var(--dw-color-error);
+  background: var(--dw-color-error-soft);
   font-size: 19px;
 }
 

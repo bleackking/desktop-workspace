@@ -16,7 +16,7 @@
         @change-view="handleViewChange"
         @change-category="handleCategoryChange"
       />
-      <SettingsPanel v-if="activeView === 'settings'" />
+      <SettingsPanel v-if="activeView === 'settings'" ref="settingsPanel" />
       <template v-else>
         <ItemListPane
           :items="itemStore.items"
@@ -69,8 +69,11 @@ import ItemListPane from './components/ItemListPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import WorkspaceSidebar, { type WorkspaceView } from './components/WorkspaceSidebar.vue'
 
+type SettingsPanelExpose = { requestLeave: () => Promise<boolean> }
+
 const itemStore = useItemStore()
 const activeView = ref<WorkspaceView>('today')
+const settingsPanel = ref<SettingsPanelExpose>()
 const activeCategoryId = ref('')
 const searchKeyword = ref('')
 const todayReminders = ref<ReminderAgendaEntry[]>([])
@@ -133,9 +136,15 @@ async function refreshItems() {
 }
 
 async function handleViewChange(view: WorkspaceView) {
+  if (activeView.value === 'settings' && view !== 'settings') {
+    const canLeave = (await settingsPanel.value?.requestLeave()) ?? true
+    if (!canLeave) return false
+  }
+
   activeView.value = view
   activeCategoryId.value = ''
   if (view !== 'settings') await refreshItems()
+  return true
 }
 
 async function handleApplicationMenuAction(action: ApplicationMenuAction) {
@@ -148,11 +157,16 @@ async function handleApplicationMenuAction(action: ApplicationMenuAction) {
     return
   }
 
-  await handleViewChange('all')
-  await handleCreate()
+  const changed = await handleViewChange('all')
+  if (changed) await handleCreate()
 }
 
 async function handleCategoryChange(categoryId: string) {
+  if (activeView.value === 'settings') {
+    const canLeave = (await settingsPanel.value?.requestLeave()) ?? true
+    if (!canLeave) return
+  }
+
   activeCategoryId.value = categoryId
   activeView.value = 'all'
   await refreshItems()

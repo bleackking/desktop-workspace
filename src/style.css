@@ -88,10 +88,6 @@ html[data-theme='dark'] body #app .item-row {
   color: var(--dw-color-text);
 }
 
-html[data-theme='dark'] body #app .reminder-agenda {
-  border-color: #6d5523;
-  background: #342b18;
-}
 /* 半透明侧边栏只作用于主窗口外壳，编辑区继续使用不透明内容背景。 */
 html[data-translucent-sidebar='true'],
 html[data-translucent-sidebar='true'] body,

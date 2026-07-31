@@ -71,7 +71,7 @@ export class WindowManager {
   createMainWindow() {
     const applicationSettings = this.settingsService.getApplicationSettings()
     // 原生 Mica 必须先读取应用主题，避免窗口创建时短暂使用错误的明暗材质。
-    nativeTheme.themeSource = applicationSettings.theme
+    nativeTheme.themeSource = applicationSettings.themePreferences.appearanceMode
     const savedState = this.settingsService.getMainWindowState()
     const defaultBounds = { x: 0, y: 0, width: 1200, height: 760 }
     const restoredBounds = this.ensureVisibleBounds(
@@ -154,9 +154,9 @@ export class WindowManager {
 
   /** 同步原生窗口主题与侧边栏材质，确保标题栏和内容外壳使用相同明暗状态。 */
   applyApplicationAppearance(
-    settings: Pick<ApplicationSettings, 'theme' | 'translucentSidebar'>,
+    settings: Pick<ApplicationSettings, 'themePreferences' | 'translucentSidebar'>,
   ) {
-    nativeTheme.themeSource = settings.theme
+    nativeTheme.themeSource = settings.themePreferences.appearanceMode
     this.applyTranslucentSidebar(settings.translucentSidebar)
   }
 

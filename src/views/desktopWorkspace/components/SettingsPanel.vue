@@ -5,24 +5,24 @@
       <Button
         type="text"
         :class="{ active: activeGroup === 'general' }"
-        @click="activeGroup = 'general'"
+        @click="handleGroupChange('general')"
       >
         常规与外观
       </Button>
       <Button
         type="text"
         :class="{ active: activeGroup === 'notifications' }"
-        @click="activeGroup = 'notifications'"
+        @click="handleGroupChange('notifications')"
       >
         通知与提醒
       </Button>
-      <Button type="text" :class="{ active: activeGroup === 'data' }" @click="activeGroup = 'data'">
+      <Button type="text" :class="{ active: activeGroup === 'data' }" @click="handleGroupChange('data')">
         数据与安全
       </Button>
       <Button
         type="text"
         :class="{ active: activeGroup === 'about' }"
-        @click="activeGroup = 'about'"
+        @click="handleGroupChange('about')"
       >
         状态与关于
       </Button>
@@ -32,34 +32,17 @@
       <template v-if="activeGroup === 'general'">
         <header>
           <h1>常规与外观</h1>
-          <p>修改后立即保存，并同步到当前打开的所有窗口。</p>
+          <p>外观选项即时保存，主题草稿确认应用后再同步到所有窗口。</p>
         </header>
 
-        <div class="setting-card">
-          <div>
-            <strong>主题</strong>
-            <span>选择浅色、深色，或自动跟随系统外观。</span>
-          </div>
-          <Select
-            :value="settings?.theme"
-            :options="[
-              { value: 'system', label: '跟随系统' },
-              { value: 'light', label: '浅色' },
-              { value: 'dark', label: '深色' },
-            ]"
-            @change="updateSetting({ theme: $event as ApplicationTheme })"
-          />
-        </div>
-
-        <div class="setting-card">
-          <div>
-            <strong>半透明侧边栏</strong>
-          </div>
-          <Switch
-            :checked="settings?.translucentSidebar"
-            @change="updateSetting({ translucentSidebar: Boolean($event) })"
-          />
-        </div>
+        <ThemeSettings
+          v-if="settings"
+          ref="themeSettings"
+          :preferences="settings.themePreferences"
+          :translucent-sidebar="settings.translucentSidebar"
+          :error-message="applicationStore.settingsError"
+          :save-settings="saveThemeSettings"
+        />
         <div class="setting-card">
           <div>
             <strong>关闭主窗口时</strong>
@@ -234,7 +217,7 @@
       </template>
 
       <Alert
-        v-if="applicationStore.settingsError"
+        v-if="applicationStore.settingsError && activeGroup !== 'general'"
         type="error"
         show-icon
         :message="applicationStore.settingsError"
@@ -251,21 +234,23 @@
 import { computed, ref, watch } from 'vue'
 import { Alert, Button, Input, Select, Switch } from 'antdv-next'
 import type {
-  ApplicationTheme,
   MainWindowCloseBehavior,
   MissedReminderPolicy,
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
 import { useApplicationStore } from '@/stores/application'
 import DataSafetySettings from './DataSafetySettings.vue'
+import ThemeSettings from './theme/ThemeSettings.vue'
 
 type SettingsGroup = 'general' | 'notifications' | 'data' | 'about'
+type ThemeSettingsExpose = { requestLeave: () => Promise<boolean> }
 
 const applicationStore = useApplicationStore()
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const keepRunningLabel = isMacOS ? '关闭窗口，保留应用运行' : '隐藏到系统托盘'
 const shortcutExample = isMacOS ? 'Command+Option+Space' : 'Control+Alt+Space'
 const activeGroup = ref<SettingsGroup>('general')
+const themeSettings = ref<ThemeSettingsExpose>()
 const shortcutInput = ref('')
 const isRecordingShortcut = ref(false)
 const shortcutCaptureMessage = ref('')
@@ -291,6 +276,15 @@ watch(
   { immediate: true },
 )
 
+/** 离开外观分组前先处理主题编辑器中的未保存草稿。 */
+async function handleGroupChange(group: SettingsGroup) {
+  if (activeGroup.value === 'general' && group !== 'general') {
+    const canLeave = (await themeSettings.value?.requestLeave()) ?? true
+    if (!canLeave) return
+  }
+  activeGroup.value = group
+}
+
 async function updateSetting(input: UpdateApplicationSettingsInput) {
   try {
     return await applicationStore.updateSettings(input)
@@ -298,6 +292,11 @@ async function updateSetting(input: UpdateApplicationSettingsInput) {
     // Store 已保存统一错误文案，设置项保留当前输入供用户重试。
     return undefined
   }
+}
+
+/** 将主题编辑器的保存结果转换为明确状态，失败时由编辑器保留本地草稿。 */
+async function saveThemeSettings(input: UpdateApplicationSettingsInput) {
+  return Boolean(await updateSetting(input))
 }
 
 async function handleCheckForUpdates() {
@@ -438,6 +437,13 @@ function handleShortcutBlur() {
   isRecordingShortcut.value = false
   if (shortcutCaptureMessage.value === shortcutRecordingPrompt) shortcutCaptureMessage.value = ''
 }
+
+/** 供工作台导航在离开设置页前确认主题草稿。 */
+async function requestLeave() {
+  return (await themeSettings.value?.requestLeave()) ?? true
+}
+
+defineExpose({ requestLeave })
 </script>
 
 <style scoped lang="scss">
@@ -598,12 +604,12 @@ function handleShortcutBlur() {
 .status-line {
   grid-column: 2;
   margin: -12px 0 0;
-  color: #35a16b;
+  color: var(--dw-color-success);
   font-size: 12px;
 }
 
 .status-line.error {
-  color: #e25a5a;
+  color: var(--dw-color-error);
 }
 
 .status-grid {
@@ -647,9 +653,9 @@ function handleShortcutBlur() {
   gap: 20px;
   margin-top: 18px;
   padding: 18px 20px;
-  border: 1px solid rgb(53 116 246 / 20%);
+  border: 1px solid color-mix(in srgb, var(--dw-color-primary) 20%, transparent);
   border-radius: 8px;
-  background: rgb(53 116 246 / 5%);
+  background: color-mix(in srgb, var(--dw-color-primary) 5%, transparent);
 
   div {
     display: grid;

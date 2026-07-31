@@ -9,6 +9,14 @@ import type {
   ShortcutRegistrationStatus,
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
+import {
+  BUILT_IN_THEME_SCHEMES,
+  DEFAULT_THEME_SCHEME_ID,
+  createDefaultThemePreferences,
+  type ThemeAppearanceMode,
+  type ThemePreferences,
+} from '@shared/theme'
+import { themePreferencesSchema } from '@shared/themeValidation'
 import type { LocalLogger } from '../logging/localLogger'
 import { SettingRepository } from '../repositories/settingRepository'
 
@@ -36,6 +44,39 @@ const EMPTY_CAPTURE_DRAFT: QuickCaptureDraft = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isThemeAppearanceMode(value: unknown): value is ThemeAppearanceMode {
+  return value === 'system' || value === 'light' || value === 'dark'
+}
+
+/** 兼容读取旧版 theme 字段，无效主题只回退当前选择，不删除其他有效设置。 */
+function readThemePreferences(stored: Record<string, unknown>): ThemePreferences {
+  const legacyMode = isThemeAppearanceMode(stored.theme) ? stored.theme : 'system'
+  const parsedPreferences = themePreferencesSchema.safeParse(stored.themePreferences)
+  if (!parsedPreferences.success) return createDefaultThemePreferences(legacyMode)
+
+  const preferences = parsedPreferences.data
+  const availableIds = new Set([
+    ...BUILT_IN_THEME_SCHEMES.map((scheme) => scheme.id),
+    ...preferences.customSchemes.map((scheme) => scheme.id),
+  ])
+  return availableIds.has(preferences.activeSchemeId)
+    ? preferences
+    : { ...preferences, activeSchemeId: DEFAULT_THEME_SCHEME_ID }
+}
+
+/** 持久化前再次确认主题引用有效，避免非 IPC 调用写入悬空方案。 */
+function validateThemePreferences(preferences: ThemePreferences) {
+  const parsedPreferences = themePreferencesSchema.parse(preferences)
+  const availableIds = new Set([
+    ...BUILT_IN_THEME_SCHEMES.map((scheme) => scheme.id),
+    ...parsedPreferences.customSchemes.map((scheme) => scheme.id),
+  ])
+  if (!availableIds.has(parsedPreferences.activeSchemeId)) {
+    throw new Error('当前主题方案不存在，请重新选择。')
+  }
+  return parsedPreferences
 }
 
 export class ApplicationSettingsService {
@@ -68,7 +109,7 @@ export class ApplicationSettingsService {
   getApplicationSettings(): ApplicationSettings {
     const stored = this.repository.get(SETTING_KEYS.application)
     const defaults: ApplicationSettings = {
-      theme: 'system',
+      themePreferences: createDefaultThemePreferences(),
       translucentSidebar: false,
       quickCaptureShortcut: this.defaultShortcut,
       closeBehavior: 'tray',
@@ -82,10 +123,8 @@ export class ApplicationSettingsService {
     if (!isRecord(stored)) return defaults
 
     return {
-      theme:
-        stored.theme === 'system' || stored.theme === 'light' || stored.theme === 'dark'
-          ? stored.theme
-          : defaults.theme,
+      themePreferences: readThemePreferences(stored),
+
       translucentSidebar:
         typeof stored.translucentSidebar === 'boolean'
           ? stored.translucentSidebar
@@ -134,7 +173,13 @@ export class ApplicationSettingsService {
   updateApplicationSettings(input: UpdateApplicationSettingsInput): ApplicationSettings {
     const current = this.getApplicationSettings()
     const requestedShortcut = input.quickCaptureShortcut?.trim()
-    const nextSettings = { ...current, ...input }
+    const nextSettings = {
+      ...current,
+      ...input,
+      themePreferences: input.themePreferences
+        ? validateThemePreferences(input.themePreferences)
+        : current.themePreferences,
+    }
 
     if (
       nextSettings.automaticBackupEnabled &&

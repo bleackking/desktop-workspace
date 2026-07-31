@@ -2,13 +2,15 @@
  * 桌面应用设置的共享模型。
  * 用户可见设置统一通过 SettingService 读写，渲染进程不直接接触设置键名。
  */
-export type ApplicationTheme = 'system' | 'light' | 'dark'
+import type { ThemeAppearanceMode, ThemePreferences } from './theme'
+
+export type ApplicationTheme = ThemeAppearanceMode
 export type MainWindowCloseBehavior = 'tray' | 'quit'
 export type MissedReminderPolicy = 'last-24-hours' | 'all' | 'ignore'
 export type AutomaticBackupFrequency = 'daily' | 'weekly' | 'monthly'
 
 export interface ApplicationSettings {
-  theme: ApplicationTheme
+  themePreferences: ThemePreferences
   translucentSidebar: boolean
   quickCaptureShortcut: string
   closeBehavior: MainWindowCloseBehavior

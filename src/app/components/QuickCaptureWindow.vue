@@ -353,8 +353,8 @@ onBeforeUnmount(() => {
 }
 
 .close-button:hover {
-  color: #fff;
-  background: #e65353;
+  color: var(--dw-color-on-accent);
+  background: var(--dw-color-error);
 }
 
 .capture-input {
@@ -374,22 +374,22 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin-bottom: 10px;
   padding: 10px 12px;
-  border: 1px solid #f2d188;
+  border: 1px solid var(--dw-color-warning-border);
   border-radius: 8px;
-  background: #fff9e8;
+  background: var(--dw-color-warning-soft);
 }
 
 .suggestion-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #8a6512;
+  color: var(--dw-color-warning);
   font-size: 12px;
 }
 
 .reminder-suggestion p {
   margin: 0;
-  color: #4f411e;
+  color: var(--dw-color-text);
   font-size: 14px;
 }
 
@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
   width: fit-content;
   padding: 0;
   border: 0;
-  color: #376dd1;
+  color: var(--dw-color-info);
   background: transparent;
   font-size: 12px;
 }
@@ -405,13 +405,13 @@ onBeforeUnmount(() => {
 .datetime-input {
   width: fit-content;
   padding: 4px 7px;
-  border: 1px solid #d7b96f;
+  border: 1px solid var(--dw-color-warning-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--dw-color-surface-elevated);
 }
 
 .warning {
-  color: #b05c1b;
+  color: var(--dw-color-warning);
   font-size: 11px;
 }
 
@@ -437,6 +437,6 @@ onBeforeUnmount(() => {
 }
 
 .capture-window footer .error {
-  color: #d94848;
+  color: var(--dw-color-error);
 }
 </style>

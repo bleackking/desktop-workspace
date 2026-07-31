@@ -6,6 +6,7 @@ import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS, type ApplicationHealth } from '@shared/ipc'
 import type { ApplicationSettingsSnapshot } from '@shared/settings'
+import { themePreferencesSchema } from '@shared/themeValidation'
 import type { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import type { SqliteDatabase } from '../database/sqliteDatabase'
 import type { ReminderScheduler } from '../reminders/reminderScheduler'
@@ -122,7 +123,7 @@ const snoozeReminderSchema = z
   .max(24 * 60)
 const applicationSettingsSchema = z
   .object({
-    theme: z.enum(['system', 'light', 'dark']).optional(),
+    themePreferences: themePreferencesSchema.optional(),
     translucentSidebar: z.boolean().optional(),
     quickCaptureShortcut: z.string().trim().min(3).max(100).optional(),
     closeBehavior: z.enum(['tray', 'quit']).optional(),

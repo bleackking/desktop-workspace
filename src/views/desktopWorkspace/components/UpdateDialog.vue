@@ -60,7 +60,7 @@
           status="active"
           :show-info="false"
           :stroke-width="9"
-          stroke-color="#3574f6"
+          stroke-color="var(--dw-color-primary)"
         />
         <p>{{ downloadSizeText }}</p>
       </div>
@@ -164,18 +164,18 @@ const downloadSizeText = computed(() => {
   return transferred && total ? `${transferred} / ${total}` : '正在计算剩余下载量…'
 })
 const modalStyles: ModalProps['styles'] = {
-  mask: { background: 'rgb(6 12 22 / 58%)' },
+  mask: { background: 'var(--dw-color-overlay)' },
   container: {
     overflow: 'hidden',
     padding: 0,
     border: '1px solid var(--dw-color-border)',
     borderRadius: '16px',
-    background: 'var(--dw-color-surface)',
-    boxShadow: '0 24px 64px rgb(0 0 0 / 30%)',
+    background: 'var(--dw-color-surface-elevated)',
+    boxShadow: 'var(--dw-shadow-strong)',
   },
-  header: { margin: 0, padding: '22px 28px 14px', background: 'var(--dw-color-surface)' },
-  body: { padding: '2px 28px 0', background: 'var(--dw-color-surface)' },
-  footer: { margin: 0, padding: '24px 28px 28px', background: 'var(--dw-color-surface)' },
+  header: { margin: 0, padding: '22px 28px 14px', background: 'var(--dw-color-surface-elevated)' },
+  body: { padding: '2px 28px 0', background: 'var(--dw-color-surface-elevated)' },
+  footer: { margin: 0, padding: '24px 28px 28px', background: 'var(--dw-color-surface-elevated)' },
 }
 let removeUpdateStatusListener: (() => void) | undefined
 let hasReceivedUpdateStatusEvent = false
@@ -264,8 +264,8 @@ onBeforeUnmount(() => {
 .update-channel {
   padding: 3px 8px;
   border-radius: 999px;
-  color: #2765e7;
-  background: rgb(53 116 246 / 10%);
+  color: var(--dw-color-primary-strong);
+  background: var(--dw-color-primary-soft);
   font-size: 12px;
   font-weight: 600;
 }
@@ -284,17 +284,17 @@ onBeforeUnmount(() => {
   margin: 10px 0 22px;
   place-items: center;
   border-radius: 26px;
-  color: #3574f6;
-  background: linear-gradient(145deg, rgb(69 134 255 / 18%), rgb(53 116 246 / 6%));
-  box-shadow: inset 0 0 0 1px rgb(53 116 246 / 11%);
+  color: var(--dw-color-primary);
+  background: linear-gradient(145deg, var(--dw-color-primary-soft), transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dw-color-primary) 11%, transparent);
   font-size: 32px;
 }
 
 .update-icon.downloaded,
 .update-icon.installing {
-  color: #19a974;
-  background: linear-gradient(145deg, rgb(25 169 116 / 18%), rgb(25 169 116 / 6%));
-  box-shadow: inset 0 0 0 1px rgb(25 169 116 / 14%);
+  color: var(--dw-color-success);
+  background: linear-gradient(145deg, var(--dw-color-success-soft), transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dw-color-success) 14%, transparent);
 }
 
 h2 {
@@ -340,7 +340,7 @@ h2 {
 }
 
 .version-arrow {
-  color: #4b80ed;
+  color: var(--dw-color-primary);
   font-size: 18px;
 }
 
@@ -398,7 +398,7 @@ h2 {
   }
 
   :deep(a) {
-    color: #3574f6;
+    color: var(--dw-color-primary);
   }
 
   :deep(table) {
@@ -418,7 +418,7 @@ h2 {
   margin-top: 18px;
   padding: 16px 18px 14px;
   border-radius: 12px;
-  background: rgb(53 116 246 / 6%);
+  background: color-mix(in srgb, var(--dw-color-primary) 6%, transparent);
   text-align: left;
 
   p {
@@ -435,7 +435,7 @@ h2 {
   color: var(--dw-color-text-secondary);
   font-size: 13px;
 
-  strong { color: #2765e7; }
+  strong { color: var(--dw-color-primary-strong); }
 }
 
 .update-actions {

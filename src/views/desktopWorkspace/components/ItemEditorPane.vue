@@ -413,8 +413,8 @@ function handleDueAt(value: DatePickerValue) {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #8b97a8;
-  box-shadow: 0 0 0 3px rgb(139 151 168 / 14%);
+  background: var(--dw-color-text-tertiary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dw-color-text-tertiary) 14%, transparent);
 }
 
 .status-pill.saving {
@@ -427,17 +427,17 @@ function handleDueAt(value: DatePickerValue) {
 }
 
 .status-pill.saved .status-dot {
-  background: #35a16b;
-  box-shadow: 0 0 0 3px rgb(53 161 107 / 15%);
+  background: var(--dw-color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dw-color-success) 15%, transparent);
 }
 
 .status-pill.failed {
-  color: #e25a5a;
+  color: var(--dw-color-error);
 }
 
 .status-pill.failed .status-dot {
-  background: #e25a5a;
-  box-shadow: 0 0 0 3px rgb(226 90 90 / 15%);
+  background: var(--dw-color-error);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dw-color-error) 15%, transparent);
 }
 
 .toolbar-actions {
@@ -468,8 +468,8 @@ function handleDueAt(value: DatePickerValue) {
 }
 
 .toolbar-actions :deep(.active) {
-  color: #e8a008;
-  background: rgb(232 160 8 / 10%);
+  color: var(--dw-color-favorite);
+  background: color-mix(in srgb, var(--dw-color-favorite) 10%, transparent);
 }
 
 .editor-title {
@@ -575,7 +575,7 @@ function handleDueAt(value: DatePickerValue) {
 .markdown-preview :deep(pre),
 .markdown-preview :deep(code) {
   border-radius: 5px;
-  background: rgb(125 145 175 / 12%);
+  background: color-mix(in srgb, var(--dw-color-text-secondary) 12%, transparent);
   font-family: Consolas, 'SFMono-Regular', monospace;
 }
 

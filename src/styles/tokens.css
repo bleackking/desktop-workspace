@@ -1,13 +1,34 @@
 :root {
   --dw-color-primary: #3574f6;
+  --dw-color-primary-strong: #2768ef;
+  --dw-color-primary-soft: rgb(53 116 246 / 10%);
+  --dw-color-on-accent: #ffffff;
+  --dw-color-success: #35a16b;
+  --dw-color-success-soft: rgb(53 161 107 / 10%);
+  --dw-color-warning: #b87800;
+  --dw-color-warning-soft: #fffaf0;
+  --dw-color-warning-border: #fee1a4;
+  --dw-color-error: #e25a5a;
+  --dw-color-error-soft: rgb(226 90 90 / 10%);
+  --dw-color-info: #3978f6;
+  --dw-color-info-soft: rgb(57 120 246 / 10%);
   --dw-color-surface: #ffffff;
   --dw-color-surface-muted: #f8fafc;
+  --dw-color-surface-elevated: #ffffff;
+  --dw-color-surface-disabled: #f3f5f8;
   --dw-color-canvas: #f7f9fd;
   --dw-color-border: #e1e7f0;
+  --dw-color-border-secondary: #edf0f4;
   --dw-color-text: #17233a;
   --dw-color-text-secondary: #6f7b8e;
+  --dw-color-text-tertiary: #8a96a7;
+  --dw-color-text-disabled: #9aa5b4;
   --dw-color-hover: #eef4ff;
   --dw-color-selected: #f3f7ff;
+  --dw-color-focus: #3574f6;
+  --dw-color-overlay: rgb(6 12 22 / 58%);
+  --dw-color-highlight: #ffe59a;
+  --dw-color-favorite: #e8a008;
   --dw-color-translucent-chrome: rgb(255 255 255 / 8%);
   --dw-color-translucent-panel: rgb(248 248 250 / 20%);
   --dw-color-translucent-surface: rgb(255 255 255 / 42%);
@@ -15,8 +36,15 @@
   --dw-color-glass-border: rgb(22 22 22 / 7%);
 
   --dw-radius: 8px;
+  --dw-font-size: 14px;
   --dw-shadow: 0 8px 22px rgb(22 48 92 / 8%);
+  --dw-shadow-soft: 0 8px 22px rgb(22 48 92 / 8%);
+  --dw-shadow-strong: 0 24px 64px rgb(6 12 22 / 28%);
+  --dw-motion-fast: 140ms;
+  --dw-motion-standard: 220ms;
+  --dw-motion-slow: 320ms;
   font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  font-size: var(--dw-font-size);
   color: var(--dw-color-text);
   background: var(--dw-color-canvas);
   font-synthesis: none;
@@ -36,14 +64,35 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --dw-color-primary: #339cff;
+  --dw-color-primary-strong: #6c97ff;
+  --dw-color-primary-soft: rgb(51 156 255 / 14%);
+  --dw-color-on-accent: #ffffff;
+  --dw-color-success: #5cc58a;
+  --dw-color-success-soft: rgb(92 197 138 / 14%);
+  --dw-color-warning: #f3b845;
+  --dw-color-warning-soft: #342b18;
+  --dw-color-warning-border: #6d5523;
+  --dw-color-error: #ff7a7a;
+  --dw-color-error-soft: rgb(255 122 122 / 14%);
+  --dw-color-info: #6c97ff;
+  --dw-color-info-soft: rgb(108 151 255 / 14%);
   --dw-color-surface: #181818;
   --dw-color-surface-muted: #1e1e1e;
+  --dw-color-surface-elevated: #222222;
+  --dw-color-surface-disabled: #242424;
   --dw-color-canvas: #151515;
   --dw-color-border: #303030;
+  --dw-color-border-secondary: #292929;
   --dw-color-text: #f2f2f2;
   --dw-color-text-secondary: #a1a1a1;
+  --dw-color-text-tertiary: #858585;
+  --dw-color-text-disabled: #686868;
   --dw-color-hover: #292929;
   --dw-color-selected: #333333;
+  --dw-color-focus: #6c97ff;
+  --dw-color-overlay: rgb(0 0 0 / 68%);
+  --dw-color-highlight: #6d5523;
+  --dw-color-favorite: #f3b845;
   --dw-color-translucent-chrome: rgb(12 12 12 / 12%);
   --dw-color-translucent-panel: rgb(20 20 20 / 24%);
   --dw-color-translucent-surface: rgb(255 255 255 / 7%);
@@ -51,6 +100,8 @@
   --dw-color-glass-border: rgb(255 255 255 / 8%);
 
   --dw-shadow: 0 10px 28px rgb(0 0 0 / 32%);
+  --dw-shadow-soft: 0 10px 28px rgb(0 0 0 / 32%);
+  --dw-shadow-strong: 0 24px 64px rgb(0 0 0 / 48%);
 }
 
 * {
@@ -83,7 +134,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--dw-color-primary);
+  outline: 2px solid var(--dw-color-focus);
   outline-offset: 2px;
 }
 
@@ -127,4 +178,28 @@ html body #app .ant-picker-input input:focus-visible {
 .dw-custom-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--dw-color-text-secondary) 42%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--dw-color-text-secondary) 16%, transparent);
+}
+:root[data-motion='disabled'] *,
+:root[data-motion='disabled'] *::before,
+:root[data-motion='disabled'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dw-motion-fast: 0.01ms;
+    --dw-motion-standard: 0.01ms;
+    --dw-motion-slow: 0.01ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

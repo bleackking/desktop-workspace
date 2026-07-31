@@ -7,6 +7,107 @@ import { fileURLToPath } from "node:url";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
+var DEFAULT_THEME_SCHEME_ID = "desktop-workspace-default";
+var BUILT_IN_THEME_SCHEMES = [{
+	schemaVersion: 1,
+	id: DEFAULT_THEME_SCHEME_ID,
+	name: "桌面工作台",
+	isBuiltIn: true,
+	light: {
+		colors: {
+			primary: "#3574f6",
+			success: "#35a16b",
+			warning: "#b87800",
+			warningSurface: "#fffaf0",
+			warningBorder: "#fee1a4",
+			error: "#e25a5a",
+			info: "#3978f6",
+			onAccent: "#ffffff",
+			canvas: "#f7f9fd",
+			surface: "#ffffff",
+			surfaceMuted: "#f8fafc",
+			surfaceElevated: "#ffffff",
+			surfaceDisabled: "#f3f5f8",
+			text: "#17233a",
+			textSecondary: "#6f7b8e",
+			textTertiary: "#8a96a7",
+			textDisabled: "#9aa5b4",
+			border: "#e1e7f0",
+			borderSecondary: "#edf0f4",
+			hover: "#eef4ff",
+			selected: "#f3f7ff",
+			focus: "#3574f6",
+			overlay: "#060c1694",
+			highlight: "#ffe59a",
+			favorite: "#e8a008",
+			translucentChrome: "#ffffff14",
+			translucentPanel: "#f8f8fa33",
+			translucentSurface: "#ffffff6b",
+			glassBorder: "#16161612",
+			glassHighlight: "#ffffff57"
+		},
+		shape: {
+			borderRadius: 8,
+			fontSize: 14,
+			density: "comfortable"
+		},
+		effects: {
+			shadow: "soft",
+			motion: true
+		}
+	},
+	dark: {
+		colors: {
+			primary: "#339cff",
+			success: "#5cc58a",
+			warning: "#f3b845",
+			warningSurface: "#342b18",
+			warningBorder: "#6d5523",
+			error: "#ff7a7a",
+			info: "#6c97ff",
+			onAccent: "#ffffff",
+			canvas: "#151515",
+			surface: "#181818",
+			surfaceMuted: "#1e1e1e",
+			surfaceElevated: "#222222",
+			surfaceDisabled: "#242424",
+			text: "#f2f2f2",
+			textSecondary: "#a1a1a1",
+			textTertiary: "#858585",
+			textDisabled: "#686868",
+			border: "#303030",
+			borderSecondary: "#292929",
+			hover: "#292929",
+			selected: "#333333",
+			focus: "#6c97ff",
+			overlay: "#000000ad",
+			highlight: "#6d5523",
+			favorite: "#f3b845",
+			translucentChrome: "#0c0c0c1f",
+			translucentPanel: "#1414143d",
+			translucentSurface: "#ffffff12",
+			glassBorder: "#ffffff14",
+			glassHighlight: "#ffffff0f"
+		},
+		shape: {
+			borderRadius: 8,
+			fontSize: 14,
+			density: "comfortable"
+		},
+		effects: {
+			shadow: "soft",
+			motion: true
+		}
+	}
+}];
+/** 为旧设置或首次启动创建独立主题偏好对象。 */
+function createDefaultThemePreferences(appearanceMode = "system") {
+	return {
+		appearanceMode,
+		activeSchemeId: DEFAULT_THEME_SCHEME_ID,
+		customSchemes: []
+	};
+}
 //#endregion
 //#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constants.js
 /**
@@ -5665,6 +5766,86 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 }
 //#endregion
+//#region shared/themeValidation.ts
+/**
+* 主题数据的运行时边界校验。
+* IPC 与本地旧数据读取共用相同字段约束，但由调用方决定失败时拒绝还是回退。
+*/
+var normalizedColorSchema = string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/, "颜色必须使用规范化十六进制格式。");
+var themeVariantSchema = object({
+	colors: object({
+		primary: normalizedColorSchema,
+		success: normalizedColorSchema,
+		warning: normalizedColorSchema,
+		warningSurface: normalizedColorSchema,
+		warningBorder: normalizedColorSchema,
+		error: normalizedColorSchema,
+		info: normalizedColorSchema,
+		onAccent: normalizedColorSchema,
+		canvas: normalizedColorSchema,
+		surface: normalizedColorSchema,
+		surfaceMuted: normalizedColorSchema,
+		surfaceElevated: normalizedColorSchema,
+		surfaceDisabled: normalizedColorSchema,
+		text: normalizedColorSchema,
+		textSecondary: normalizedColorSchema,
+		textTertiary: normalizedColorSchema,
+		textDisabled: normalizedColorSchema,
+		border: normalizedColorSchema,
+		borderSecondary: normalizedColorSchema,
+		hover: normalizedColorSchema,
+		selected: normalizedColorSchema,
+		focus: normalizedColorSchema,
+		overlay: normalizedColorSchema,
+		highlight: normalizedColorSchema,
+		favorite: normalizedColorSchema,
+		translucentChrome: normalizedColorSchema,
+		translucentPanel: normalizedColorSchema,
+		translucentSurface: normalizedColorSchema,
+		glassBorder: normalizedColorSchema,
+		glassHighlight: normalizedColorSchema
+	}).strict(),
+	shape: object({
+		borderRadius: number().int().min(0).max(16),
+		fontSize: number().int().min(13).max(17),
+		density: _enum(["comfortable", "compact"])
+	}).strict(),
+	effects: object({
+		shadow: _enum([
+			"none",
+			"soft",
+			"strong"
+		]),
+		motion: boolean()
+	}).strict()
+}).strict();
+var customThemeSchemeSchema = object({
+	schemaVersion: literal(1),
+	id: string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
+	name: string().trim().min(1).max(32),
+	light: themeVariantSchema,
+	dark: themeVariantSchema
+}).strict().extend({ isBuiltIn: literal(false) });
+var themePreferencesSchema = object({
+	appearanceMode: _enum([
+		"system",
+		"light",
+		"dark"
+	]),
+	activeSchemeId: string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
+	customSchemes: array(customThemeSchemeSchema).max(20)
+}).strict().superRefine((preferences, context) => {
+	const customIds = /* @__PURE__ */ new Set();
+	for (const scheme of preferences.customSchemes) {
+		if (customIds.has(scheme.id)) context.addIssue({
+			code: "custom",
+			message: "自定义主题 ID 不能重复。",
+			path: ["customSchemes"]
+		});
+		customIds.add(scheme.id);
+	}
+});
+//#endregion
 //#region electron/main/ipc/registerIpcHandlers.ts
 /**
 * IPC 处理器注册。
@@ -5766,11 +5947,7 @@ var externalUrlSchema = string().url().refine((value) => {
 });
 var snoozeReminderSchema = number().int().min(1).max(1440);
 var applicationSettingsSchema = object({
-	theme: _enum([
-		"system",
-		"light",
-		"dark"
-	]).optional(),
+	themePreferences: themePreferencesSchema.optional(),
 	translucentSidebar: boolean().optional(),
 	quickCaptureShortcut: string().trim().min(3).max(100).optional(),
 	closeBehavior: _enum(["tray", "quit"]).optional(),
@@ -7318,6 +7495,26 @@ var EMPTY_CAPTURE_DRAFT = {
 function isRecord(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function isThemeAppearanceMode(value) {
+	return value === "system" || value === "light" || value === "dark";
+}
+/** 兼容读取旧版 theme 字段，无效主题只回退当前选择，不删除其他有效设置。 */
+function readThemePreferences(stored) {
+	const legacyMode = isThemeAppearanceMode(stored.theme) ? stored.theme : "system";
+	const parsedPreferences = themePreferencesSchema.safeParse(stored.themePreferences);
+	if (!parsedPreferences.success) return createDefaultThemePreferences(legacyMode);
+	const preferences = parsedPreferences.data;
+	return (/* @__PURE__ */ new Set([...BUILT_IN_THEME_SCHEMES.map((scheme) => scheme.id), ...preferences.customSchemes.map((scheme) => scheme.id)])).has(preferences.activeSchemeId) ? preferences : {
+		...preferences,
+		activeSchemeId: DEFAULT_THEME_SCHEME_ID
+	};
+}
+/** 持久化前再次确认主题引用有效，避免非 IPC 调用写入悬空方案。 */
+function validateThemePreferences(preferences) {
+	const parsedPreferences = themePreferencesSchema.parse(preferences);
+	if (!(/* @__PURE__ */ new Set([...BUILT_IN_THEME_SCHEMES.map((scheme) => scheme.id), ...parsedPreferences.customSchemes.map((scheme) => scheme.id)])).has(parsedPreferences.activeSchemeId)) throw new Error("当前主题方案不存在，请重新选择。");
+	return parsedPreferences;
+}
 var ApplicationSettingsService = class {
 	repository;
 	defaultShortcut;
@@ -7348,7 +7545,7 @@ var ApplicationSettingsService = class {
 	getApplicationSettings() {
 		const stored = this.repository.get(SETTING_KEYS.application);
 		const defaults = {
-			theme: "system",
+			themePreferences: createDefaultThemePreferences(),
 			translucentSidebar: false,
 			quickCaptureShortcut: this.defaultShortcut,
 			closeBehavior: "tray",
@@ -7361,7 +7558,7 @@ var ApplicationSettingsService = class {
 		};
 		if (!isRecord(stored)) return defaults;
 		return {
-			theme: stored.theme === "system" || stored.theme === "light" || stored.theme === "dark" ? stored.theme : defaults.theme,
+			themePreferences: readThemePreferences(stored),
 			translucentSidebar: typeof stored.translucentSidebar === "boolean" ? stored.translucentSidebar : defaults.translucentSidebar,
 			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
 			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
@@ -7378,7 +7575,8 @@ var ApplicationSettingsService = class {
 		const requestedShortcut = input.quickCaptureShortcut?.trim();
 		const nextSettings = {
 			...current,
-			...input
+			...input,
+			themePreferences: input.themePreferences ? validateThemePreferences(input.themePreferences) : current.themePreferences
 		};
 		if (nextSettings.automaticBackupEnabled && (!nextSettings.automaticBackupFrequency || !nextSettings.automaticBackupRetention)) throw new Error("启用自动备份前必须配置频率与保留份数。");
 		if (requestedShortcut) {
@@ -22631,7 +22829,7 @@ var WindowManager = class {
 	}
 	createMainWindow() {
 		const applicationSettings = this.settingsService.getApplicationSettings();
-		nativeTheme.themeSource = applicationSettings.theme;
+		nativeTheme.themeSource = applicationSettings.themePreferences.appearanceMode;
 		const savedState = this.settingsService.getMainWindowState();
 		const defaultBounds = {
 			x: 0,
@@ -22697,7 +22895,7 @@ var WindowManager = class {
 	}
 	/** 同步原生窗口主题与侧边栏材质，确保标题栏和内容外壳使用相同明暗状态。 */
 	applyApplicationAppearance(settings) {
-		nativeTheme.themeSource = settings.theme;
+		nativeTheme.themeSource = settings.themePreferences.appearanceMode;
 		this.applyTranslucentSidebar(settings.translucentSidebar);
 	}
 	/** 为主窗口应用系统背景材质，内容区域仍由渲染层决定是否不透明。 */
@@ -23254,7 +23452,8 @@ function startDesktopApplication() {
 		reminderScheduler = new ReminderScheduler(reminderService, createReminderNotifier(windowManager, settingsService), () => settingsService?.getApplicationSettings().missedReminderPolicy ?? "last-24-hours", logger);
 		const getSettingsSnapshot = () => ({
 			settings: settingsService?.getApplicationSettings() ?? {
-				theme: "system",
+				themePreferences: createDefaultThemePreferences(),
+				translucentSidebar: false,
 				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
 				closeBehavior: "tray",
 				confirmBeforeClose: process.platform !== "darwin",
