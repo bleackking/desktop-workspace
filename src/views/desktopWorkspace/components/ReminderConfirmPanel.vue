@@ -107,7 +107,6 @@
     </section>
     <footer class="reminder-footer">
       <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
-      <p v-if="successMessage" class="message success">{{ successMessage }}</p>
       <Button type="primary" :disabled="!hasCandidate" :loading="isSaving" @click="saveReminder">
         确认创建提醒
       </Button>
@@ -135,7 +134,6 @@ const selectedAt = ref('')
 const isParsing = ref(false)
 const isSaving = ref(false)
 const errorMessage = ref('')
-const successMessage = ref('')
 const recurringRules = ref<ReminderRule[]>([])
 const activeRuleId = ref('')
 const isRecurringCandidate = computed(() => Boolean(parseResult.value?.recurrence))
@@ -150,7 +148,6 @@ function toLocalDateTime(value: string) {
 function selectManualTime() {
   if (!manualAt.value) return
   selectedAt.value = new Date(manualAt.value).toISOString()
-  successMessage.value = ''
 }
 
 async function parseReminder() {
@@ -162,7 +159,6 @@ async function parseReminder() {
 
   isParsing.value = true
   errorMessage.value = ''
-  successMessage.value = ''
   selectedAt.value = ''
   try {
     const result = await window.desktopWorkspace.reminders.parse({ text, timezone })
@@ -185,7 +181,6 @@ function handleReminderKeydown(event: KeyboardEvent) {
 function selectParsedTime(value: string) {
   selectedAt.value = value
   manualAt.value = toLocalDateTime(value)
-  successMessage.value = ''
 }
 
 function getSelectedRecurrence() {
@@ -225,9 +220,6 @@ async function saveReminder() {
       sourceText: reminderText.value.trim() || undefined,
       recurrence: getSelectedRecurrence(),
     })
-    successMessage.value = isRecurringCandidate.value
-      ? '重复提醒已创建，完成当前一次不会停止后续提醒。'
-      : `已设置 ${new Date(selectedAt.value).toLocaleString('zh-CN')} 的提醒。`
     reminderText.value = ''
     parseResult.value = undefined
     selectedAt.value = ''
@@ -251,12 +243,6 @@ async function updateRecurringRule(ruleId: string, action: RecurringReminderActi
   errorMessage.value = ''
   try {
     await window.desktopWorkspace.reminders.updateRecurring(ruleId, action)
-    successMessage.value =
-      action === 'pause'
-        ? '重复提醒已暂停。'
-        : action === 'resume'
-          ? '重复提醒已恢复，并重新计算下一次时间。'
-          : '重复提醒已停止。'
     await loadRules()
     emit('created')
   } catch {
@@ -526,8 +512,5 @@ watch(
   background: var(--dw-color-error-soft);
 }
 
-.message.success {
-  color: var(--dw-color-success);
-  background: var(--dw-color-success-soft);
-}
 </style>
+

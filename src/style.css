@@ -17,7 +17,6 @@ html[data-window-mode='reminder-alert'] body #app {
   background: transparent;
 }
 
-
 /* 关闭组件库的波纹覆盖层，避免定制列表在点击时出现瞬态描边。 */
 .ant-wave {
   display: none !important;
@@ -132,4 +131,77 @@ html[data-translucent-sidebar='true'] body #app .settings-panel {
 
 html[data-translucent-sidebar='true'] body #app .settings-content {
   background: var(--dw-color-surface);
+}
+/* 选择背景图后，工作台以图片为底，并通过半透明面板保留清晰的阅读层级。 */
+.workspace-shell.has-theme-background .title-bar {
+  border-color: color-mix(in srgb, var(--dw-color-border) 72%, transparent);
+  background: color-mix(in srgb, var(--dw-color-surface) 28%, transparent);
+}
+
+.workspace-shell.has-theme-background .sidebar,
+.workspace-shell.has-theme-background .list-pane,
+.workspace-shell.has-theme-background .settings-groups {
+  background-color: color-mix(in srgb, var(--dw-color-surface-muted) 26%, transparent);
+}
+
+.workspace-shell.has-theme-background .editor-pane,
+.workspace-shell.has-theme-background .settings-content {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 16%, transparent);
+}
+
+.workspace-shell.has-theme-background .editor-content,
+.workspace-shell.has-theme-background .settings-panel {
+  background: transparent;
+}
+
+.workspace-shell.has-theme-background .theme-card,
+.workspace-shell.has-theme-background .status-grid > div,
+.workspace-shell.has-theme-background .item-list,
+.workspace-shell.has-theme-background .type-row,
+.workspace-shell.has-theme-background .properties {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 30%, transparent);
+}
+
+.workspace-shell.has-theme-background .editor-toolbar {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 22%, transparent);
+}
+
+.workspace-shell.has-theme-background .item-row {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 16%, transparent);
+}
+
+.workspace-shell.has-theme-background .item-row:hover,
+.workspace-shell.has-theme-background .item-row.selected {
+  background-color: color-mix(in srgb, var(--dw-color-selected) 42%, transparent);
+}
+
+.workspace-shell.has-theme-background .settings-groups .ant-btn.active,
+.workspace-shell.has-theme-background .navigation-item.active,
+.workspace-shell.has-theme-background .category-item.active,
+.workspace-shell.has-theme-background .settings-button.active {
+  background-color: color-mix(in srgb, var(--dw-color-selected) 42%, transparent);
+}
+
+.workspace-shell.has-theme-background .reminder-panel,
+.workspace-shell.has-theme-background .recurring-rules {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 30%, transparent);
+}
+
+.workspace-shell.has-theme-background .parse-result {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 30%, transparent);
+}
+
+.workspace-shell.has-theme-background .editor-pane .ant-input,
+.workspace-shell.has-theme-background .editor-pane .ant-input-affix-wrapper,
+.workspace-shell.has-theme-background .editor-pane .ant-select-selector,
+.workspace-shell.has-theme-background .editor-pane .ant-picker,
+.workspace-shell.has-theme-background .list-pane .ant-input,
+.workspace-shell.has-theme-background .list-pane .ant-input-affix-wrapper {
+  background-color: color-mix(in srgb, var(--dw-color-surface) 38%, transparent);
+}
+
+.workspace-shell.has-theme-background .reminder-footer .ant-btn:disabled {
+  border-color: color-mix(in srgb, var(--dw-color-border) 48%, transparent);
+  color: color-mix(in srgb, var(--dw-color-text-disabled) 76%, transparent);
+  background-color: color-mix(in srgb, var(--dw-color-surface) 30%, transparent);
 }

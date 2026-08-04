@@ -1,59 +1,93 @@
 /**
- * 主题方案适配器。
- * 同一主题变体同时派生 Antdv Next 配置与应用 CSS 变量，避免维护两份主题事实。
+ * 轻量主题适配器。
+ * 基础明暗色板保持稳定，只从用户偏好派生字号、文字色和强调色。
  */
 import { theme as antdTheme, type ConfigProviderProps } from 'antdv-next'
-import type { ThemeVariant } from '@shared/theme'
+import {
+  resolveThemeBaseColors,
+  type ThemePreferences,
+} from '@shared/theme'
 
 export type ThemeCssVariables = Record<`--dw-${string}`, string>
 
-function withAlpha(color: string, alpha: number) {
-  const normalizedColor = color.slice(0, 7)
-  const alphaHex = Math.round(alpha * 255)
-    .toString(16)
-    .padStart(2, '0')
-  return `${normalizedColor}${alphaHex}`
+function mixHex(foreground: string, background: string, weight: number) {
+  const source = foreground.slice(1)
+  const target = background.slice(1)
+  const channels = [0, 2, 4].map((offset) => {
+    const from = Number.parseInt(source.slice(offset, offset + 2), 16)
+    const to = Number.parseInt(target.slice(offset, offset + 2), 16)
+    return Math.round(from * weight + to * (1 - weight)).toString(16).padStart(2, '0')
+  })
+  return `#${channels.join('')}`
 }
 
-function getShadowTokens(level: ThemeVariant['effects']['shadow'], isDark: boolean) {
-  if (level === 'none') return { default: 'none', soft: 'none', strong: 'none' }
-
-  const soft = isDark
-    ? '0 10px 28px rgb(0 0 0 / 32%)'
-    : '0 8px 22px rgb(22 48 92 / 8%)'
-  const strong = isDark
-    ? '0 24px 64px rgb(0 0 0 / 48%)'
-    : '0 24px 64px rgb(6 12 22 / 28%)'
-  return level === 'strong'
-    ? { default: strong, soft: strong, strong }
-    : { default: soft, soft, strong }
+function resolveOnAccent(color: string) {
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16) / 255)
+  const luminance = channels
+    .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+    .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0)
+  return luminance > 0.42 ? '#1a1a1a' : '#ffffff'
 }
 
-/** 将主题变体转换为应用语义 CSS 变量。 */
-export function createThemeCssVariables(
-  variant: ThemeVariant,
+function resolveThemeColors(
+  preferences: ThemePreferences,
   isDark: boolean,
-): ThemeCssVariables {
-  const { colors, effects, shape } = variant
-  const shadows = getShadowTokens(effects.shadow, isDark)
-  const motionFast = effects.motion ? '140ms' : '0.01ms'
-  const motionStandard = effects.motion ? '220ms' : '0.01ms'
-  const motionSlow = effects.motion ? '320ms' : '0.01ms'
+  hasBackground = false,
+) {
+  const base = resolveThemeBaseColors(isDark)
+  const usesLightBackground = !isDark && hasBackground
+  const text = preferences.textColor ?? (usesLightBackground ? '#101c30' : base.text)
+  const accent = preferences.accentColor ?? base.primary
+  const background = isDark ? '#1a1a1a' : '#fafafa'
+  return {
+    ...base,
+    primary: accent,
+    primaryStrong: mixHex(isDark ? '#ffffff' : '#000000', accent, 0.18),
+    onAccent: resolveOnAccent(accent),
+    text,
+    textSecondary: preferences.textColor
+      ? mixHex(
+          text,
+          usesLightBackground ? '#526176' : background,
+          usesLightBackground ? 0.64 : 0.68,
+        )
+      : usesLightBackground ? '#203149' : base.textSecondary,
+    textTertiary: preferences.textColor
+      ? mixHex(text, usesLightBackground ? '#65748a' : background, 0.5)
+      : usesLightBackground ? '#394b63' : base.textTertiary,
+    textDisabled: preferences.textColor
+      ? mixHex(
+          text,
+          usesLightBackground ? '#748298' : background,
+          usesLightBackground ? 0.36 : 0.32,
+        )
+      : usesLightBackground ? '#53647a' : base.textDisabled,
+    focus: accent,
+  }
+}
 
+/** 将轻量主题偏好转换为应用语义 CSS 变量。 */
+export function createThemeCssVariables(
+  preferences: ThemePreferences,
+  isDark: boolean,
+  hasBackground = false,
+): ThemeCssVariables {
+  const colors = resolveThemeColors(preferences, isDark, hasBackground)
+  const accentSoft = `${colors.primary}${isDark ? '24' : '1a'}`
   return {
     '--dw-color-primary': colors.primary,
-    '--dw-color-primary-strong': colors.focus,
-    '--dw-color-primary-soft': withAlpha(colors.primary, isDark ? 0.14 : 0.1),
+    '--dw-color-primary-strong': colors.primaryStrong,
+    '--dw-color-primary-soft': accentSoft,
     '--dw-color-on-accent': colors.onAccent,
-    '--dw-color-success': colors.success,
-    '--dw-color-success-soft': withAlpha(colors.success, isDark ? 0.14 : 0.1),
-    '--dw-color-warning': colors.warning,
-    '--dw-color-warning-soft': colors.warningSurface,
-    '--dw-color-warning-border': colors.warningBorder,
-    '--dw-color-error': colors.error,
-    '--dw-color-error-soft': withAlpha(colors.error, isDark ? 0.14 : 0.1),
-    '--dw-color-info': colors.info,
-    '--dw-color-info-soft': withAlpha(colors.info, isDark ? 0.14 : 0.1),
+    '--dw-color-success': isDark ? '#5cc58a' : '#35a16b',
+    '--dw-color-success-soft': isDark ? '#5cc58a24' : '#35a16b1a',
+    '--dw-color-warning': isDark ? '#f3b845' : '#b87800',
+    '--dw-color-warning-soft': isDark ? '#342b18' : '#fffaf0',
+    '--dw-color-warning-border': isDark ? '#6d5523' : '#fee1a4',
+    '--dw-color-error': isDark ? '#ff7a7a' : '#e25a5a',
+    '--dw-color-error-soft': isDark ? '#ff7a7a24' : '#e25a5a1a',
+    '--dw-color-info': isDark ? '#6c97ff' : '#3978f6',
+    '--dw-color-info-soft': isDark ? '#6c97ff24' : '#3978f61a',
     '--dw-color-canvas': colors.canvas,
     '--dw-color-surface': colors.surface,
     '--dw-color-surface-muted': colors.surfaceMuted,
@@ -76,79 +110,50 @@ export function createThemeCssVariables(
     '--dw-color-translucent-surface': colors.translucentSurface,
     '--dw-color-glass-border': colors.glassBorder,
     '--dw-color-glass-highlight': colors.glassHighlight,
-    '--dw-radius': `${shape.borderRadius}px`,
-    '--dw-font-size': `${shape.fontSize}px`,
-    '--dw-shadow': shadows.default,
-    '--dw-shadow-soft': shadows.soft,
-    '--dw-shadow-strong': shadows.strong,
-    '--dw-motion-fast': motionFast,
-    '--dw-motion-standard': motionStandard,
-    '--dw-motion-slow': motionSlow,
+    '--dw-radius': preferences.style === 'comic' ? '14px' : '8px',
+    '--dw-font-size': `${preferences.fontSize}px`,
+    '--dw-shadow': preferences.style === 'comic' ? '3px 3px 0 rgb(23 35 58 / 18%)' : isDark ? '0 10px 28px rgb(0 0 0 / 32%)' : '0 8px 22px rgb(22 48 92 / 8%)',
+    '--dw-shadow-soft': preferences.style === 'comic' ? '2px 2px 0 rgb(23 35 58 / 12%)' : isDark ? '0 10px 28px rgb(0 0 0 / 32%)' : '0 8px 22px rgb(22 48 92 / 8%)',
+    '--dw-shadow-strong': isDark ? '0 24px 64px rgb(0 0 0 / 48%)' : '0 24px 64px rgb(6 12 22 / 28%)',
+    '--dw-motion-fast': '140ms',
+    '--dw-motion-standard': '220ms',
+    '--dw-motion-slow': '320ms',
   }
 }
 
-/** 将已校验的变量写入指定根元素，调用方负责选择正确的明暗变体。 */
-export function applyThemeCssVariables(
-  element: HTMLElement,
-  variables: ThemeCssVariables,
-) {
+/** 将已解析的变量写入根元素，保证所有窗口使用同一份主题事实。 */
+export function applyThemeCssVariables(element: HTMLElement, variables: ThemeCssVariables) {
   for (const [name, value] of Object.entries(variables)) element.style.setProperty(name, value)
 }
 
-/** 将主题变体转换为 Antdv Next 的动态主题配置。 */
+/** 将轻量主题偏好转换为 Antdv Next 全局 Token。 */
 export function createAntdvThemeConfig(
-  variant: ThemeVariant,
+  preferences: ThemePreferences,
   isDark: boolean,
   fontFamily: string,
+  hasBackground = false,
 ): NonNullable<ConfigProviderProps['theme']> {
-  const algorithms = [
-    isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-    ...(variant.shape.density === 'compact' ? [antdTheme.compactAlgorithm] : []),
-  ]
-  const shadows = getShadowTokens(variant.effects.shadow, isDark)
-  const { colors, effects, shape } = variant
-
+  const colors = resolveThemeColors(preferences, isDark, hasBackground)
   return {
-    algorithm: algorithms,
+    algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
     token: {
       colorPrimary: colors.primary,
-      colorSuccess: colors.success,
-      colorWarning: colors.warning,
-      colorError: colors.error,
-      colorInfo: colors.info,
+      colorInfo: colors.primary,
       colorBgLayout: colors.canvas,
       colorBgContainer: colors.surface,
       colorBgElevated: colors.surfaceElevated,
       colorBgContainerDisabled: colors.surfaceDisabled,
-      colorBgMask: colors.overlay,
       colorText: colors.text,
       colorTextSecondary: colors.textSecondary,
       colorTextTertiary: colors.textTertiary,
       colorTextDisabled: colors.textDisabled,
       colorBorder: colors.border,
       colorBorderSecondary: colors.borderSecondary,
-      colorSplit: colors.borderSecondary,
-      colorTextLightSolid: colors.onAccent,
-      colorHighlight: colors.highlight,
       controlItemBgHover: colors.hover,
       controlItemBgActive: colors.selected,
-      controlOutline: colors.focus,
-      borderRadius: shape.borderRadius,
-      fontSize: shape.fontSize,
+      borderRadius: preferences.style === 'comic' ? 14 : 8,
+      fontSize: preferences.fontSize,
       fontFamily,
-      motion: effects.motion,
-      boxShadow: shadows.default,
-      boxShadowSecondary: shadows.soft,
-      boxShadowTertiary: shadows.soft,
-    },
-    components: {
-      Switch: {
-        trackHeight: 25,
-        trackMinWidth: 50,
-        trackPadding: 2,
-        handleSize: 21,
-        handleShadow: 'none',
-      },
     },
   }
 }

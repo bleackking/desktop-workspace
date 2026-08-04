@@ -180,7 +180,7 @@ export function startDesktopApplication() {
       windowManager,
       getSettingsSnapshot,
     })
-    registerThemeIpcHandlers()
+    registerThemeIpcHandlers({ settingsService, windowManager, getSettingsSnapshot })
     registerDataSafetyIpcHandlers({
       dataSafetyService,
       dataDirectoryService,

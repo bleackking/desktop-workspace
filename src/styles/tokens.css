@@ -46,7 +46,11 @@
   font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
   font-size: var(--dw-font-size);
   color: var(--dw-color-text);
-  background: var(--dw-color-canvas);
+  background-color: var(--dw-color-canvas);
+  background-image: var(--dw-app-background-image, none);
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -120,7 +124,11 @@ body,
 
 body {
   color: var(--dw-color-text);
-  background: var(--dw-color-canvas);
+  background-color: var(--dw-color-canvas);
+  background-image: var(--dw-app-background-image, none);
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
 }
 
 button,
@@ -202,4 +210,13 @@ html body #app .ant-picker-input input:focus-visible {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+:root[data-theme-style='comic'] {
+  font-family: 'Comic Sans MS', 'KaiTi', 'STKaiti', 'Microsoft YaHei UI', sans-serif;
+}
+
+:root[data-theme-style='comic'] button,
+:root[data-theme-style='comic'] input,
+:root[data-theme-style='comic'] textarea {
+  font-family: inherit;
 }

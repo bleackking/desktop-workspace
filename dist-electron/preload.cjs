@@ -14,8 +14,9 @@ var IPC_CHANNELS = {
 	applicationAppearanceCapabilitiesChanged: "application:appearance-capabilities:changed",
 	applicationDataRestored: "application:data-restored",
 	applicationMenuAction: "application:menu-action",
-	themeExport: "application:theme:export",
-	themeImportSelect: "application:theme:import:select",
+	themeBackgroundSelect: "application:theme:background:select",
+	themeBackgroundGet: "application:theme:background:get",
+	themeBackgroundRemove: "application:theme:background:remove",
 	dataSafetyStatus: "data-safety:status",
 	backupExport: "data-safety:backup:export",
 	backupSelectRestore: "data-safety:backup:select-restore",
@@ -111,8 +112,9 @@ var desktopWorkspaceApi = {
 			electron.ipcRenderer.on(IPC_CHANNELS.applicationMenuAction, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.applicationMenuAction, handler);
 		},
-		exportTheme: (scheme) => electron.ipcRenderer.invoke(IPC_CHANNELS.themeExport, scheme),
-		selectThemeImport: () => electron.ipcRenderer.invoke(IPC_CHANNELS.themeImportSelect),
+		selectThemeBackground: () => electron.ipcRenderer.invoke(IPC_CHANNELS.themeBackgroundSelect),
+		getThemeBackground: (updatedAt) => electron.ipcRenderer.invoke(IPC_CHANNELS.themeBackgroundGet, updatedAt),
+		removeThemeBackground: () => electron.ipcRenderer.invoke(IPC_CHANNELS.themeBackgroundRemove),
 		openExternal: (url) => electron.ipcRenderer.invoke(IPC_CHANNELS.externalOpen, url)
 	},
 	dataSafety: {

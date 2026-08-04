@@ -118,12 +118,11 @@
       <template v-else-if="activeGroup === 'appearance'">
         <header>
           <h1>外观</h1>
-          <p>外观选项即时保存，主题草稿确认应用后再同步到所有窗口。</p>
+          <p>外观选项会立即保存，并同步到所有非便签窗口。</p>
         </header>
 
         <ThemeSettings
           v-if="settings"
-          ref="themeSettings"
           :preferences="settings.themePreferences"
           :translucent-sidebar="settings.translucentSidebar"
           :appearance-capabilities="applicationStore.appearanceCapabilities"
@@ -144,13 +143,6 @@
           show-icon
           message="当前提醒浮窗不可用"
           description="提醒仍会保留在“今天”页面，请重新启动应用后再试。"
-        />
-        <Alert
-          v-else
-          type="success"
-          show-icon
-          message="提醒浮窗已启用"
-          description="到期时会在桌面右下角显示，并提供完成和稍后提醒操作。"
         />
 
         <div class="setting-card">
@@ -259,14 +251,12 @@ import DataSafetySettings from './DataSafetySettings.vue'
 import ThemeSettings from './theme/ThemeSettings.vue'
 
 type SettingsGroup = 'general' | 'appearance' | 'notifications' | 'data' | 'about'
-type ThemeSettingsExpose = { requestLeave: () => Promise<boolean> }
 
 const applicationStore = useApplicationStore()
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const keepRunningLabel = isMacOS ? '关闭窗口，保留应用运行' : '隐藏到系统托盘'
 const shortcutExample = isMacOS ? 'Command+Option+Space' : 'Control+Alt+Space'
 const activeGroup = ref<SettingsGroup>('general')
-const themeSettings = ref<ThemeSettingsExpose>()
 const shortcutInput = ref('')
 const isRecordingShortcut = ref(false)
 const shortcutCaptureMessage = ref('')
@@ -292,12 +282,8 @@ watch(
   { immediate: true },
 )
 
-/** 离开外观分组前先处理主题编辑器中的未保存草稿。 */
-async function handleGroupChange(group: SettingsGroup) {
-  if (activeGroup.value === 'appearance' && group !== 'appearance') {
-    const canLeave = (await themeSettings.value?.requestLeave()) ?? true
-    if (!canLeave) return
-  }
+/** 切换设置分组。轻量主题不再保留待确认草稿，因此可直接离开外观页。 */
+function handleGroupChange(group: SettingsGroup) {
   activeGroup.value = group
 }
 
@@ -456,7 +442,7 @@ function handleShortcutBlur() {
 
 /** 供工作台导航在离开设置页前确认主题草稿。 */
 async function requestLeave() {
-  return (await themeSettings.value?.requestLeave()) ?? true
+  return true
 }
 
 defineExpose({ requestLeave })

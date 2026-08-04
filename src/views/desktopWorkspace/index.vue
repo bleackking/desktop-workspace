@@ -1,5 +1,10 @@
 <template>
-  <div class="workspace-shell">
+  <div class="workspace-shell" :class="{ 'has-theme-background': themeBackgroundUrl }">
+    <div
+      v-if="themeBackgroundUrl"
+      class="workspace-background"
+      :style="workspaceBackgroundStyle"
+    />
     <AppTitleBar />
     <CloseConfirmationModal />
     <UpdateDialog @install="handleInstallUpdate" />
@@ -59,6 +64,7 @@ import type { ApplicationMenuAction } from '@shared/ipc'
 import type { ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '@shared/items'
 import type { ReminderAgendaEntry } from '@shared/reminders'
 import { useItemAutoSave } from '@/composables/useItemAutoSave'
+import { useApplicationStore } from '@/stores/application'
 import { useItemStore } from '@/stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
@@ -71,7 +77,12 @@ import WorkspaceSidebar, { type WorkspaceView } from './components/WorkspaceSide
 
 type SettingsPanelExpose = { requestLeave: () => Promise<boolean> }
 
+const applicationStore = useApplicationStore()
 const itemStore = useItemStore()
+const themeBackgroundUrl = computed(() => applicationStore.themeBackgroundUrl)
+const workspaceBackgroundStyle = computed(() => ({
+  backgroundImage: `url("${themeBackgroundUrl.value}")`,
+}))
 const activeView = ref<WorkspaceView>('today')
 const settingsPanel = ref<SettingsPanelExpose>()
 const activeCategoryId = ref('')
@@ -297,6 +308,8 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .workspace-shell {
+  position: relative;
+  isolation: isolate;
   display: grid;
   width: 100%;
   height: 100%;
@@ -305,6 +318,25 @@ onBeforeUnmount(() => {
   overflow: hidden;
   grid-template-rows: 56px minmax(0, 1fr);
   background: var(--dw-color-canvas);
+}
+
+.workspace-background {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  filter: none;
+  opacity: 1;
+  pointer-events: none;
+}
+
+
+.workspace-shell > :not(.workspace-background) {
+  position: relative;
+  z-index: 1;
 }
 
 .workspace-content {

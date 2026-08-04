@@ -8,12 +8,16 @@ import type {
   ApplicationHealth,
 } from '@shared/ipc'
 import type { ApplicationSettingsSnapshot, UpdateApplicationSettingsInput } from '@shared/settings'
+import type { ThemeBackground } from '@shared/theme'
 
 export const useApplicationStore = defineStore('application', {
   state: () => ({
     health: undefined as ApplicationHealth | undefined,
     appearanceCapabilities: undefined as ApplicationAppearanceCapabilities | undefined,
     settingsSnapshot: undefined as ApplicationSettingsSnapshot | undefined,
+    themeBackgroundUrl: null as string | null,
+    themeBackgroundUpdatedAt: null as number | null,
+    themeBackgroundLoadGeneration: 0,
     healthError: '',
     settingsError: '',
   }),
@@ -28,6 +32,7 @@ export const useApplicationStore = defineStore('application', {
         this.health = health
         this.settingsSnapshot = settingsSnapshot
         this.appearanceCapabilities = appearanceCapabilities
+        await this.loadThemeBackground(settingsSnapshot.settings.themePreferences.background)
         this.healthError = ''
         this.settingsError = ''
       } catch {
@@ -37,6 +42,50 @@ export const useApplicationStore = defineStore('application', {
     applySettingsSnapshot(snapshot: ApplicationSettingsSnapshot) {
       this.settingsSnapshot = snapshot
       this.settingsError = ''
+      void this.loadThemeBackground(snapshot.settings.themePreferences.background)
+    },
+    async refreshThemeBackground() {
+      const snapshot = await window.desktopWorkspace.app.getSettings()
+      this.settingsSnapshot = snapshot
+      this.settingsError = ''
+      await this.loadThemeBackground(snapshot.settings.themePreferences.background)
+    },
+    /** 统一读取背景图片，并避免普通设置保存时重复加载造成背景闪烁。 */
+    async loadThemeBackground(background: ThemeBackground | null) {
+      if (!background) {
+        this.themeBackgroundLoadGeneration += 1
+        this.themeBackgroundUrl = null
+        this.themeBackgroundUpdatedAt = null
+        return
+      }
+
+      if (
+        this.themeBackgroundUrl &&
+        this.themeBackgroundUpdatedAt === background.updatedAt
+      ) {
+        return
+      }
+
+      const generation = ++this.themeBackgroundLoadGeneration
+
+      try {
+        const data = await window.desktopWorkspace.app.getThemeBackground(background.updatedAt)
+        if (generation !== this.themeBackgroundLoadGeneration) return
+
+        const currentBackground = this.settingsSnapshot?.settings.themePreferences.background
+        if (data && currentBackground?.updatedAt === background.updatedAt) {
+          this.themeBackgroundUrl = data.dataUrl
+          this.themeBackgroundUpdatedAt = background.updatedAt
+        }
+      } catch {
+        if (generation !== this.themeBackgroundLoadGeneration) return
+
+        const currentBackground = this.settingsSnapshot?.settings.themePreferences.background
+        if (currentBackground?.updatedAt === background.updatedAt) {
+          this.themeBackgroundUrl = null
+          this.themeBackgroundUpdatedAt = null
+        }
+      }
     },
     applyAppearanceCapabilities(capabilities: ApplicationAppearanceCapabilities) {
       this.appearanceCapabilities = capabilities

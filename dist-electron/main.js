@@ -3,174 +3,79 @@ import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, native
 import { randomUUID } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 //#region \0rolldown/runtime.js
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
-var THEME_EXPORT_FORMAT = "desktop-workspace-theme";
-var DEFAULT_THEME_SCHEME_ID = "desktop-workspace-default";
-var LIGHT_VARIANT = {
-	colors: {
-		primary: "#3574f6",
-		success: "#35a16b",
-		warning: "#b87800",
-		warningSurface: "#fffaf0",
-		warningBorder: "#fee1a4",
-		error: "#e25a5a",
-		info: "#3978f6",
-		onAccent: "#ffffff",
-		canvas: "#f7f9fd",
-		surface: "#ffffff",
-		surfaceMuted: "#f8fafc",
-		surfaceElevated: "#ffffff",
-		surfaceDisabled: "#f3f5f8",
-		text: "#17233a",
-		textSecondary: "#6f7b8e",
-		textTertiary: "#8a96a7",
-		textDisabled: "#9aa5b4",
-		border: "#e1e7f0",
-		borderSecondary: "#edf0f4",
-		hover: "#eef4ff",
-		selected: "#f3f7ff",
-		focus: "#3574f6",
-		overlay: "#060c1694",
-		highlight: "#ffe59a",
-		favorite: "#e8a008",
-		translucentChrome: "#ffffff14",
-		translucentPanel: "#f8f8fa33",
-		translucentSurface: "#ffffff6b",
-		glassBorder: "#16161612",
-		glassHighlight: "#ffffff57"
-	},
-	shape: {
-		borderRadius: 8,
-		fontSize: 14,
-		density: "comfortable"
-	},
-	effects: {
-		shadow: "soft",
-		motion: true
-	}
+var LIGHT_BASE_COLORS = {
+	primary: "#3574f6",
+	primaryStrong: "#2768ef",
+	onAccent: "#ffffff",
+	canvas: "#f7f9fd",
+	surface: "#ffffff",
+	surfaceMuted: "#f8fafc",
+	surfaceElevated: "#ffffff",
+	surfaceDisabled: "#f3f5f8",
+	text: "#17233a",
+	textSecondary: "#6f7b8e",
+	textTertiary: "#8a96a7",
+	textDisabled: "#9aa5b4",
+	border: "#e1e7f0",
+	borderSecondary: "#edf0f4",
+	hover: "#eef4ff",
+	selected: "#f3f7ff",
+	focus: "#3574f6",
+	overlay: "#060c1694",
+	highlight: "#ffe59a",
+	favorite: "#e8a008",
+	translucentChrome: "#ffffff14",
+	translucentPanel: "#f8f8fa33",
+	translucentSurface: "#ffffff6b",
+	glassBorder: "#16161612",
+	glassHighlight: "#ffffff57"
 };
-var DARK_VARIANT = {
-	colors: {
-		primary: "#339cff",
-		success: "#5cc58a",
-		warning: "#f3b845",
-		warningSurface: "#342b18",
-		warningBorder: "#6d5523",
-		error: "#ff7a7a",
-		info: "#6c97ff",
-		onAccent: "#ffffff",
-		canvas: "#151515",
-		surface: "#181818",
-		surfaceMuted: "#1e1e1e",
-		surfaceElevated: "#222222",
-		surfaceDisabled: "#242424",
-		text: "#f2f2f2",
-		textSecondary: "#a1a1a1",
-		textTertiary: "#858585",
-		textDisabled: "#686868",
-		border: "#303030",
-		borderSecondary: "#292929",
-		hover: "#292929",
-		selected: "#333333",
-		focus: "#6c97ff",
-		overlay: "#000000ad",
-		highlight: "#6d5523",
-		favorite: "#f3b845",
-		translucentChrome: "#0c0c0c1f",
-		translucentPanel: "#1414143d",
-		translucentSurface: "#ffffff12",
-		glassBorder: "#ffffff14",
-		glassHighlight: "#ffffff0f"
-	},
-	shape: {
-		borderRadius: 8,
-		fontSize: 14,
-		density: "comfortable"
-	},
-	effects: {
-		shadow: "soft",
-		motion: true
-	}
+var DARK_BASE_COLORS = {
+	primary: "#339cff",
+	primaryStrong: "#6c97ff",
+	onAccent: "#ffffff",
+	canvas: "#151515",
+	surface: "#181818",
+	surfaceMuted: "#1e1e1e",
+	surfaceElevated: "#222222",
+	surfaceDisabled: "#242424",
+	text: "#f2f2f2",
+	textSecondary: "#a1a1a1",
+	textTertiary: "#858585",
+	textDisabled: "#686868",
+	border: "#303030",
+	borderSecondary: "#292929",
+	hover: "#292929",
+	selected: "#333333",
+	focus: "#6c97ff",
+	overlay: "#000000ad",
+	highlight: "#6d5523",
+	favorite: "#f3b845",
+	translucentChrome: "#0c0c0c1f",
+	translucentPanel: "#1414143d",
+	translucentSurface: "#ffffff12",
+	glassBorder: "#ffffff14",
+	glassHighlight: "#ffffff0f"
 };
-var DEFAULT_THEME_SCHEME = {
-	schemaVersion: 1,
-	id: DEFAULT_THEME_SCHEME_ID,
-	name: "桌面工作台",
-	isBuiltIn: true,
-	light: LIGHT_VARIANT,
-	dark: DARK_VARIANT
-};
-var BUILT_IN_THEME_SCHEMES = [DEFAULT_THEME_SCHEME, {
-	schemaVersion: 1,
-	id: "midnight-blue",
-	name: "暗夜蓝",
-	isBuiltIn: true,
-	light: {
-		colors: {
-			...LIGHT_VARIANT.colors,
-			primary: "#2563eb",
-			hover: "#edf3ff",
-			selected: "#e6efff",
-			focus: "#2563eb",
-			translucentChrome: "#eff6ff24",
-			translucentPanel: "#eaf2ff3d",
-			translucentSurface: "#ffffff73"
-		},
-		shape: { ...LIGHT_VARIANT.shape },
-		effects: { ...LIGHT_VARIANT.effects }
-	},
-	dark: {
-		colors: {
-			primary: "#60a5fa",
-			success: "#5cc58a",
-			warning: "#f3b845",
-			warningSurface: "#342b18",
-			warningBorder: "#6d5523",
-			error: "#ff7a7a",
-			info: "#7bb4ff",
-			onAccent: "#0f172a",
-			canvas: "#0f172a",
-			surface: "#172033",
-			surfaceMuted: "#141f32",
-			surfaceElevated: "#1e293b",
-			surfaceDisabled: "#263449",
-			text: "#e2e8f0",
-			textSecondary: "#94a3b8",
-			textTertiary: "#7f8da3",
-			textDisabled: "#64748b",
-			border: "#334155",
-			borderSecondary: "#27364a",
-			hover: "#243247",
-			selected: "#2b3c55",
-			focus: "#60a5fa",
-			overlay: "#020617ad",
-			highlight: "#5b481e",
-			favorite: "#fbbf24",
-			translucentChrome: "#0f172a24",
-			translucentPanel: "#17203352",
-			translucentSurface: "#ffffff12",
-			glassBorder: "#ffffff17",
-			glassHighlight: "#ffffff12"
-		},
-		shape: { ...DARK_VARIANT.shape },
-		effects: { ...DARK_VARIANT.effects }
-	}
-}];
-/** 为旧设置或首次启动创建独立主题偏好对象。 */
+/** 为首次启动和旧版设置迁移创建稳定的主题偏好。 */
 function createDefaultThemePreferences(appearanceMode = "system") {
 	return {
 		appearanceMode,
-		activeSchemeId: DEFAULT_THEME_SCHEME_ID,
-		customSchemes: []
+		style: "ink",
+		fontSize: 14,
+		textColor: null,
+		accentColor: null,
+		background: null
 	};
 }
-/** 按当前选择解析主题方案，无效引用始终回退到内置默认主题。 */
-function resolveThemeScheme(preferences) {
-	return BUILT_IN_THEME_SCHEMES.find((scheme) => scheme.id === preferences.activeSchemeId) ?? preferences.customSchemes.find((scheme) => scheme.id === preferences.activeSchemeId) ?? DEFAULT_THEME_SCHEME;
+/** 根据当前明暗模式提供应用不允许自定义的基础语义颜色。 */
+function resolveThemeBaseColors(isDark) {
+	return isDark ? DARK_BASE_COLORS : LIGHT_BASE_COLORS;
 }
 //#endregion
 //#region node_modules/.pnpm/date-fns@4.4.0/node_modules/date-fns/constants.js
@@ -5575,8 +5480,9 @@ var IPC_CHANNELS = {
 	applicationAppearanceCapabilitiesChanged: "application:appearance-capabilities:changed",
 	applicationDataRestored: "application:data-restored",
 	applicationMenuAction: "application:menu-action",
-	themeExport: "application:theme:export",
-	themeImportSelect: "application:theme:import:select",
+	themeBackgroundSelect: "application:theme:background:select",
+	themeBackgroundGet: "application:theme:background:get",
+	themeBackgroundRemove: "application:theme:background:remove",
 	dataSafetyStatus: "data-safety:status",
 	backupExport: "data-safety:backup:export",
 	backupSelectRestore: "data-safety:backup:select-restore",
@@ -5634,15 +5540,15 @@ var IPC_CHANNELS = {
 */
 var selectionIdSchema = string().uuid();
 var itemIdSchema = string().uuid();
-function getParentWindow$1(event) {
+function getParentWindow(event) {
 	return BrowserWindow.fromWebContents(event.sender) ?? void 0;
 }
-async function showSaveDialog$1(event, options) {
-	const parentWindow = getParentWindow$1(event);
+async function showSaveDialog(event, options) {
+	const parentWindow = getParentWindow(event);
 	return parentWindow ? dialog.showSaveDialog(parentWindow, options) : dialog.showSaveDialog(options);
 }
-async function showOpenDialog$1(event, options) {
-	const parentWindow = getParentWindow$1(event);
+async function showOpenDialog(event, options) {
+	const parentWindow = getParentWindow(event);
 	return parentWindow ? dialog.showOpenDialog(parentWindow, options) : dialog.showOpenDialog(options);
 }
 function createErrorResult(error, fallbackMessage) {
@@ -5661,7 +5567,7 @@ function registerDataSafetyIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.dataSafetyStatus, () => options.dataSafetyService.getStatus());
 	const handleMarkdownExport = async (event, itemId) => {
 		try {
-			const result = await showOpenDialog$1(event, {
+			const result = await showOpenDialog(event, {
 				title: itemId ? "导出当前 Markdown 条目" : "批量导出 Markdown 条目",
 				buttonLabel: "选择导出目录",
 				properties: ["openDirectory", "createDirectory"]
@@ -5690,7 +5596,7 @@ function registerDataSafetyIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.markdownExportItem, (event, itemId) => handleMarkdownExport(event, itemIdSchema.parse(itemId)));
 	ipcMain.handle(IPC_CHANNELS.backupExport, async (event) => {
 		try {
-			const result = await showSaveDialog$1(event, {
+			const result = await showSaveDialog(event, {
 				title: "导出完整数据备份",
 				defaultPath: path.join(options.dataSafetyService.backupDirectory, `desktop-workspace-backup-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`),
 				filters: [{
@@ -5714,7 +5620,7 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.backupSelectRestore, async (event) => {
 		try {
-			const result = await showOpenDialog$1(event, {
+			const result = await showOpenDialog(event, {
 				title: "选择要恢复的备份",
 				properties: ["openFile"],
 				filters: [{
@@ -5763,7 +5669,7 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.dataDirectoryChoose, async (event) => {
 		try {
-			const result = await showOpenDialog$1(event, {
+			const result = await showOpenDialog(event, {
 				title: "选择应用本地数据目录",
 				buttonLabel: "使用此文件夹",
 				properties: ["openDirectory", "createDirectory"]
@@ -5801,7 +5707,7 @@ function registerDataSafetyIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.diagnosticExport, async (event) => {
 		try {
-			const result = await showSaveDialog$1(event, {
+			const result = await showSaveDialog(event, {
 				title: "导出脱敏诊断日志",
 				defaultPath: path.join(options.dataSafetyService.backupDirectory, `desktop-workspace-diagnostics-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`),
 				filters: [{
@@ -5836,91 +5742,33 @@ function registerDataSafetyIpcHandlers(options) {
 }
 //#endregion
 //#region shared/themeValidation.ts
-/**
-* 主题数据的运行时边界校验。
-* IPC 与本地旧数据读取共用相同字段约束，但由调用方决定失败时拒绝还是回退。
-*/
-var normalizedColorSchema = string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/, "颜色必须使用规范化十六进制格式。");
-var themeVariantSchema = object({
-	colors: object({
-		primary: normalizedColorSchema,
-		success: normalizedColorSchema,
-		warning: normalizedColorSchema,
-		warningSurface: normalizedColorSchema,
-		warningBorder: normalizedColorSchema,
-		error: normalizedColorSchema,
-		info: normalizedColorSchema,
-		onAccent: normalizedColorSchema,
-		canvas: normalizedColorSchema,
-		surface: normalizedColorSchema,
-		surfaceMuted: normalizedColorSchema,
-		surfaceElevated: normalizedColorSchema,
-		surfaceDisabled: normalizedColorSchema,
-		text: normalizedColorSchema,
-		textSecondary: normalizedColorSchema,
-		textTertiary: normalizedColorSchema,
-		textDisabled: normalizedColorSchema,
-		border: normalizedColorSchema,
-		borderSecondary: normalizedColorSchema,
-		hover: normalizedColorSchema,
-		selected: normalizedColorSchema,
-		focus: normalizedColorSchema,
-		overlay: normalizedColorSchema,
-		highlight: normalizedColorSchema,
-		favorite: normalizedColorSchema,
-		translucentChrome: normalizedColorSchema,
-		translucentPanel: normalizedColorSchema,
-		translucentSurface: normalizedColorSchema,
-		glassBorder: normalizedColorSchema,
-		glassHighlight: normalizedColorSchema
-	}).strict(),
-	shape: object({
-		borderRadius: number().int().min(0).max(16),
-		fontSize: number().int().min(13).max(17),
-		density: _enum(["comfortable", "compact"])
-	}).strict(),
-	effects: object({
-		shadow: _enum([
-			"none",
-			"soft",
-			"strong"
-		]),
-		motion: boolean()
-	}).strict()
-}).strict();
-var themeSchemeBaseSchema = object({
-	schemaVersion: literal(1),
-	id: string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
-	name: string().trim().min(1).max(32),
-	light: themeVariantSchema,
-	dark: themeVariantSchema
-}).strict();
-var customThemeSchemeSchema = themeSchemeBaseSchema.extend({ isBuiltIn: literal(false) });
-var themeSchemeSchema = themeSchemeBaseSchema.extend({ isBuiltIn: boolean() });
-var themeExportFileSchema = object({
-	format: literal(THEME_EXPORT_FORMAT),
-	schemaVersion: literal(1),
-	scheme: themeSchemeSchema
-}).strict();
+/** 主题偏好的运行时边界校验。 */
+var colorSchema = string().regex(/^#[0-9a-f]{6}$/i, "颜色必须使用十六进制格式。");
 var themePreferencesSchema = object({
 	appearanceMode: _enum([
 		"system",
 		"light",
 		"dark"
 	]),
-	activeSchemeId: string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
-	customSchemes: array(customThemeSchemeSchema).max(20)
-}).strict().superRefine((preferences, context) => {
-	const customIds = /* @__PURE__ */ new Set();
-	for (const scheme of preferences.customSchemes) {
-		if (customIds.has(scheme.id)) context.addIssue({
-			code: "custom",
-			message: "自定义主题 ID 不能重复。",
-			path: ["customSchemes"]
-		});
-		customIds.add(scheme.id);
-	}
-});
+	style: _enum(["ink", "comic"]),
+	fontSize: number().int().min(12).max(20),
+	textColor: colorSchema.nullable(),
+	accentColor: colorSchema.nullable(),
+	background: object({
+		fileName: string().trim().min(1).max(120),
+		mime: _enum([
+			"image/jpeg",
+			"image/png",
+			"image/webp",
+			"image/gif"
+		]),
+		updatedAt: number().int().positive()
+	}).nullable()
+}).strict();
+function normalizeThemePreferences(value) {
+	const parsed = themePreferencesSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
+}
 //#endregion
 //#region electron/main/ipc/registerIpcHandlers.ts
 /**
@@ -6172,146 +6020,85 @@ function registerIpcHandlers(options) {
 }
 //#endregion
 //#region electron/main/ipc/registerThemeIpcHandlers.ts
-/**
-* 主题文件 IPC 边界。
-* 文件路径和原始内容只停留在主进程，渲染进程仅接收严格校验后的主题预览。
-*/
-var THEME_COVERAGE = [
-	"浅色与深色语义颜色",
-	"圆角与基础字号",
-	"界面密度与阴影",
-	"界面动效偏好"
-];
-function getParentWindow(event) {
+/** 主题背景 IPC 边界，文件路径只停留在主进程。 */
+function detectMime(bytes) {
+	if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
+	if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+	if (String.fromCharCode(...bytes.slice(0, 6)) === "GIF87a" || String.fromCharCode(...bytes.slice(0, 6)) === "GIF89a") return "image/gif";
+	if (String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+	return null;
+}
+function parent(event) {
 	return BrowserWindow.fromWebContents(event.sender) ?? void 0;
 }
-async function showSaveDialog(event, options) {
-	const parentWindow = getParentWindow(event);
-	return parentWindow ? dialog.showSaveDialog(parentWindow, options) : dialog.showSaveDialog(options);
-}
-async function showOpenDialog(event, options) {
-	const parentWindow = getParentWindow(event);
-	return parentWindow ? dialog.showOpenDialog(parentWindow, options) : dialog.showOpenDialog(options);
-}
-function createExportFile(scheme) {
-	const parsedScheme = themeSchemeSchema.safeParse(scheme);
-	if (!parsedScheme.success) return void 0;
-	return {
-		format: THEME_EXPORT_FORMAT,
-		schemaVersion: 1,
-		scheme: parsedScheme.data
-	};
-}
-function createSafeFileName(name) {
-	return `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "").trim() || "desktop-workspace-theme"}.json`;
-}
-function isRecord$1(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-async function exportTheme(event, scheme) {
-	const exportFile = createExportFile(scheme);
-	if (!exportFile) return {
-		status: "error",
-		code: "INVALID_THEME_FILE",
-		message: "当前主题数据不完整，无法导出。"
-	};
-	const result = await showSaveDialog(event, {
-		title: "导出主题",
-		buttonLabel: "导出",
-		defaultPath: createSafeFileName(exportFile.scheme.name),
-		filters: [{
-			name: "Desktop Workspace 主题",
-			extensions: ["json"]
-		}]
+function registerThemeIpcHandlers(options) {
+	ipcMain.handle(IPC_CHANNELS.themeBackgroundSelect, async (event) => {
+		const result = parent(event) ? await dialog.showOpenDialog(parent(event), {
+			title: "选择背景图",
+			properties: ["openFile"],
+			filters: [{
+				name: "图片",
+				extensions: [
+					"jpg",
+					"jpeg",
+					"png",
+					"webp",
+					"gif"
+				]
+			}]
+		}) : await dialog.showOpenDialog({
+			title: "选择背景图",
+			properties: ["openFile"],
+			filters: [{
+				name: "图片",
+				extensions: [
+					"jpg",
+					"jpeg",
+					"png",
+					"webp",
+					"gif"
+				]
+			}]
+		});
+		const filePath = result.filePaths[0];
+		if (result.canceled || !filePath) return {
+			status: "cancelled",
+			message: "已取消选择背景图。"
+		};
+		try {
+			const file = await stat(filePath);
+			if (!file.isFile() || file.size > 10485760) return {
+				status: "error",
+				message: "背景图无效或超过 10 MB。"
+			};
+			const bytes = await readFile(filePath);
+			const mime = detectMime(bytes);
+			if (!mime) return {
+				status: "error",
+				message: "仅支持 JPEG、PNG、WebP 或 GIF 图片。"
+			};
+			const background = options.settingsService.saveThemeBackground(filePath.split(/[\\/]/).pop() || "background", mime, bytes);
+			const snapshot = options.getSettingsSnapshot();
+			options.windowManager.broadcastSettingsChanged(snapshot);
+			return {
+				status: "success",
+				message: "背景图已更新。",
+				data: background
+			};
+		} catch {
+			return {
+				status: "error",
+				message: "无法读取背景图，请重新选择。"
+			};
+		}
 	});
-	if (result.canceled || !result.filePath) return {
-		status: "cancelled",
-		message: "已取消主题导出。"
-	};
-	try {
-		const serialized = `${JSON.stringify(exportFile, null, 2)}\n`;
-		await writeFile(result.filePath, serialized, "utf8");
-		return {
-			status: "success",
-			message: "主题文件已导出。",
-			data: void 0
-		};
-	} catch {
-		return {
-			status: "error",
-			code: "THEME_FILE_WRITE_FAILED",
-			message: "主题文件写入失败，请检查目标位置后重试。"
-		};
-	}
-}
-async function selectThemeImport(event) {
-	const result = await showOpenDialog(event, {
-		title: "导入主题",
-		buttonLabel: "选择主题",
-		properties: ["openFile"],
-		filters: [{
-			name: "Desktop Workspace 主题",
-			extensions: ["json"]
-		}]
+	ipcMain.handle(IPC_CHANNELS.themeBackgroundGet, (_event, updatedAt) => typeof updatedAt === "number" ? options.settingsService.getThemeBackground(updatedAt) : null);
+	ipcMain.handle(IPC_CHANNELS.themeBackgroundRemove, () => {
+		options.settingsService.removeThemeBackground();
+		const snapshot = options.getSettingsSnapshot();
+		options.windowManager.broadcastSettingsChanged(snapshot);
+		return snapshot;
 	});
-	const sourcePath = result.filePaths[0];
-	if (result.canceled || !sourcePath) return {
-		status: "cancelled",
-		message: "已取消主题导入。"
-	};
-	try {
-		const fileStats = await stat(sourcePath);
-		if (!fileStats.isFile() || fileStats.size > 262144) return {
-			status: "error",
-			code: "THEME_FILE_TOO_LARGE",
-			message: "主题文件无效或超过 256 KB，未修改当前设置。"
-		};
-		const source = await readFile(sourcePath);
-		if (source.byteLength > 262144) return {
-			status: "error",
-			code: "THEME_FILE_TOO_LARGE",
-			message: "主题文件超过 256 KB，未修改当前设置。"
-		};
-		const candidate = JSON.parse(source.toString("utf8"));
-		if (isRecord$1(candidate) && typeof candidate.schemaVersion === "number" && candidate.schemaVersion !== 1) return {
-			status: "error",
-			code: "UNSUPPORTED_THEME_VERSION",
-			message: "暂不支持此主题文件版本，未修改当前设置。"
-		};
-		const parsed = themeExportFileSchema.safeParse(candidate);
-		if (!parsed.success) return {
-			status: "error",
-			code: "INVALID_THEME_FILE",
-			message: "主题文件结构或字段不符合要求，未修改当前设置。"
-		};
-		return {
-			status: "success",
-			message: "主题文件已验证。",
-			data: {
-				...parsed.data,
-				scheme: {
-					...parsed.data.scheme,
-					isBuiltIn: false
-				},
-				coverage: THEME_COVERAGE
-			}
-		};
-	} catch (error) {
-		if (error instanceof SyntaxError) return {
-			status: "error",
-			code: "INVALID_THEME_FILE",
-			message: "主题文件不是有效的 JSON，未修改当前设置。"
-		};
-		return {
-			status: "error",
-			code: "THEME_FILE_READ_FAILED",
-			message: "无法读取主题文件，未修改当前设置。"
-		};
-	}
-}
-function registerThemeIpcHandlers() {
-	ipcMain.handle(IPC_CHANNELS.themeExport, exportTheme);
-	ipcMain.handle(IPC_CHANNELS.themeImportSelect, selectThemeImport);
 }
 //#endregion
 //#region electron/main/logging/localLogger.ts
@@ -7563,13 +7350,10 @@ var SettingRepository = class {
 		}
 	}
 	set(key, value) {
-		this.database.prepare(`
-        INSERT INTO settings (key, value_json, updated_at)
-        VALUES (?, ?, ?)
-        ON CONFLICT(key) DO UPDATE SET
-          value_json = excluded.value_json,
-          updated_at = excluded.updated_at
-      `).run(key, JSON.stringify(value), (/* @__PURE__ */ new Date()).toISOString());
+		this.database.prepare("INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at").run(key, JSON.stringify(value), (/* @__PURE__ */ new Date()).toISOString());
+	}
+	delete(key) {
+		this.database.prepare("DELETE FROM settings WHERE key = ?").run(key);
 	}
 };
 //#endregion
@@ -7697,44 +7481,54 @@ var ReminderScheduler = class {
 };
 //#endregion
 //#region electron/main/services/applicationSettingsService.ts
-/**
-* 类型化应用设置服务。
-* 负责设置默认值、持久化与全局快捷键注册，其他模块不直接使用设置键。
-*/
-var SETTING_KEYS = {
+/** 负责设置持久化与快捷键注册，主题背景二进制单独保存。 */
+var KEYS = {
 	application: "application",
-	mainWindow: "main-window",
-	quickCaptureDraft: "quick-capture-draft",
-	closeToTrayHintShown: "close-to-tray-hint-shown"
+	background: "theme-background",
+	main: "main-window",
+	capture: "quick-capture-draft",
+	closeHint: "close-to-tray-hint-shown"
 };
-var EMPTY_CAPTURE_DRAFT = {
+var EMPTY = {
 	content: "",
 	type: "note",
 	categoryId: null,
 	tagIds: []
 };
-function isRecord(value) {
+function record(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isThemeAppearanceMode(value) {
+function mode(value) {
 	return value === "system" || value === "light" || value === "dark";
 }
-/** 兼容读取旧版 theme 字段，无效主题只回退当前选择，不删除其他有效设置。 */
-function readThemePreferences(stored) {
-	const legacyMode = isThemeAppearanceMode(stored.theme) ? stored.theme : "system";
-	const parsedPreferences = themePreferencesSchema.safeParse(stored.themePreferences);
-	if (!parsedPreferences.success) return createDefaultThemePreferences(legacyMode);
-	const preferences = parsedPreferences.data;
-	return (/* @__PURE__ */ new Set([...BUILT_IN_THEME_SCHEMES.map((scheme) => scheme.id), ...preferences.customSchemes.map((scheme) => scheme.id)])).has(preferences.activeSchemeId) ? preferences : {
-		...preferences,
-		activeSchemeId: DEFAULT_THEME_SCHEME_ID
+function legacyTheme(value) {
+	const parsed = normalizeThemePreferences(value.themePreferences);
+	if (parsed) return parsed;
+	const preferences = record(value.themePreferences) ? value.themePreferences : null;
+	const appearanceMode = preferences && mode(preferences.appearanceMode) ? preferences.appearanceMode : mode(value.theme) ? value.theme : "system";
+	const active = (Array.isArray(preferences?.customSchemes) ? preferences.customSchemes : []).find((scheme) => record(scheme) && scheme.id === preferences?.activeSchemeId);
+	const variant = record(active) && record(active[appearanceMode === "dark" ? "dark" : "light"]) ? active[appearanceMode === "dark" ? "dark" : "light"] : null;
+	const colors = record(variant?.colors) ? variant.colors : null;
+	const shape = record(variant?.shape) ? variant.shape : null;
+	return {
+		...createDefaultThemePreferences(appearanceMode),
+		fontSize: typeof shape?.fontSize === "number" ? Math.min(20, Math.max(12, shape.fontSize)) : 14,
+		textColor: typeof colors?.text === "string" && /^#[0-9a-f]{6}$/i.test(colors.text) ? colors.text : null,
+		accentColor: typeof colors?.primary === "string" && /^#[0-9a-f]{6}$/i.test(colors.primary) ? colors.primary : null
 	};
 }
-/** 持久化前再次确认主题引用有效，避免非 IPC 调用写入悬空方案。 */
-function validateThemePreferences(preferences) {
-	const parsedPreferences = themePreferencesSchema.parse(preferences);
-	if (!(/* @__PURE__ */ new Set([...BUILT_IN_THEME_SCHEMES.map((scheme) => scheme.id), ...parsedPreferences.customSchemes.map((scheme) => scheme.id)])).has(parsedPreferences.activeSchemeId)) throw new Error("当前主题方案不存在，请重新选择。");
-	return parsedPreferences;
+function storedBackground(value) {
+	if (!record(value) || typeof value.data !== "string" || !Number.isInteger(value.updatedAt) || ![
+		"image/jpeg",
+		"image/png",
+		"image/webp",
+		"image/gif"
+	].includes(String(value.mime))) return null;
+	return {
+		mime: value.mime,
+		data: value.data,
+		updatedAt: value.updatedAt
+	};
 }
 var ApplicationSettingsService = class {
 	repository;
@@ -7764,7 +7558,6 @@ var ApplicationSettingsService = class {
 		this.activeShortcut = "";
 	}
 	getApplicationSettings() {
-		const stored = this.repository.get(SETTING_KEYS.application);
 		const defaults = {
 			themePreferences: createDefaultThemePreferences(),
 			translucentSidebar: false,
@@ -7777,64 +7570,98 @@ var ApplicationSettingsService = class {
 			automaticBackupFrequency: null,
 			automaticBackupRetention: null
 		};
-		if (!isRecord(stored)) return defaults;
+		const stored = this.repository.get(KEYS.application);
+		if (!record(stored)) return defaults;
 		return {
-			themePreferences: readThemePreferences(stored),
+			themePreferences: legacyTheme(stored),
 			translucentSidebar: typeof stored.translucentSidebar === "boolean" ? stored.translucentSidebar : defaults.translucentSidebar,
 			quickCaptureShortcut: typeof stored.quickCaptureShortcut === "string" && stored.quickCaptureShortcut.trim() ? stored.quickCaptureShortcut : defaults.quickCaptureShortcut,
-			closeBehavior: stored.closeBehavior === "tray" || stored.closeBehavior === "quit" ? stored.closeBehavior : defaults.closeBehavior,
+			closeBehavior: stored.closeBehavior === "quit" || stored.closeBehavior === "tray" ? stored.closeBehavior : defaults.closeBehavior,
 			confirmBeforeClose: typeof stored.confirmBeforeClose === "boolean" ? stored.confirmBeforeClose : defaults.confirmBeforeClose,
 			notificationSound: typeof stored.notificationSound === "boolean" ? stored.notificationSound : defaults.notificationSound,
-			missedReminderPolicy: stored.missedReminderPolicy === "last-24-hours" || stored.missedReminderPolicy === "all" || stored.missedReminderPolicy === "ignore" ? stored.missedReminderPolicy : defaults.missedReminderPolicy,
-			automaticBackupEnabled: typeof stored.automaticBackupEnabled === "boolean" ? stored.automaticBackupEnabled : defaults.automaticBackupEnabled,
-			automaticBackupFrequency: stored.automaticBackupFrequency === "daily" || stored.automaticBackupFrequency === "weekly" || stored.automaticBackupFrequency === "monthly" ? stored.automaticBackupFrequency : defaults.automaticBackupFrequency,
-			automaticBackupRetention: Number.isInteger(stored.automaticBackupRetention) && Number(stored.automaticBackupRetention) >= 1 && Number(stored.automaticBackupRetention) <= 100 ? Number(stored.automaticBackupRetention) : defaults.automaticBackupRetention
+			missedReminderPolicy: stored.missedReminderPolicy === "all" || stored.missedReminderPolicy === "ignore" || stored.missedReminderPolicy === "last-24-hours" ? stored.missedReminderPolicy : defaults.missedReminderPolicy,
+			automaticBackupEnabled: typeof stored.automaticBackupEnabled === "boolean" ? stored.automaticBackupEnabled : false,
+			automaticBackupFrequency: stored.automaticBackupFrequency === "daily" || stored.automaticBackupFrequency === "weekly" || stored.automaticBackupFrequency === "monthly" ? stored.automaticBackupFrequency : null,
+			automaticBackupRetention: Number.isInteger(stored.automaticBackupRetention) && Number(stored.automaticBackupRetention) >= 1 && Number(stored.automaticBackupRetention) <= 100 ? Number(stored.automaticBackupRetention) : null
 		};
 	}
 	updateApplicationSettings(input) {
 		const current = this.getApplicationSettings();
-		const requestedShortcut = input.quickCaptureShortcut?.trim();
-		const nextSettings = {
+		const shortcut = input.quickCaptureShortcut?.trim();
+		const next = {
 			...current,
 			...input,
-			themePreferences: input.themePreferences ? validateThemePreferences(input.themePreferences) : current.themePreferences
+			themePreferences: input.themePreferences ? themePreferencesSchema.parse(input.themePreferences) : current.themePreferences
 		};
-		if (nextSettings.automaticBackupEnabled && (!nextSettings.automaticBackupFrequency || !nextSettings.automaticBackupRetention)) throw new Error("启用自动备份前必须配置频率与保留份数。");
-		if (requestedShortcut) {
-			if (requestedShortcut !== current.quickCaptureShortcut || !this.shortcutStatus.registered) nextSettings.quickCaptureShortcut = this.registerShortcut(requestedShortcut) ? requestedShortcut : current.quickCaptureShortcut;
+		if (next.automaticBackupEnabled && (!next.automaticBackupFrequency || !next.automaticBackupRetention)) throw new Error("启用自动备份前必须配置频率与保留份数。");
+		if (shortcut && (shortcut !== current.quickCaptureShortcut || !this.shortcutStatus.registered)) next.quickCaptureShortcut = this.registerShortcut(shortcut) ? shortcut : current.quickCaptureShortcut;
+		this.repository.set(KEYS.application, next);
+		return next;
+	}
+	getThemeBackground(updatedAt) {
+		const value = storedBackground(this.repository.get(KEYS.background));
+		if (!value || value.updatedAt !== updatedAt) return null;
+		try {
+			return {
+				dataUrl: `data:${value.mime};base64,${value.data}`,
+				updatedAt
+			};
+		} catch {
+			return null;
 		}
-		this.repository.set(SETTING_KEYS.application, nextSettings);
-		return nextSettings;
+	}
+	saveThemeBackground(fileName, mime, bytes) {
+		const updatedAt = Date.now();
+		const background = {
+			fileName,
+			mime,
+			updatedAt
+		};
+		this.repository.set(KEYS.background, {
+			mime,
+			data: Buffer.from(bytes).toString("base64"),
+			updatedAt
+		});
+		this.updateApplicationSettings({ themePreferences: {
+			...this.getApplicationSettings().themePreferences,
+			background
+		} });
+		return background;
+	}
+	removeThemeBackground() {
+		this.repository.delete(KEYS.background);
+		this.updateApplicationSettings({ themePreferences: {
+			...this.getApplicationSettings().themePreferences,
+			background: null
+		} });
 	}
 	getShortcutStatus() {
 		return { ...this.shortcutStatus };
 	}
 	getMainWindowState() {
-		const stored = this.repository.get(SETTING_KEYS.mainWindow);
-		if (!isRecord(stored) || !Number.isInteger(stored.x) || !Number.isInteger(stored.y) || !Number.isInteger(stored.width) || !Number.isInteger(stored.height) || typeof stored.isMaximized !== "boolean") return null;
-		return stored;
+		const value = this.repository.get(KEYS.main);
+		return record(value) && Number.isInteger(value.x) && Number.isInteger(value.y) && Number.isInteger(value.width) && Number.isInteger(value.height) && typeof value.isMaximized === "boolean" ? value : null;
 	}
 	saveMainWindowState(state) {
-		this.repository.set(SETTING_KEYS.mainWindow, state);
+		this.repository.set(KEYS.main, state);
 	}
 	getQuickCaptureDraft() {
-		const stored = this.repository.get(SETTING_KEYS.quickCaptureDraft);
-		if (!isRecord(stored)) return { ...EMPTY_CAPTURE_DRAFT };
-		return {
-			content: typeof stored.content === "string" ? stored.content : "",
-			type: stored.type === "todo" ? "todo" : "note",
-			categoryId: typeof stored.categoryId === "string" ? stored.categoryId : null,
-			tagIds: Array.isArray(stored.tagIds) ? stored.tagIds.filter((tagId) => typeof tagId === "string") : []
-		};
+		const value = this.repository.get(KEYS.capture);
+		return record(value) ? {
+			content: typeof value.content === "string" ? value.content : "",
+			type: value.type === "todo" ? "todo" : "note",
+			categoryId: typeof value.categoryId === "string" ? value.categoryId : null,
+			tagIds: Array.isArray(value.tagIds) ? value.tagIds.filter((id) => typeof id === "string") : []
+		} : { ...EMPTY };
 	}
 	saveQuickCaptureDraft(draft) {
-		this.repository.set(SETTING_KEYS.quickCaptureDraft, draft);
+		this.repository.set(KEYS.capture, draft);
 	}
 	hasShownCloseToTrayHint() {
-		return this.repository.get(SETTING_KEYS.closeToTrayHintShown) === true;
+		return this.repository.get(KEYS.closeHint) === true;
 	}
 	markCloseToTrayHintShown() {
-		this.repository.set(SETTING_KEYS.closeToTrayHintShown, true);
+		this.repository.set(KEYS.closeHint, true);
 	}
 	registerShortcut(accelerator) {
 		if (accelerator === this.activeShortcut && globalShortcut.isRegistered(accelerator)) {
@@ -7843,10 +7670,6 @@ var ApplicationSettingsService = class {
 				registered: true,
 				errorMessage: ""
 			};
-			this.logger?.info("shortcut.registration.completed", {
-				accelerator,
-				reused: true
-			});
 			return true;
 		}
 		try {
@@ -7856,7 +7679,6 @@ var ApplicationSettingsService = class {
 					registered: false,
 					errorMessage: "快捷键已被其他应用占用，请更换后重试。"
 				};
-				this.logger?.warn("shortcut.registration.conflict", { accelerator });
 				return false;
 			}
 			if (this.activeShortcut) globalShortcut.unregister(this.activeShortcut);
@@ -7866,10 +7688,6 @@ var ApplicationSettingsService = class {
 				registered: true,
 				errorMessage: ""
 			};
-			this.logger?.info("shortcut.registration.completed", {
-				accelerator,
-				reused: false
-			});
 			return true;
 		} catch (error) {
 			this.shortcutStatus = {
@@ -22989,163 +22807,6 @@ var ApplicationUpdateService = class {
 	}
 };
 //#endregion
-//#region shared/themeAccessibility.ts
-var CONTRAST_CHECKS = [
-	{
-		key: "text-on-canvas",
-		label: "正文与页面背景",
-		foreground: "text",
-		background: "canvas",
-		minimumRatio: 4.5,
-		severity: "critical"
-	},
-	{
-		key: "text-on-surface",
-		label: "正文与内容表面",
-		foreground: "text",
-		background: "surface",
-		minimumRatio: 4.5,
-		severity: "critical"
-	},
-	{
-		key: "focus-on-canvas",
-		label: "焦点轮廓与页面背景",
-		foreground: "focus",
-		background: "canvas",
-		minimumRatio: 3,
-		severity: "critical"
-	},
-	{
-		key: "focus-on-surface",
-		label: "焦点轮廓与内容表面",
-		foreground: "focus",
-		background: "surface",
-		minimumRatio: 3,
-		severity: "critical"
-	},
-	{
-		key: "secondary-text",
-		label: "辅助文字与内容表面",
-		foreground: "textSecondary",
-		background: "surface",
-		minimumRatio: 4.5,
-		severity: "warning"
-	},
-	{
-		key: "accent-text",
-		label: "强调色文字与品牌色",
-		foreground: "onAccent",
-		background: "primary",
-		minimumRatio: 4.5,
-		severity: "warning"
-	},
-	{
-		key: "success-status",
-		label: "成功状态与内容表面",
-		foreground: "success",
-		background: "surface",
-		minimumRatio: 3,
-		severity: "warning"
-	},
-	{
-		key: "warning-status",
-		label: "警告状态与内容表面",
-		foreground: "warning",
-		background: "surface",
-		minimumRatio: 3,
-		severity: "warning"
-	},
-	{
-		key: "error-status",
-		label: "错误状态与内容表面",
-		foreground: "error",
-		background: "surface",
-		minimumRatio: 3,
-		severity: "warning"
-	},
-	{
-		key: "info-status",
-		label: "信息状态与内容表面",
-		foreground: "info",
-		background: "surface",
-		minimumRatio: 3,
-		severity: "warning"
-	}
-];
-function parseHexColor(color) {
-	return {
-		red: Number.parseInt(color.slice(1, 3), 16),
-		green: Number.parseInt(color.slice(3, 5), 16),
-		blue: Number.parseInt(color.slice(5, 7), 16),
-		alpha: color.length === 9 ? Number.parseInt(color.slice(7, 9), 16) / 255 : 1
-	};
-}
-function compositeColor(foreground, background) {
-	const alpha = foreground.alpha + background.alpha * (1 - foreground.alpha);
-	if (alpha === 0) return {
-		red: 0,
-		green: 0,
-		blue: 0,
-		alpha: 0
-	};
-	return {
-		red: (foreground.red * foreground.alpha + background.red * background.alpha * (1 - foreground.alpha)) / alpha,
-		green: (foreground.green * foreground.alpha + background.green * background.alpha * (1 - foreground.alpha)) / alpha,
-		blue: (foreground.blue * foreground.alpha + background.blue * background.alpha * (1 - foreground.alpha)) / alpha,
-		alpha
-	};
-}
-function resolveOpaqueColor(color, baseColor) {
-	return compositeColor(parseHexColor(color), baseColor);
-}
-function resolveLuminance(color) {
-	const normalizeChannel = (channel) => {
-		const normalized = channel / 255;
-		return normalized <= .04045 ? normalized / 12.92 : ((normalized + .055) / 1.055) ** 2.4;
-	};
-	return .2126 * normalizeChannel(color.red) + .7152 * normalizeChannel(color.green) + .0722 * normalizeChannel(color.blue);
-}
-function calculateContrastRatio(foreground, background, variantMode) {
-	const opaqueBackground = resolveOpaqueColor(background, variantMode === "dark" ? {
-		red: 0,
-		green: 0,
-		blue: 0,
-		alpha: 1
-	} : {
-		red: 255,
-		green: 255,
-		blue: 255,
-		alpha: 1
-	});
-	const foregroundLuminance = resolveLuminance(resolveOpaqueColor(foreground, opaqueBackground));
-	const backgroundLuminance = resolveLuminance(opaqueBackground);
-	const lighter = Math.max(foregroundLuminance, backgroundLuminance);
-	const darker = Math.min(foregroundLuminance, backgroundLuminance);
-	return (lighter + .05) / (darker + .05);
-}
-function auditThemeVariantContrast(variant, variantMode) {
-	return CONTRAST_CHECKS.flatMap((check) => {
-		const ratio = calculateContrastRatio(variant.colors[check.foreground], variant.colors[check.background], variantMode);
-		if (ratio >= check.minimumRatio) return [];
-		const roundedRatio = Number(ratio.toFixed(2));
-		return [{
-			variantMode,
-			severity: check.severity,
-			key: check.key,
-			label: check.label,
-			ratio: roundedRatio,
-			minimumRatio: check.minimumRatio,
-			message: `${check.label}对比度为 ${roundedRatio}:1，建议至少 ${check.minimumRatio}:1。`
-		}];
-	});
-}
-/**
-* 旧设置或异常主题即使绕过编辑器，也不能让正文和恢复入口失去可读性。
-*/
-function resolveSafeThemeVariant(variant, fallback, variantMode) {
-	return auditThemeVariantContrast(variant, variantMode).some((issue) => issue.severity === "critical") ? fallback : variant;
-}
-//#endregion
 //#region electron/main/app/icon.ts
 /**
 * 应用图标路径解析。
@@ -23608,9 +23269,7 @@ var WindowManager = class {
 	}
 	resolveApplicationBackgroundColor(role) {
 		const preferences = this.settingsService.getApplicationSettings().themePreferences;
-		const scheme = resolveThemeScheme(preferences);
-		const variantMode = preferences.appearanceMode === "dark" || preferences.appearanceMode === "system" && nativeTheme.shouldUseDarkColors ? "dark" : "light";
-		return resolveSafeThemeVariant(scheme[variantMode], DEFAULT_THEME_SCHEME[variantMode], variantMode).colors[role];
+		return resolveThemeBaseColors(preferences.appearanceMode === "dark" || preferences.appearanceMode === "system" && nativeTheme.shouldUseDarkColors)[role];
 	}
 	applyQuickCaptureBackground() {
 		const quickCaptureWindow = this.quickCaptureWindow;
@@ -23953,7 +23612,11 @@ function startDesktopApplication() {
 			windowManager,
 			getSettingsSnapshot
 		});
-		registerThemeIpcHandlers();
+		registerThemeIpcHandlers({
+			settingsService,
+			windowManager,
+			getSettingsSnapshot
+		});
 		registerDataSafetyIpcHandlers({
 			dataSafetyService,
 			dataDirectoryService,

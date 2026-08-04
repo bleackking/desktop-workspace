@@ -1,13 +1,5 @@
 <template>
   <div class="data-safety-settings">
-    <Alert
-      v-if="operationNotice"
-      :type="operationNotice.type"
-      show-icon
-      :title="operationNotice.message"
-      closable
-      @close="operationNotice = undefined"
-    />
 
     <section class="data-card automatic-backup-card">
       <div class="card-copy">
@@ -136,6 +128,7 @@
     </section>
 
     <Alert
+      class="privacy-alert"
       type="info"
       show-icon
       title="隐私说明"
@@ -219,7 +212,7 @@ import type { AutomaticBackupFrequency, UpdateApplicationSettingsInput } from '@
 import { useApplicationStore } from '@/stores/application'
 
 type OperationNotice = {
-  type: 'success' | 'info' | 'warning' | 'error'
+  type: 'info' | 'warning' | 'error'
   message: string
 }
 
@@ -256,9 +249,13 @@ function formatDateTime(value: string | null | undefined, emptyText = '尚无自
 }
 
 function showOperationResult(result: DataOperationResult<unknown>) {
+  if (result.status === 'success') {
+    operationNotice.value = undefined
+    return
+  }
+
   operationNotice.value = {
-    type:
-      result.status === 'success' ? 'success' : result.status === 'cancelled' ? 'info' : 'error',
+    type: result.status === 'cancelled' ? 'info' : 'error',
     message: result.message,
   }
 }
@@ -473,6 +470,10 @@ onMounted(loadStatus)
   font-size: 12px;
 }
 
+.privacy-alert {
+  margin-top: 16px;
+}
+
 .restore-confirmation {
   display: grid;
   gap: 18px;
@@ -516,3 +517,4 @@ onMounted(loadStatus)
   }
 }
 </style>
+
