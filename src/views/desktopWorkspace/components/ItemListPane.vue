@@ -53,9 +53,8 @@
     </section>
     <div v-if="isLoading" class="loading-state">正在加载本地条目…</div>
     <div v-else-if="!items.length" class="empty-state">
-      <Empty description="还没有匹配的条目"
-        ><template #description>记下一件事，开始你的工作台。</template></Empty
-      >
+      <img class="empty-state-image" :src="emptyListIllustration" alt="" />
+      <p class="empty-state-description">记下一件事，开始你的工作台。</p>
     </div>
     <div v-else v-subtle-scrollbar class="item-list dw-scrollable">
       <Button
@@ -113,9 +112,10 @@
 /** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
 import { PlusOutlined } from '@antdv-next/icons'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Button, Empty, Input } from 'antdv-next'
+import { Button, Input } from 'antdv-next'
 import type { ItemSummary } from '@shared/items'
 import type { ReminderAgendaEntry } from '@shared/reminders'
+import emptyListIllustration from '@/assets/images/empty_01.svg'
 
 const props = defineProps<{
   items: ItemSummary[]
@@ -395,6 +395,18 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   min-height: 250px;
   place-items: center;
   color: var(--dw-color-text-tertiary);
+}
+.empty-state {
+  align-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.empty-state-image {
+  width: min(100%, 90px);
+  height: auto;
+}
+.empty-state-description {
+  margin: 0;
 }
 @media (max-width: 1040px) {
   .list-pane {

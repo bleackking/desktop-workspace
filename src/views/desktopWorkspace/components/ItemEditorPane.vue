@@ -192,7 +192,8 @@
       </footer>
     </div>
     <div v-else class="empty-editor">
-      <Empty description="选择一条记录开始编辑" />
+      <img class="empty-editor-image" :src="emptyEditorIllustration" alt="" />
+      <p class="empty-editor-description">选择一条记录开始编辑</p>
     </div>
   </aside>
 </template>
@@ -209,9 +210,10 @@ import {
 } from '@antdv-next/icons'
 import type { Dayjs } from 'dayjs'
 import { computed, nextTick, ref, watch } from 'vue'
-import { Button, DatePicker, Dropdown, Empty, Input, Segmented, Select } from 'antdv-next'
+import { Button, DatePicker, Dropdown, Input, Segmented, Select } from 'antdv-next'
 import type { Category, ItemDetail, Tag, UpdateItemInput } from '@shared/items'
 import type { SaveState } from '@/composables/useItemAutoSave'
+import emptyEditorIllustration from '@/assets/images/empty_02.svg'
 import ReminderConfirmPanel from './ReminderConfirmPanel.vue'
 import { isSafeExternalUrl, renderMarkdown } from '@/utils/markdown'
 
@@ -714,6 +716,19 @@ function handleDueAt(value: DatePickerValue) {
   display: grid;
   height: 100%;
   place-items: center;
+}
+.empty-editor {
+  align-content: center;
+  gap: 16px;
+  text-align: center;
+}
+.empty-editor-image {
+  width: min(100%, 130px);
+  height: auto;
+}
+.empty-editor-description {
+  margin: 0;
+  color: var(--dw-color-text-tertiary);
 }
 
 @media (max-width: 1280px) {
