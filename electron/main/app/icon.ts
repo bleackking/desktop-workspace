@@ -1,6 +1,6 @@
 /**
  * 应用图标路径解析。
- * 开发环境从 public 目录读取，打包后从渲染产物目录读取。
+ * 开发环境从 public 目录读取，打包后从渲染产物目录读取统一的固定色彩图标。
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -15,14 +15,12 @@ function resolvePublicAssetPath(fileName: string) {
   return path.join(__dirname, '../public', fileName)
 }
 
-/** 返回开发与打包环境均可访问的应用图标路径。 */
+/** 返回开发与打包环境均可访问的固定应用图标路径。 */
 export function resolveApplicationIconPath() {
-  return resolvePublicAssetPath('tray-icon.ico')
+  return resolvePublicAssetPath('application-icon.png')
 }
 
-/** macOS 菜单栏使用透明模板图标，其他平台沿用彩色应用图标。 */
+/** 托盘与窗口统一使用同一张固定色彩图标，不随主题切换。 */
 export function resolveTrayIconPath() {
-  return resolvePublicAssetPath(
-    process.platform === 'darwin' ? 'tray-iconTemplate.png' : 'tray-icon.ico',
-  )
+  return resolveApplicationIconPath()
 }

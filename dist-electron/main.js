@@ -22921,7 +22921,7 @@ var ApplicationUpdateService = class {
 //#region electron/main/app/icon.ts
 /**
 * 应用图标路径解析。
-* 开发环境从 public 目录读取，打包后从渲染产物目录读取。
+* 开发环境从 public 目录读取，打包后从渲染产物目录读取统一的固定色彩图标。
 */
 var __filename$1 = fileURLToPath(import.meta.url);
 var __dirname$1 = path.dirname(__filename$1);
@@ -22930,13 +22930,13 @@ function resolvePublicAssetPath(fileName) {
 	if (existsSync(packagedAssetPath)) return packagedAssetPath;
 	return path.join(__dirname$1, "../public", fileName);
 }
-/** 返回开发与打包环境均可访问的应用图标路径。 */
+/** 返回开发与打包环境均可访问的固定应用图标路径。 */
 function resolveApplicationIconPath() {
-	return resolvePublicAssetPath("tray-icon.ico");
+	return resolvePublicAssetPath("application-icon.png");
 }
-/** macOS 菜单栏使用透明模板图标，其他平台沿用彩色应用图标。 */
+/** 托盘与窗口统一使用同一张固定色彩图标，不随主题切换。 */
 function resolveTrayIconPath() {
-	return resolvePublicAssetPath(process.platform === "darwin" ? "tray-iconTemplate.png" : "tray-icon.ico");
+	return resolveApplicationIconPath();
 }
 //#endregion
 //#region electron/main/windows/windowManager.ts
@@ -23630,9 +23630,7 @@ function configureMacOSApplicationMenus(windowManager) {
 * 托盘只负责平台动作分发，业务规则仍由各领域服务负责。
 */
 function createTray(windowManager, quitApplication) {
-	const trayIcon = nativeImage.createFromPath(resolveTrayIconPath());
-	if (process.platform === "darwin") trayIcon.setTemplateImage(true);
-	const tray = new Tray(trayIcon);
+	const tray = new Tray(nativeImage.createFromPath(resolveTrayIconPath()));
 	tray.setToolTip("桌面工作台");
 	tray.setContextMenu(Menu.buildFromTemplate([
 		{

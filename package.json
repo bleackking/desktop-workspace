@@ -35,7 +35,7 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.svg",
+      "icon": "build/icon.png",
       "publish": [
         {
           "provider": "generic",

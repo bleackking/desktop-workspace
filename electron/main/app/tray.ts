@@ -8,7 +8,6 @@ import { resolveTrayIconPath } from './icon'
 
 export function createTray(windowManager: WindowManager, quitApplication: () => void) {
   const trayIcon = nativeImage.createFromPath(resolveTrayIconPath())
-  if (process.platform === 'darwin') trayIcon.setTemplateImage(true)
 
   const tray = new Tray(trayIcon)
   tray.setToolTip('桌面工作台')

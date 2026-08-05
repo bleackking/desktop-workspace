@@ -1,12 +1,7 @@
 <template>
   <header :class="['title-bar', { macos: isMacOS }]">
     <div v-if="!props.hideBrand" class="brand">
-      <span v-if="!props.title" class="brand-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <rect x="4" y="6" width="16" height="13" rx="3" />
-          <path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" />
-        </svg>
-      </span>
+      <img v-if="!props.title" :src="applicationIcon" class="brand-icon" alt="" />
       <span v-if="props.title" class="window-title">{{ props.title }}</span>
       <span v-else class="brand-title" aria-label="桌面工作台，你的专属桌面助手">
         <span class="brand-title-track" aria-hidden="true">
@@ -55,6 +50,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { BorderOutlined, CloseOutlined, MinusOutlined } from '@antdv-next/icons'
 import type { WindowControlAction } from '@shared/ipc'
+import applicationIcon from '@/assets/images/application-icon.png'
 
 const props = defineProps<{
   title?: string
@@ -131,21 +127,16 @@ async function handleWindowControl(action: WindowControlAction) {
   font-weight: 650;
   letter-spacing: 0.2px;
 }
+
 .brand-icon {
-  display: grid;
+  display: block;
   width: 28px;
   height: 28px;
-  place-items: center;
+  flex: 0 0 28px;
+  object-fit: cover;
   border-radius: 7px;
-  color: var(--dw-color-on-accent);
-  background: linear-gradient(135deg, var(--dw-color-primary), var(--dw-color-primary-strong));
-  box-shadow: 0 5px 12px color-mix(in srgb, var(--dw-color-primary) 22%, transparent);
+  box-shadow: 0 5px 12px rgba(29, 84, 229, 0.28);
 }
-.brand-icon svg {
-  width: 17px;
-  height: 17px;
-}
-
 .brand-title {
   display: block;
   width: 210px;
