@@ -2,7 +2,6 @@
   <main class="list-pane">
     <header class="list-header">
       <div>
-        <p class="eyebrow">桌面工作台</p>
         <h1>{{ title }}</h1>
       </div>
       <Button class="create-button" type="primary" aria-label="新建条目" @click="emit('create')">
@@ -180,11 +179,6 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   padding: 0 13px;
   border-radius: 8px;
   font-size: 13px;
-}
-.eyebrow {
-  margin: 0 0 4px;
-  color: var(--dw-color-text-tertiary);
-  font-size: 12px;
 }
 .list-header h1 {
   margin: 0;

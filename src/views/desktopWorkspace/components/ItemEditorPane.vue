@@ -2,17 +2,10 @@
   <aside class="editor-pane">
     <div v-if="item" v-subtle-scrollbar class="editor-content dw-scrollable">
       <header class="editor-toolbar">
-        <Button
-          class="status-pill"
-          :class="saveState"
-          type="text"
-          size="small"
-          :auto-insert-space="false"
-          @click="saveState === 'failed' && emit('retry')"
-        >
+        <span class="status-pill" :class="saveState">
           <span class="status-dot" aria-hidden="true"></span>
           {{ saveText }}
-        </Button>
+        </span>
         <div class="toolbar-actions">
           <Button
             class="toolbar-icon-button"
@@ -228,7 +221,6 @@ const emit = defineEmits<{
   remove: []
   openSticky: []
   createTag: [name: string]
-  retry: []
   reminderCreated: []
 }>()
 type DatePickerValue = string | Dayjs | Dayjs[] | null
@@ -260,7 +252,7 @@ const saveText = computed(
       idle: '等待编辑',
       saving: '保存中…',
       saved: '已自动保存',
-      failed: '保存失败，点击重试',
+      failed: '保存失败',
     })[props.saveState],
 )
 
@@ -400,15 +392,11 @@ function handleDueAt(value: DatePickerValue) {
 
 .status-pill {
   display: inline-flex;
-  height: 28px;
   align-items: center;
   gap: 7px;
-  padding-inline: 4px;
-  border: 0;
-  border-radius: 6px;
   color: var(--dw-color-text-secondary);
-  background: transparent;
   font-size: 12px;
+  line-height: 1;
 }
 
 .status-dot {

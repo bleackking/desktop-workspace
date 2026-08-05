@@ -1,10 +1,6 @@
 <template>
   <div class="workspace-shell" :class="{ 'has-theme-background': themeBackgroundUrl }">
-    <div
-      v-if="themeBackgroundUrl"
-      class="workspace-background"
-      :style="workspaceBackgroundStyle"
-    />
+    <div v-if="themeBackgroundUrl" class="workspace-background" :style="workspaceBackgroundStyle" />
     <AppTitleBar />
     <CloseConfirmationModal />
     <UpdateDialog @install="handleInstallUpdate" />
@@ -47,7 +43,6 @@
           @remove="handleRemove"
           @open-sticky="handleOpenSticky"
           @create-tag="handleCreateTag"
-          @retry="autoSave.retry(itemStore.selectedItemId)"
           @reminder-created="refreshTodayReminders"
         />
       </template>
@@ -308,9 +303,8 @@ onMounted(async () => {
   removeMenuActionListener = window.desktopWorkspace.app.onMenuAction((action) => {
     void handleApplicationMenuAction(action)
   })
-  removeCategoriesChangedListener = window.desktopWorkspace.organization.onCategoriesChanged(
-    handleCategoriesChanged,
-  )
+  removeCategoriesChangedListener =
+    window.desktopWorkspace.organization.onCategoriesChanged(handleCategoriesChanged)
   await itemStore.initialize(buildQuery())
   await refreshTodayReminders()
   if (itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
@@ -352,7 +346,6 @@ onBeforeUnmount(() => {
   opacity: 1;
   pointer-events: none;
 }
-
 
 .workspace-shell > :not(.workspace-background) {
   position: relative;
