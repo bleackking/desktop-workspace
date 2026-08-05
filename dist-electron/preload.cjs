@@ -36,6 +36,7 @@ var IPC_CHANNELS = {
 	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
 	quickCaptureHide: "window:quick-capture:hide",
+	categoryManagerOpen: "window:category-manager:open",
 	quickCaptureDraftGet: "quick-capture:draft:get",
 	quickCaptureDraftSave: "quick-capture:draft:save",
 	stickyOpen: "window:sticky:open",
@@ -209,6 +210,7 @@ var desktopWorkspaceApi = {
 		},
 		openQuickCapture: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
 		hideQuickCapture: () => electron.ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),
+		openCategoryManager: () => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryManagerOpen),
 		openSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),
 		closeSticky: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.stickyClose, itemId)
 	}

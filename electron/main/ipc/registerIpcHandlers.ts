@@ -69,7 +69,9 @@ const createCategorySchema = z
     icon: z.enum(categoryIconNames),
   })
   .strict()
-const reorderCategoriesSchema = z.object({ categoryIds: z.array(idSchema).min(1).max(500) }).strict()
+const reorderCategoriesSchema = z
+  .object({ categoryIds: z.array(idSchema).min(1).max(500) })
+  .strict()
 const createTagSchema = z
   .object({
     name: z.string().trim().min(1).max(50),
@@ -182,7 +184,9 @@ export function registerIpcHandlers(options: {
   )
   ipcMain.handle(IPC_CHANNELS.applicationUpdateStatusGet, () => options.updateService.getStatus())
   ipcMain.handle(IPC_CHANNELS.applicationUpdateCheck, () => options.updateService.checkForUpdates())
-  ipcMain.handle(IPC_CHANNELS.applicationUpdateDownload, () => options.updateService.downloadUpdate())
+  ipcMain.handle(IPC_CHANNELS.applicationUpdateDownload, () =>
+    options.updateService.downloadUpdate(),
+  )
   ipcMain.handle(IPC_CHANNELS.applicationUpdateInstall, () => options.updateService.installUpdate())
   ipcMain.handle(IPC_CHANNELS.externalOpen, (_event, url: unknown) =>
     shell.openExternal(externalUrlSchema.parse(url)),
@@ -195,16 +199,19 @@ export function registerIpcHandlers(options: {
     options.windowManager.broadcastSettingsChanged(snapshot)
     return snapshot
   })
-  ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action: unknown) =>
-    options.windowManager.controlMainWindow(windowControlSchema.parse(action)),
+  ipcMain.handle(IPC_CHANNELS.windowControl, (event, action: unknown) =>
+    options.windowManager.controlWindow(event.sender.id, windowControlSchema.parse(action)),
   )
-  ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, () =>
-    options.windowManager.isMainWindowMaximized(),
+  ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, (event) =>
+    options.windowManager.isWindowMaximized(event.sender.id),
   )
   ipcMain.handle(IPC_CHANNELS.windowAppearanceReady, (event) =>
     options.windowManager.markWindowAppearanceReady(event.sender.id),
   )
   ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture())
+  ipcMain.handle(IPC_CHANNELS.categoryManagerOpen, () =>
+    options.windowManager.openCategoryManager(),
+  )
   ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input: unknown) => {
     const decision = mainWindowCloseDecisionSchema.parse(input)
     if (decision.action !== 'cancel' && decision.doNotAskAgain) {
@@ -241,6 +248,11 @@ export function registerIpcHandlers(options: {
       stickyStateUpdateSchema.parse(input),
     ),
   )
+  /** 分类数量只统计活跃条目，条目归属或状态变化后需同步所有窗口。 */
+  const broadcastCategoryCounts = () => {
+    options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories())
+  }
+
   ipcMain.handle(IPC_CHANNELS.itemList, (_event, query: unknown) =>
     options.itemService.list(itemQuerySchema.parse(query)),
   )
@@ -248,24 +260,33 @@ export function registerIpcHandlers(options: {
     options.itemService.get(idSchema.parse(id)),
   )
   ipcMain.handle(IPC_CHANNELS.itemCreate, (event, input: unknown) => {
-    const item = options.itemService.create(createItemSchema.parse(input))
+    const createInput = createItemSchema.parse(input)
+    const item = options.itemService.create(createInput)
     options.windowManager.broadcastItemChanged(item, event.sender.id)
+    if (item.categoryId) broadcastCategoryCounts()
     return item
   })
   ipcMain.handle(IPC_CHANNELS.itemUpdate, (event, id: unknown, input: unknown) => {
-    const item = options.itemService.update(idSchema.parse(id), updateItemSchema.parse(input))
+    const updateInput = updateItemSchema.parse(input)
+    const item = options.itemService.update(idSchema.parse(id), updateInput)
     options.windowManager.broadcastItemChanged(item, event.sender.id)
+    if (updateInput.categoryId !== undefined || updateInput.status !== undefined) {
+      broadcastCategoryCounts()
+    }
     return item
   })
   ipcMain.handle(IPC_CHANNELS.itemRemove, (event, id: unknown) => {
     const itemId = idSchema.parse(id)
+    const item = options.itemService.get(itemId)
     options.itemService.remove(itemId)
     options.windowManager.closeSticky(itemId)
     options.windowManager.broadcastItemRemoved(itemId, event.sender.id)
+    if (item?.categoryId) broadcastCategoryCounts()
   })
   ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id: unknown) => {
     const item = options.itemService.restore(idSchema.parse(id))
     options.windowManager.broadcastItemChanged(item, event.sender.id)
+    if (item.categoryId) broadcastCategoryCounts()
     return item
   })
   ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories())
@@ -275,7 +296,10 @@ export function registerIpcHandlers(options: {
     return category
   })
   ipcMain.handle(IPC_CHANNELS.categoryUpdate, (_event, id: unknown, input: unknown) => {
-    const category = options.itemService.updateCategory(idSchema.parse(id), createCategorySchema.parse(input))
+    const category = options.itemService.updateCategory(
+      idSchema.parse(id),
+      createCategorySchema.parse(input),
+    )
     options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories())
     return category
   })
@@ -286,7 +310,9 @@ export function registerIpcHandlers(options: {
   })
   ipcMain.handle(IPC_CHANNELS.categoryRemove, (event, id: unknown) => {
     const result = options.itemService.removeCategory(idSchema.parse(id))
-    result.affectedItems.forEach((item) => options.windowManager.broadcastItemChanged(item, event.sender.id))
+    result.affectedItems.forEach((item) =>
+      options.windowManager.broadcastItemChanged(item, event.sender.id),
+    )
     options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories())
     return result
   })

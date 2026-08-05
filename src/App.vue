@@ -3,6 +3,7 @@
     <ReminderAlertWindow v-if="windowMode === 'reminder-alert'" />
     <QuickCaptureWindow v-else-if="windowMode === 'quick-capture'" />
     <StickyNoteWindow v-else-if="windowMode === 'sticky'" />
+    <CategoryManagerWindow v-else-if="windowMode === 'category-manager'" />
     <DesktopWorkspace v-else />
   </ConfigProvider>
 </template>
@@ -15,6 +16,7 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { createDefaultThemePreferences } from '@shared/theme'
 import ReminderAlertWindow from './app/components/ReminderAlertWindow.vue'
+import CategoryManagerWindow from './app/components/CategoryManagerWindow.vue'
 import QuickCaptureWindow from './app/components/QuickCaptureWindow.vue'
 import StickyNoteWindow from './app/components/StickyNoteWindow.vue'
 import { useApplicationStore } from './stores/application'

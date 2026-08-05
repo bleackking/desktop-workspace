@@ -165,6 +165,7 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     },
     openQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCapture),
     hideQuickCapture: () => ipcRenderer.invoke(IPC_CHANNELS.quickCaptureHide),
+    openCategoryManager: () => ipcRenderer.invoke(IPC_CHANNELS.categoryManagerOpen),
     openSticky: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.stickyOpen, itemId),
     closeSticky: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.stickyClose, itemId),
   },

@@ -69,6 +69,7 @@ function intersectsVisibleArea(bounds: Rectangle, workArea: Rectangle) {
 export class WindowManager {
   private mainWindow: BrowserWindow | undefined
   private quickCaptureWindow: BrowserWindow | undefined
+  private categoryManagerWindow: BrowserWindow | undefined
   private readonly stickyWindows = new Map<string, BrowserWindow>()
   private readonly reminderAlertWindows = new Map<string, ReminderAlertWindow>()
   private readonly windowDisplayStates = new Map<number, WindowDisplayState>()
@@ -177,7 +178,15 @@ export class WindowManager {
   ) {
     nativeTheme.themeSource = settings.themePreferences.appearanceMode
     this.applyQuickCaptureBackground()
+    this.applyCategoryManagerBackground()
     this.applyTranslucentSidebar(settings.translucentSidebar)
+  }
+
+  /** 分类管理窗口的原生底色随主题切换，避免渲染页面切换时短暂露出旧颜色。 */
+  private applyCategoryManagerBackground() {
+    const categoryManagerWindow = this.categoryManagerWindow
+    if (!categoryManagerWindow || categoryManagerWindow.isDestroyed()) return
+    categoryManagerWindow.setBackgroundColor(this.resolveApplicationBackgroundColor('canvas'))
   }
 
   /** 为主窗口应用系统背景材质，内容区域仍由渲染层决定是否不透明。 */
@@ -207,8 +216,8 @@ export class WindowManager {
     }
   }
 
-  isMainWindowMaximized() {
-    return this.mainWindow?.isMaximized() ?? false
+  isWindowMaximized(webContentsId: number) {
+    return this.getWindowByWebContentsId(webContentsId)?.isMaximized() ?? false
   }
 
   /** 仅在主题变量完成首帧应用后显示窗口，避免异步设置读取造成明暗闪烁。 */
@@ -222,9 +231,12 @@ export class WindowManager {
     if (targetWindow) this.showWindowIfReady(targetWindow, displayState)
   }
 
-  async controlMainWindow(action: 'minimize' | 'toggle-maximize' | 'close') {
-    const targetWindow = this.mainWindow
-    if (!targetWindow) return
+  async controlWindow(
+    webContentsId: number,
+    action: 'minimize' | 'toggle-maximize' | 'close',
+  ) {
+    const targetWindow = this.getWindowByWebContentsId(webContentsId)
+    if (!targetWindow || targetWindow.isDestroyed()) return
     if (action === 'minimize') targetWindow.minimize()
     if (action === 'close') targetWindow.close()
     if (action === 'toggle-maximize') {
@@ -274,6 +286,37 @@ export class WindowManager {
 
   hideQuickCapture() {
     if (this.quickCaptureWindow) this.requestWindowHide(this.quickCaptureWindow)
+  }
+
+  openCategoryManager() {
+    if (process.platform === 'darwin') app.show()
+    const existingWindow = this.categoryManagerWindow
+    if (existingWindow && !existingWindow.isDestroyed()) {
+      if (existingWindow.isMinimized()) existingWindow.restore()
+      this.requestWindowShow(existingWindow, true)
+      return
+    }
+
+    const categoryManagerWindow = this.createWindow({
+      width: 920,
+      height: 720,
+      minWidth: 760,
+      minHeight: 660,
+      backgroundColor: this.resolveApplicationBackgroundColor('canvas'),
+    })
+    this.categoryManagerWindow = categoryManagerWindow
+    this.loadRenderer(categoryManagerWindow, { window: 'category-manager' })
+    categoryManagerWindow.on('maximize', () =>
+      this.notifyWindowMaximizedState(categoryManagerWindow),
+    )
+    categoryManagerWindow.on('unmaximize', () =>
+      this.notifyWindowMaximizedState(categoryManagerWindow),
+    )
+    categoryManagerWindow.on('closed', () => {
+      if (this.categoryManagerWindow === categoryManagerWindow) {
+        this.categoryManagerWindow = undefined
+      }
+    })
   }
 
   openReminderAlert(payload: ReminderAlertPayload) {
@@ -475,7 +518,23 @@ export class WindowManager {
   private readonly notifyMainWindowMaximizedState = () => {
     const mainWindow = this.mainWindow
     if (!mainWindow || mainWindow.isDestroyed()) return
-    mainWindow.webContents.send(IPC_CHANNELS.windowMaximizedChanged, mainWindow.isMaximized())
+    this.notifyWindowMaximizedState(mainWindow)
+  }
+
+  /** ??????????????????????????????? */
+  private notifyWindowMaximizedState(targetWindow: BrowserWindow) {
+    if (targetWindow.isDestroyed()) return
+    targetWindow.webContents.send(
+      IPC_CHANNELS.windowMaximizedChanged,
+      targetWindow.isMaximized(),
+    )
+  }
+
+  /** ?? IPC ???????????????????????????? */
+  private getWindowByWebContentsId(webContentsId: number) {
+    return BrowserWindow.getAllWindows().find(
+      (window) => window.webContents.id === webContentsId,
+    )
   }
 
   private readonly scheduleMainWindowStateSave = () => {
@@ -530,6 +589,7 @@ export class WindowManager {
   private readonly handleNativeThemeUpdated = () => {
     const settings = this.settingsService.getApplicationSettings()
     this.applyQuickCaptureBackground()
+    this.applyCategoryManagerBackground()
     this.applyTranslucentSidebar(settings.translucentSidebar)
     this.broadcast(
       IPC_CHANNELS.applicationAppearanceCapabilitiesChanged,

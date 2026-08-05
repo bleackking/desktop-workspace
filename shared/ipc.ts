@@ -77,6 +77,7 @@ export const IPC_CHANNELS = {
   windowCloseDecision: 'window:close-decision',
   quickCapture: 'window:quick-capture',
   quickCaptureHide: 'window:quick-capture:hide',
+  categoryManagerOpen: 'window:category-manager:open',
   quickCaptureDraftGet: 'quick-capture:draft:get',
   quickCaptureDraftSave: 'quick-capture:draft:save',
   stickyOpen: 'window:sticky:open',
@@ -247,6 +248,7 @@ export interface DesktopWorkspaceApi {
     onCloseRequested: (listener: (defaultBehavior: MainWindowCloseBehavior) => void) => () => void
     openQuickCapture: () => Promise<void>
     hideQuickCapture: () => Promise<void>
+    openCategoryManager: () => Promise<void>
     openSticky: (itemId: string) => Promise<void>
     closeSticky: (itemId: string) => Promise<void>
   }

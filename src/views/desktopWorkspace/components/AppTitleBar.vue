@@ -1,13 +1,14 @@
 <template>
   <header :class="['title-bar', { macos: isMacOS }]">
-    <div class="brand">
-      <span class="brand-icon">
+    <div v-if="!props.hideBrand" class="brand">
+      <span v-if="!props.title" class="brand-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <rect x="4" y="6" width="16" height="13" rx="3" />
           <path d="M8 6V4.5M16 6V4.5M8 12h8M8 15h5" />
         </svg>
       </span>
-      <span class="brand-title" aria-label="桌面工作台，你的专属桌面助手">
+      <span v-if="props.title" class="window-title">{{ props.title }}</span>
+      <span v-else class="brand-title" aria-label="桌面工作台，你的专属桌面助手">
         <span class="brand-title-track" aria-hidden="true">
           <span>桌面工作台</span>
           <span>你的专属桌面助手</span>
@@ -15,6 +16,7 @@
         </span>
       </span>
     </div>
+    <div v-else class="title-bar-spacer" aria-hidden="true" />
     <div v-if="!isMacOS" class="window-controls" aria-label="窗口控制">
       <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')">
         <MinusOutlined class="window-icon" />
@@ -54,6 +56,10 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { BorderOutlined, CloseOutlined, MinusOutlined } from '@antdv-next/icons'
 import type { WindowControlAction } from '@shared/ipc'
 
+const props = defineProps<{
+  title?: string
+  hideBrand?: boolean
+}>()
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const isMaximized = ref(false)
 let stopMaximizedStateListener: (() => void) | undefined
@@ -77,15 +83,22 @@ async function handleWindowControl(action: WindowControlAction) {
 <style scoped lang="scss">
 .title-bar {
   display: flex;
+  box-sizing: border-box;
+  height: 56px;
+  flex: 0 0 56px;
   align-items: center;
   justify-content: space-between;
-  height: 56px;
   padding-left: 24px;
   border-bottom: 1px solid var(--dw-color-border);
   background: linear-gradient(110deg, var(--dw-color-surface-muted), var(--dw-color-surface));
   user-select: none;
   -webkit-app-region: drag;
 }
+.title-bar-spacer {
+  align-self: stretch;
+  flex: 1 1 auto;
+}
+
 .title-bar.macos {
   justify-content: center;
   padding: 0 88px;
@@ -139,6 +152,11 @@ async function handleWindowControl(action: WindowControlAction) {
   height: 26px;
   overflow: hidden;
   line-height: 26px;
+}
+
+.window-title {
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .brand-title-track {

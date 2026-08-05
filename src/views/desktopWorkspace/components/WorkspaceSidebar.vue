@@ -14,21 +14,34 @@
         <span>{{ item.label }}</span>
       </Button>
     </nav>
-    <section v-subtle-scrollbar class="category-panel dw-scrollable">
+    <section class="category-panel">
       <div class="category-heading">分类</div>
-      <Button class="category-manage-button" type="text" :auto-insert-space="false" @click="emit('manageCategories')"><SettingOutlined />分类管理</Button>
       <Button
-        v-for="category in categories"
-        :key="category.id"
-        class="category-item"
-        :class="{ active: activeCategoryId === category.id }"
+        class="category-manage-button"
         type="text"
         :auto-insert-space="false"
-        @click="emit('changeCategory', category.id)"
+        @click="emit('manageCategories')"
       >
-        <i :style="{ background: category.color }"></i>
-        <span>{{ category.name }}</span>
+        <SettingOutlined />分类管理
       </Button>
+      <div v-subtle-scrollbar class="category-list dw-scrollable">
+        <Button
+          v-for="category in categories"
+          :key="category.id"
+          class="category-item"
+          :class="{ active: activeCategoryId === category.id }"
+          type="text"
+          :auto-insert-space="false"
+          @click="emit('changeCategory', category.id)"
+        >
+          <i :style="{ background: category.color }"></i>
+          <Tooltip v-if="isCategoryNameTruncated(category.name)" :title="category.name">
+            <span class="category-name">{{ getCategoryDisplayName(category.name) }}</span>
+          </Tooltip>
+          <span v-else class="category-name">{{ category.name }}</span>
+          <span class="category-count">{{ category.itemCount }}</span>
+        </Button>
+      </div>
     </section>
     <Button
       class="settings-button"
@@ -53,7 +66,7 @@ import {
   SettingOutlined,
   StarOutlined,
 } from '@antdv-next/icons'
-import { Button } from 'antdv-next'
+import { Button, Tooltip } from 'antdv-next'
 import type { Component } from 'vue'
 import type { Category } from '@shared/items'
 
@@ -69,6 +82,32 @@ const emit = defineEmits<{
   changeCategory: [categoryId: string]
   manageCategories: []
 }>()
+
+/** 分类名称以统一显示宽度截断：中文占两格，英文占一格。 */
+const CATEGORY_NAME_MAX_DISPLAY_WIDTH = 10
+
+function getCategoryNameDisplayWidth(character: string): number {
+  return /[\u3400-\u9fff\uf900-\ufaff]/u.test(character) ? 2 : 1
+}
+
+function isCategoryNameTruncated(name: string): boolean {
+  return (
+    Array.from(name).reduce(
+      (displayWidth, character) => displayWidth + getCategoryNameDisplayWidth(character),
+      0,
+    ) > CATEGORY_NAME_MAX_DISPLAY_WIDTH
+  )
+}
+
+function getCategoryDisplayName(name: string): string {
+  let displayWidth = 0
+  const visibleCharacters = Array.from(name).filter((character) => {
+    displayWidth += getCategoryNameDisplayWidth(character)
+    return displayWidth <= CATEGORY_NAME_MAX_DISPLAY_WIDTH
+  })
+
+  return isCategoryNameTruncated(name) ? `${visibleCharacters.join('')}…` : name
+}
 const navigationItems: {
   id: Exclude<WorkspaceView, 'settings'>
   label: string
@@ -175,11 +214,12 @@ const navigationItems: {
 }
 
 .category-panel {
-  flex: 1 1 auto;
+  display: flex;
   min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
   margin-top: 28px;
   padding: 0 9px;
-  overflow-y: auto;
 }
 
 .category-heading {
@@ -188,7 +228,24 @@ const navigationItems: {
   font-size: 13px;
 }
 
-.category-manage-button { display: flex; width: 100%; height: 34px; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 5px; padding: 0 8px; border-radius: 8px; color: var(--dw-color-primary); }
+.category-manage-button {
+  display: flex;
+  width: 100%;
+  height: 34px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-bottom: 5px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--dw-color-primary);
+}
+
+.category-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
 
 .category-item {
   justify-content: flex-start;
@@ -197,6 +254,22 @@ const navigationItems: {
   padding: 0 8px;
   border-radius: 8px;
   font-size: 14px;
+}
+
+.category-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  margin-right: 16px;
+  color: var(--dw-color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .category-item i {
@@ -234,9 +307,7 @@ const navigationItems: {
     margin-top: 24px;
   }
 
-  .category-manage-button { display: flex; width: 100%; height: 34px; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 5px; padding: 0 8px; border-radius: 8px; color: var(--dw-color-primary); }
-
-.category-item {
+  .category-item {
     font-size: 14px;
   }
 

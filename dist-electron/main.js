@@ -5523,6 +5523,7 @@ var IPC_CHANNELS = {
 	windowCloseDecision: "window:close-decision",
 	quickCapture: "window:quick-capture",
 	quickCaptureHide: "window:quick-capture:hide",
+	categoryManagerOpen: "window:category-manager:open",
 	quickCaptureDraftGet: "quick-capture:draft:get",
 	quickCaptureDraftSave: "quick-capture:draft:save",
 	stickyOpen: "window:sticky:open",
@@ -5960,10 +5961,11 @@ function registerIpcHandlers(options) {
 		options.windowManager.broadcastSettingsChanged(snapshot);
 		return snapshot;
 	});
-	ipcMain.handle(IPC_CHANNELS.windowControl, (_event, action) => options.windowManager.controlMainWindow(windowControlSchema.parse(action)));
-	ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, () => options.windowManager.isMainWindowMaximized());
+	ipcMain.handle(IPC_CHANNELS.windowControl, (event, action) => options.windowManager.controlWindow(event.sender.id, windowControlSchema.parse(action)));
+	ipcMain.handle(IPC_CHANNELS.windowMaximizedStateGet, (event) => options.windowManager.isWindowMaximized(event.sender.id));
 	ipcMain.handle(IPC_CHANNELS.windowAppearanceReady, (event) => options.windowManager.markWindowAppearanceReady(event.sender.id));
 	ipcMain.handle(IPC_CHANNELS.quickCapture, () => options.windowManager.openQuickCapture());
+	ipcMain.handle(IPC_CHANNELS.categoryManagerOpen, () => options.windowManager.openCategoryManager());
 	ipcMain.handle(IPC_CHANNELS.windowCloseDecision, (_event, input) => {
 		const decision = mainWindowCloseDecisionSchema.parse(input);
 		if (decision.action !== "cancel" && decision.doNotAskAgain) {
@@ -5989,27 +5991,38 @@ function registerIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.stickyClose, (_event, itemId) => options.windowManager.closeSticky(idSchema.parse(itemId)));
 	ipcMain.handle(IPC_CHANNELS.stickyStateGet, (_event, itemId) => options.stickyWindowService.get(idSchema.parse(itemId)));
 	ipcMain.handle(IPC_CHANNELS.stickyStateUpdate, (_event, itemId, input) => options.windowManager.updateStickyState(idSchema.parse(itemId), stickyStateUpdateSchema.parse(input)));
+	/** 分类数量只统计活跃条目，条目归属或状态变化后需同步所有窗口。 */
+	const broadcastCategoryCounts = () => {
+		options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories());
+	};
 	ipcMain.handle(IPC_CHANNELS.itemList, (_event, query) => options.itemService.list(itemQuerySchema.parse(query)));
 	ipcMain.handle(IPC_CHANNELS.itemGet, (_event, id) => options.itemService.get(idSchema.parse(id)));
 	ipcMain.handle(IPC_CHANNELS.itemCreate, (event, input) => {
-		const item = options.itemService.create(createItemSchema.parse(input));
+		const createInput = createItemSchema.parse(input);
+		const item = options.itemService.create(createInput);
 		options.windowManager.broadcastItemChanged(item, event.sender.id);
+		if (item.categoryId) broadcastCategoryCounts();
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.itemUpdate, (event, id, input) => {
-		const item = options.itemService.update(idSchema.parse(id), updateItemSchema.parse(input));
+		const updateInput = updateItemSchema.parse(input);
+		const item = options.itemService.update(idSchema.parse(id), updateInput);
 		options.windowManager.broadcastItemChanged(item, event.sender.id);
+		if (updateInput.categoryId !== void 0 || updateInput.status !== void 0) broadcastCategoryCounts();
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.itemRemove, (event, id) => {
 		const itemId = idSchema.parse(id);
+		const item = options.itemService.get(itemId);
 		options.itemService.remove(itemId);
 		options.windowManager.closeSticky(itemId);
 		options.windowManager.broadcastItemRemoved(itemId, event.sender.id);
+		if (item?.categoryId) broadcastCategoryCounts();
 	});
 	ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id) => {
 		const item = options.itemService.restore(idSchema.parse(id));
 		options.windowManager.broadcastItemChanged(item, event.sender.id);
+		if (item.categoryId) broadcastCategoryCounts();
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories());
@@ -6369,7 +6382,7 @@ var ItemRepository = class {
 		return this.requireItem(id);
 	}
 	listCategories() {
-		return this.database.prepare(`SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status <> 'deleted' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`).all().map((row) => {
+		return this.database.prepare(`SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status = 'active' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`).all().map((row) => {
 			const value = row;
 			return {
 				id: value.id,
@@ -22956,6 +22969,7 @@ var WindowManager = class {
 	quitApplication;
 	mainWindow;
 	quickCaptureWindow;
+	categoryManagerWindow;
 	stickyWindows = /* @__PURE__ */ new Map();
 	reminderAlertWindows = /* @__PURE__ */ new Map();
 	windowDisplayStates = /* @__PURE__ */ new Map();
@@ -23041,7 +23055,14 @@ var WindowManager = class {
 	applyApplicationAppearance(settings) {
 		nativeTheme.themeSource = settings.themePreferences.appearanceMode;
 		this.applyQuickCaptureBackground();
+		this.applyCategoryManagerBackground();
 		this.applyTranslucentSidebar(settings.translucentSidebar);
+	}
+	/** 分类管理窗口的原生底色随主题切换，避免渲染页面切换时短暂露出旧颜色。 */
+	applyCategoryManagerBackground() {
+		const categoryManagerWindow = this.categoryManagerWindow;
+		if (!categoryManagerWindow || categoryManagerWindow.isDestroyed()) return;
+		categoryManagerWindow.setBackgroundColor(this.resolveApplicationBackgroundColor("canvas"));
 	}
 	/** 为主窗口应用系统背景材质，内容区域仍由渲染层决定是否不透明。 */
 	applyTranslucentSidebar(enabled) {
@@ -23063,8 +23084,8 @@ var WindowManager = class {
 			prefersReducedTransparency: nativeTheme.prefersReducedTransparency
 		};
 	}
-	isMainWindowMaximized() {
-		return this.mainWindow?.isMaximized() ?? false;
+	isWindowMaximized(webContentsId) {
+		return this.getWindowByWebContentsId(webContentsId)?.isMaximized() ?? false;
 	}
 	/** 仅在主题变量完成首帧应用后显示窗口，避免异步设置读取造成明暗闪烁。 */
 	markWindowAppearanceReady(webContentsId) {
@@ -23074,9 +23095,9 @@ var WindowManager = class {
 		const targetWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.id === webContentsId);
 		if (targetWindow) this.showWindowIfReady(targetWindow, displayState);
 	}
-	async controlMainWindow(action) {
-		const targetWindow = this.mainWindow;
-		if (!targetWindow) return;
+	async controlWindow(webContentsId, action) {
+		const targetWindow = this.getWindowByWebContentsId(webContentsId);
+		if (!targetWindow || targetWindow.isDestroyed()) return;
 		if (action === "minimize") targetWindow.minimize();
 		if (action === "close") targetWindow.close();
 		if (action === "toggle-maximize") {
@@ -23121,6 +23142,29 @@ var WindowManager = class {
 	}
 	hideQuickCapture() {
 		if (this.quickCaptureWindow) this.requestWindowHide(this.quickCaptureWindow);
+	}
+	openCategoryManager() {
+		if (process.platform === "darwin") app.show();
+		const existingWindow = this.categoryManagerWindow;
+		if (existingWindow && !existingWindow.isDestroyed()) {
+			if (existingWindow.isMinimized()) existingWindow.restore();
+			this.requestWindowShow(existingWindow, true);
+			return;
+		}
+		const categoryManagerWindow = this.createWindow({
+			width: 920,
+			height: 720,
+			minWidth: 760,
+			minHeight: 660,
+			backgroundColor: this.resolveApplicationBackgroundColor("canvas")
+		});
+		this.categoryManagerWindow = categoryManagerWindow;
+		this.loadRenderer(categoryManagerWindow, { window: "category-manager" });
+		categoryManagerWindow.on("maximize", () => this.notifyWindowMaximizedState(categoryManagerWindow));
+		categoryManagerWindow.on("unmaximize", () => this.notifyWindowMaximizedState(categoryManagerWindow));
+		categoryManagerWindow.on("closed", () => {
+			if (this.categoryManagerWindow === categoryManagerWindow) this.categoryManagerWindow = void 0;
+		});
 	}
 	openReminderAlert(payload) {
 		const activeAlert = this.reminderAlertWindows.get(payload.instanceId);
@@ -23276,8 +23320,17 @@ var WindowManager = class {
 	notifyMainWindowMaximizedState = () => {
 		const mainWindow = this.mainWindow;
 		if (!mainWindow || mainWindow.isDestroyed()) return;
-		mainWindow.webContents.send(IPC_CHANNELS.windowMaximizedChanged, mainWindow.isMaximized());
+		this.notifyWindowMaximizedState(mainWindow);
 	};
+	/** ??????????????????????????????? */
+	notifyWindowMaximizedState(targetWindow) {
+		if (targetWindow.isDestroyed()) return;
+		targetWindow.webContents.send(IPC_CHANNELS.windowMaximizedChanged, targetWindow.isMaximized());
+	}
+	/** ?? IPC ???????????????????????????? */
+	getWindowByWebContentsId(webContentsId) {
+		return BrowserWindow.getAllWindows().find((window) => window.webContents.id === webContentsId);
+	}
 	scheduleMainWindowStateSave = () => {
 		if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer);
 		this.mainWindowSaveTimer = setTimeout(() => this.saveMainWindowState(), 300);
@@ -23318,6 +23371,7 @@ var WindowManager = class {
 	handleNativeThemeUpdated = () => {
 		const settings = this.settingsService.getApplicationSettings();
 		this.applyQuickCaptureBackground();
+		this.applyCategoryManagerBackground();
 		this.applyTranslucentSidebar(settings.translucentSidebar);
 		this.broadcast(IPC_CHANNELS.applicationAppearanceCapabilitiesChanged, this.getAppearanceCapabilities());
 	};

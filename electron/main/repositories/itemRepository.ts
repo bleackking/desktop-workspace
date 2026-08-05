@@ -236,7 +236,7 @@ export class ItemRepository {
   listCategories(): Category[] {
     return this.database
       .prepare(
-        `SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status <> 'deleted' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`,
+        `SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status = 'active' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`,
       )
       .all()
       .map((row) => {
@@ -292,12 +292,17 @@ export class ItemRepository {
 
   reorderCategories(input: ReorderCategoriesInput): Category[] {
     const currentIds = this.listCategories().map((category) => category.id)
-    if (currentIds.length !== input.categoryIds.length || new Set(input.categoryIds).size !== currentIds.length) {
+    if (
+      currentIds.length !== input.categoryIds.length ||
+      new Set(input.categoryIds).size !== currentIds.length
+    ) {
       throw new Error('分类排序数据已变更，请刷新后重试。')
     }
     const now = new Date().toISOString()
     const reorder = this.database.transaction(() => {
-      const update = this.database.prepare('UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ?')
+      const update = this.database.prepare(
+        'UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ?',
+      )
       input.categoryIds.forEach((categoryId, index) => update.run(index + 1, now, categoryId))
     })
     reorder()
@@ -308,8 +313,14 @@ export class ItemRepository {
     this.requireCategory(id)
     const now = new Date().toISOString()
     const remove = this.database.transaction(() => {
-      const affectedItems = this.database.prepare('SELECT * FROM items WHERE category_id = ?').all(id) as ItemRow[]
-      this.database.prepare('UPDATE items SET category_id = NULL, updated_at = ?, revision = revision + 1 WHERE category_id = ?').run(now, id)
+      const affectedItems = this.database
+        .prepare('SELECT * FROM items WHERE category_id = ?')
+        .all(id) as ItemRow[]
+      this.database
+        .prepare(
+          'UPDATE items SET category_id = NULL, updated_at = ?, revision = revision + 1 WHERE category_id = ?',
+        )
+        .run(now, id)
       this.database.prepare('DELETE FROM categories WHERE id = ?').run(id)
       return affectedItems.map((item) => this.requireItem(item.id))
     })
@@ -435,8 +446,11 @@ export class ItemRepository {
   }
 
   private assertCategoryNameAvailable(name: string, excludedId?: string) {
-    const duplicate = this.database.prepare('SELECT id FROM categories WHERE name = ?').get(name) as { id: string } | undefined
-    if (duplicate && duplicate.id !== excludedId) throw new Error('分类名称已存在，请使用其他名称。')
+    const duplicate = this.database
+      .prepare('SELECT id FROM categories WHERE name = ?')
+      .get(name) as { id: string } | undefined
+    if (duplicate && duplicate.id !== excludedId)
+      throw new Error('分类名称已存在，请使用其他名称。')
   }
   private getItemTags(itemId: string): Tag[] {
     return this.database
