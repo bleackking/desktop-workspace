@@ -151,7 +151,7 @@ const quickCaptureDraftSchema = z
 const stickyStateUpdateSchema = z
   .object({
     alwaysOnTop: z.boolean().optional(),
-    opacity: z.number().min(0.8).max(1).optional(),
+    opacity: z.number().min(0.45).max(1).optional(),
     theme: z.enum(['yellow', 'blue', 'green', 'pink', 'white']).optional(),
     isMinimal: z.boolean().optional(),
   })

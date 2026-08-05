@@ -77,7 +77,7 @@ pnpm rebuild:native
 不支持任意 CSS、主题方案导入导出、远程背景资源或逐个修改组件库内部 Token。组件仍应使用 `src/styles/tokens.css` 中的语义变量，不得新增普通界面色值。
 ## 数据与迁移
 
-- SQLite 数据库结构由迁移管理，当前结构版本为 `5`。
+- SQLite 数据库结构由迁移管理，当前结构版本为 `7`。
 - 数据库迁移在业务窗口创建前执行，并在升级前生成 `before-migration-*.db` 快照。
 - 恢复只接受与当前数据库结构版本完全一致的 Desktop Workspace JSON 备份。
 - 更改数据目录时，数据库通过 SQLite 在线备份迁移；原目录不会自动删除。

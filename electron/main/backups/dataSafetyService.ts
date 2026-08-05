@@ -144,7 +144,7 @@ const stickyWindowRowSchema = z
     height: z.number().int().min(140),
     display_id: z.string().nullable(),
     always_on_top: booleanIntegerSchema,
-    opacity: z.number().min(0.8).max(1),
+    opacity: z.number().min(0.45).max(1),
     theme: z.enum(['yellow', 'blue', 'green', 'pink', 'white']),
     is_minimal: booleanIntegerSchema,
     is_open: booleanIntegerSchema,

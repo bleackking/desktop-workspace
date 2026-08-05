@@ -115,4 +115,39 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
       database.prepare('UPDATE categories SET icon = ? WHERE name = ?').run('book', '学习')
       database.prepare('UPDATE categories SET icon = ? WHERE name = ?').run('coffee', '生活')
     },
-  },]
+  },
+  {
+    version: 7,
+    description: '将桌面便签透明度下限调整为 45%',
+    migrate(database) {
+      database.exec(`
+        CREATE TABLE sticky_window_states_next (
+          id TEXT PRIMARY KEY,
+          item_id TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+          x INTEGER,
+          y INTEGER,
+          width INTEGER NOT NULL,
+          height INTEGER NOT NULL,
+          display_id TEXT,
+          always_on_top INTEGER NOT NULL DEFAULT 1,
+          opacity REAL NOT NULL DEFAULT 1 CHECK(opacity >= 0.45 AND opacity <= 1),
+          theme TEXT NOT NULL DEFAULT 'yellow'
+            CHECK(theme IN ('yellow', 'blue', 'green', 'pink', 'white')),
+          is_minimal INTEGER NOT NULL DEFAULT 0,
+          is_open INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO sticky_window_states_next (
+          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+          theme, is_minimal, is_open, updated_at
+        ) SELECT
+          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+          theme, is_minimal, is_open, updated_at
+        FROM sticky_window_states;
+        DROP TABLE sticky_window_states;
+        ALTER TABLE sticky_window_states_next RENAME TO sticky_window_states;
+        CREATE INDEX idx_sticky_window_states_open ON sticky_window_states(is_open);
+      `)
+    },
+  },
+]

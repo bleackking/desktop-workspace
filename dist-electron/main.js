@@ -4974,7 +4974,7 @@ var stickyWindowRowSchema = object({
 	height: number().int().min(140),
 	display_id: string().nullable(),
 	always_on_top: booleanIntegerSchema,
-	opacity: number().min(.8).max(1),
+	opacity: number().min(.45).max(1),
 	theme: _enum([
 		"yellow",
 		"blue",
@@ -5402,6 +5402,40 @@ var DATABASE_MIGRATIONS = [
 			database.exec("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'briefcase';");
 			database.prepare("UPDATE categories SET icon = ? WHERE name = ?").run("book", "学习");
 			database.prepare("UPDATE categories SET icon = ? WHERE name = ?").run("coffee", "生活");
+		}
+	},
+	{
+		version: 7,
+		description: "将桌面便签透明度下限调整为 45%",
+		migrate(database) {
+			database.exec(`
+        CREATE TABLE sticky_window_states_next (
+          id TEXT PRIMARY KEY,
+          item_id TEXT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+          x INTEGER,
+          y INTEGER,
+          width INTEGER NOT NULL,
+          height INTEGER NOT NULL,
+          display_id TEXT,
+          always_on_top INTEGER NOT NULL DEFAULT 1,
+          opacity REAL NOT NULL DEFAULT 1 CHECK(opacity >= 0.45 AND opacity <= 1),
+          theme TEXT NOT NULL DEFAULT 'yellow'
+            CHECK(theme IN ('yellow', 'blue', 'green', 'pink', 'white')),
+          is_minimal INTEGER NOT NULL DEFAULT 0,
+          is_open INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO sticky_window_states_next (
+          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+          theme, is_minimal, is_open, updated_at
+        ) SELECT
+          id, item_id, x, y, width, height, display_id, always_on_top, opacity,
+          theme, is_minimal, is_open, updated_at
+        FROM sticky_window_states;
+        DROP TABLE sticky_window_states;
+        ALTER TABLE sticky_window_states_next RENAME TO sticky_window_states;
+        CREATE INDEX idx_sticky_window_states_open ON sticky_window_states(is_open);
+      `);
 		}
 	}
 ];
@@ -5926,7 +5960,7 @@ var quickCaptureDraftSchema = object({
 }).strict();
 var stickyStateUpdateSchema = object({
 	alwaysOnTop: boolean().optional(),
-	opacity: number().min(.8).max(1).optional(),
+	opacity: number().min(.45).max(1).optional(),
 	theme: _enum([
 		"yellow",
 		"blue",
@@ -7504,8 +7538,8 @@ var StickyWindowRepository = class {
 			itemId,
 			x: null,
 			y: null,
-			width: 320,
-			height: 260,
+			width: 360,
+			height: 300,
 			displayId: null,
 			alwaysOnTop: true,
 			opacity: 1,
@@ -22958,6 +22992,18 @@ var STICKY_WINDOW_BACKGROUNDS = {
 	pink: "#f9e3eb",
 	white: "#f3f4f6"
 };
+/** 新旧默认尺寸仅用于识别尚未被用户手动调整过的便签窗口。 */
+var STICKY_WINDOW_DEFAULT_SIZE = {
+	width: 360,
+	height: 300
+};
+var LEGACY_STICKY_WINDOW_DEFAULT_SIZES = [{
+	width: 320,
+	height: 260
+}, {
+	width: 480,
+	height: 360
+}];
 function intersectsVisibleArea(bounds, workArea) {
 	const intersectionWidth = Math.max(0, Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x));
 	const intersectionHeight = Math.max(0, Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y));
@@ -23218,21 +23264,24 @@ var WindowManager = class {
 	}
 	openSticky(itemId) {
 		const existingWindow = this.stickyWindows.get(itemId);
-		if (existingWindow) {
+		if (existingWindow && !existingWindow.isDestroyed()) {
+			if (existingWindow.isMinimized()) existingWindow.restore();
 			this.requestWindowShow(existingWindow, true);
 			return;
 		}
+		if (existingWindow) this.stickyWindows.delete(itemId);
 		const state = this.stickyWindowService.get(itemId);
+		/** 保留用户调整过的尺寸，仅升级历史默认尺寸。 */
+		const shouldUpgradeDefaultSize = LEGACY_STICKY_WINDOW_DEFAULT_SIZES.some((size) => state.width === size.width && state.height === size.height);
 		const restoredBounds = this.ensureVisibleBounds({
 			x: state.x ?? 0,
 			y: state.y ?? 0,
-			width: state.width,
-			height: state.height
+			width: shouldUpgradeDefaultSize ? STICKY_WINDOW_DEFAULT_SIZE.width : state.width,
+			height: shouldUpgradeDefaultSize ? STICKY_WINDOW_DEFAULT_SIZE.height : state.height
 		}, {
 			x: 0,
 			y: 0,
-			width: 320,
-			height: 260
+			...STICKY_WINDOW_DEFAULT_SIZE
 		}, state.x !== null && state.y !== null);
 		const stickyWindow = this.createWindow({
 			...restoredBounds,
@@ -23269,11 +23318,13 @@ var WindowManager = class {
 		this.stickyWindows.get(itemId)?.close();
 	}
 	updateStickyState(itemId, input) {
+		const nextState = this.stickyWindowService.updateAppearance(itemId, input);
 		const stickyWindow = this.stickyWindows.get(itemId);
-		if (stickyWindow && input.alwaysOnTop !== void 0) stickyWindow.setAlwaysOnTop(input.alwaysOnTop);
-		if (stickyWindow && input.opacity !== void 0) stickyWindow.setOpacity(input.opacity);
-		if (stickyWindow && input.theme !== void 0) stickyWindow.setBackgroundColor(STICKY_WINDOW_BACKGROUNDS[input.theme]);
-		return this.stickyWindowService.updateAppearance(itemId, input);
+		if (!stickyWindow || stickyWindow.isDestroyed()) return nextState;
+		if (input.alwaysOnTop !== void 0) stickyWindow.setAlwaysOnTop(input.alwaysOnTop);
+		if (input.opacity !== void 0) stickyWindow.setOpacity(input.opacity);
+		if (input.theme !== void 0) stickyWindow.setBackgroundColor(STICKY_WINDOW_BACKGROUNDS[input.theme]);
+		return nextState;
 	}
 	broadcastItemChanged(item, excludedWebContentsId) {
 		this.broadcast(IPC_CHANNELS.itemChanged, item, excludedWebContentsId);

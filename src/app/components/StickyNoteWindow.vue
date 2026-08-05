@@ -19,6 +19,7 @@
           v-if="!state?.isMinimal"
           size="small"
           type="text"
+          @pointerdown.stop
           aria-label="调整便签外观"
           @click="appearanceOpen = !appearanceOpen"
         >
@@ -29,7 +30,7 @@
         </Button>
         <Button size="small" type="text" aria-label="关闭便签" @click="handleClose">×</Button>
       </div>
-      <div v-if="appearanceOpen && !state?.isMinimal" class="appearance-panel">
+      <div ref="appearancePanelRef" v-if="appearanceOpen && !state?.isMinimal" class="appearance-panel">
         <div>
           <span>颜色</span>
           <div class="theme-picker" aria-label="便签主题">
@@ -51,7 +52,7 @@
           <span>透明度</span>
           <Slider
             :value="opacityPercent"
-            :min="80"
+            :min="45"
             :max="100"
             :step="5"
             :tooltip="{ formatter: formatOpacityTooltip }"
@@ -71,10 +72,12 @@
         @update:value="handleTitleChange"
       />
       <Input.TextArea
+        v-subtle-scrollbar
         class="sticky-content"
         :value="item.content"
         :bordered="false"
         :auto-size="{ minRows: 4 }"
+        :classes="{ textarea: 'dw-scrollable' }"
         placeholder="输入便签内容…"
         @update:value="handleContentChange"
       />
@@ -103,6 +106,7 @@ const windowParameters = new URLSearchParams(window.location.search)
 const itemId = windowParameters.get('itemId') ?? ''
 const item = ref<ItemDetail>()
 const state = ref<StickyWindowState>()
+const appearancePanelRef = ref<HTMLElement>()
 const saveMessage = ref('已同步')
 const pendingPatch = ref<UpdateItemInput>({})
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -146,6 +150,18 @@ function formatOpacityTooltip(value?: number) {
   return value === undefined ? null : `${value}%`
 }
 
+/** 点击便签其他区域时关闭外观面板，避免遮挡编辑内容。 */
+function handleDocumentPointerDown(event: PointerEvent) {
+  const target = event.target
+  if (!(target instanceof Node)) return
+  if (appearancePanelRef.value?.contains(target)) return
+  appearanceOpen.value = false
+}
+
+function handleWindowBlur() {
+  appearanceOpen.value = false
+}
+
 function applyDraft(patch: UpdateItemInput) {
   if (!item.value) return
   item.value = { ...item.value, ...patch }
@@ -186,10 +202,10 @@ async function updateStickyState(input: {
   isMinimal?: boolean
 }) {
   if (!state.value) return
-  state.value = await window.desktopWorkspace.sticky.updateState(itemId, { ...input })
-  if (input.theme) {
-    windowParameters.set('stickyTheme', input.theme)
-    window.history.replaceState(null, '', `?${windowParameters.toString()}`)
+  try {
+    state.value = await window.desktopWorkspace.sticky.updateState(itemId, { ...input })
+  } catch {
+    saveMessage.value = '外观设置保存失败，请重试'
   }
 }
 
@@ -229,6 +245,8 @@ async function handleClose() {
 }
 
 onMounted(async () => {
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+  window.addEventListener('blur', handleWindowBlur)
   if (!itemId) {
     window.close()
     return
@@ -248,6 +266,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  window.removeEventListener('blur', handleWindowBlur)
   if (saveTimer) clearTimeout(saveTimer)
   if (Object.keys(pendingPatch.value).length) void persist()
   removeItemChangedListener?.()

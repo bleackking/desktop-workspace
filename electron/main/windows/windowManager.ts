@@ -16,10 +16,7 @@ import type { Category, ItemDetail } from '@shared/items'
 import type { ReminderAlertPayload } from '@shared/reminders'
 import type { ApplicationSettings, ApplicationSettingsSnapshot } from '@shared/settings'
 import { resolveThemeBaseColors } from '@shared/theme'
-import type {
-  StickyWindowTheme,
-  UpdateStickyWindowInput,
-} from '@shared/stickyWindows'
+import type { StickyWindowTheme, UpdateStickyWindowInput } from '@shared/stickyWindows'
 import { resolveApplicationIconPath } from '../app/icon'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
 import type { StickyWindowService } from '../services/stickyWindowService'
@@ -39,6 +36,14 @@ const STICKY_WINDOW_BACKGROUNDS: Record<StickyWindowTheme, string> = {
   pink: '#f9e3eb',
   white: '#f3f4f6',
 }
+
+/** 新旧默认尺寸仅用于识别尚未被用户手动调整过的便签窗口。 */
+const STICKY_WINDOW_DEFAULT_SIZE = { width: 360, height: 300 } as const
+
+const LEGACY_STICKY_WINDOW_DEFAULT_SIZES = [
+  { width: 320, height: 260 },
+  { width: 480, height: 360 },
+] as const
 
 interface ReminderAlertWindow {
   payload: ReminderAlertPayload
@@ -390,20 +395,26 @@ export class WindowManager {
 
   openSticky(itemId: string) {
     const existingWindow = this.stickyWindows.get(itemId)
-    if (existingWindow) {
+    if (existingWindow && !existingWindow.isDestroyed()) {
+      if (existingWindow.isMinimized()) existingWindow.restore()
       this.requestWindowShow(existingWindow, true)
       return
     }
+    if (existingWindow) this.stickyWindows.delete(itemId)
 
     const state = this.stickyWindowService.get(itemId)
+    /** 保留用户调整过的尺寸，仅升级历史默认尺寸。 */
+    const shouldUpgradeDefaultSize = LEGACY_STICKY_WINDOW_DEFAULT_SIZES.some(
+      (size) => state.width === size.width && state.height === size.height,
+    )
     const restoredBounds = this.ensureVisibleBounds(
       {
         x: state.x ?? 0,
         y: state.y ?? 0,
-        width: state.width,
-        height: state.height,
+        width: shouldUpgradeDefaultSize ? STICKY_WINDOW_DEFAULT_SIZE.width : state.width,
+        height: shouldUpgradeDefaultSize ? STICKY_WINDOW_DEFAULT_SIZE.height : state.height,
       },
-      { x: 0, y: 0, width: 320, height: 260 },
+      { x: 0, y: 0, ...STICKY_WINDOW_DEFAULT_SIZE },
       state.x !== null && state.y !== null,
     )
     const stickyWindow = this.createWindow({
@@ -443,17 +454,20 @@ export class WindowManager {
   }
 
   updateStickyState(itemId: string, input: UpdateStickyWindowInput) {
+    const nextState = this.stickyWindowService.updateAppearance(itemId, input)
     const stickyWindow = this.stickyWindows.get(itemId)
-    if (stickyWindow && input.alwaysOnTop !== undefined) {
+    if (!stickyWindow || stickyWindow.isDestroyed()) return nextState
+
+    if (input.alwaysOnTop !== undefined) {
       stickyWindow.setAlwaysOnTop(input.alwaysOnTop)
     }
-    if (stickyWindow && input.opacity !== undefined) {
+    if (input.opacity !== undefined) {
       stickyWindow.setOpacity(input.opacity)
     }
-    if (stickyWindow && input.theme !== undefined) {
+    if (input.theme !== undefined) {
       stickyWindow.setBackgroundColor(STICKY_WINDOW_BACKGROUNDS[input.theme])
     }
-    return this.stickyWindowService.updateAppearance(itemId, input)
+    return nextState
   }
 
   broadcastItemChanged(item: ItemDetail, excludedWebContentsId?: number) {
