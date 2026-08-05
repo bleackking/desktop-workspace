@@ -5,11 +5,14 @@
 import { defineStore } from 'pinia'
 import type {
   Category,
+  CreateCategoryInput,
   CreateItemInput,
   ItemDetail,
   ItemQuery,
   ItemSummary,
+  ReorderCategoriesInput,
   Tag,
+  UpdateCategoryInput,
   UpdateItemInput,
 } from '@shared/items'
 
@@ -133,6 +136,27 @@ export const useItemStore = defineStore('items', {
     async remove(id: string) {
       await window.desktopWorkspace.items.remove(id)
       this.applyRemoved(id)
+    },
+    setCategories(categories: Category[]) { this.categories = categories },
+    async refreshCategories() { this.categories = await window.desktopWorkspace.organization.listCategories() },
+    async createCategory(input: CreateCategoryInput) {
+      const category = await window.desktopWorkspace.organization.createCategory(input)
+      await this.refreshCategories()
+      return category
+    },
+    async updateCategory(id: string, input: UpdateCategoryInput) {
+      const category = await window.desktopWorkspace.organization.updateCategory(id, input)
+      await this.refreshCategories()
+      return category
+    },
+    async reorderCategories(input: ReorderCategoriesInput) {
+      this.categories = await window.desktopWorkspace.organization.reorderCategories(input)
+    },
+    async removeCategory(id: string) {
+      const result = await window.desktopWorkspace.organization.removeCategory(id)
+      result.affectedItems.forEach((item) => this.replaceSaved(item))
+      await this.refreshCategories()
+      return result
     },
     async refreshTags() {
       this.tags = await window.desktopWorkspace.organization.listTags()

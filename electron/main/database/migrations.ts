@@ -106,4 +106,13 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
       `)
     },
   },
-]
+  {
+    version: 6,
+    description: '为分类增加图标字段',
+    migrate(database) {
+      // 为既有分类补充默认图标，保证升级后可直接显示。
+      database.exec("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'briefcase';")
+      database.prepare('UPDATE categories SET icon = ? WHERE name = ?').run('book', '学习')
+      database.prepare('UPDATE categories SET icon = ? WHERE name = ?').run('coffee', '生活')
+    },
+  },]

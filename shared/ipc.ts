@@ -12,11 +12,14 @@ import type {
   Category,
   CreateCategoryInput,
   CreateItemInput,
+  DeleteCategoryResult,
   CreateTagInput,
   ItemDetail,
   ItemQuery,
   ItemSummary,
+  ReorderCategoriesInput,
   Tag,
+  UpdateCategoryInput,
   UpdateItemInput,
 } from '@shared/items'
 import type {
@@ -90,6 +93,10 @@ export const IPC_CHANNELS = {
   itemRemoved: 'items:removed',
   categoryList: 'organization:categories:list',
   categoryCreate: 'organization:categories:create',
+  categoryUpdate: 'organization:categories:update',
+  categoryReorder: 'organization:categories:reorder',
+  categoryRemove: 'organization:categories:remove',
+  categoryChanged: 'organization:categories:changed',
   tagList: 'organization:tags:list',
   tagCreate: 'organization:tags:create',
   reminderAgenda: 'reminders:agenda',
@@ -200,6 +207,10 @@ export interface DesktopWorkspaceApi {
   organization: {
     listCategories: () => Promise<Category[]>
     createCategory: (input: CreateCategoryInput) => Promise<Category>
+    updateCategory: (id: string, input: UpdateCategoryInput) => Promise<Category>
+    reorderCategories: (input: ReorderCategoriesInput) => Promise<Category[]>
+    removeCategory: (id: string) => Promise<DeleteCategoryResult>
+    onCategoriesChanged: (listener: (categories: Category[]) => void) => () => void
     listTags: () => Promise<Tag[]>
     createTag: (input: CreateTagInput) => Promise<Tag>
   }

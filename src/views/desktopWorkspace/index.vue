@@ -13,6 +13,7 @@
       @confirm="handleConfirmRemove"
       @cancel="pendingRemoveItem = undefined"
     />
+    <CategoryManagerModal :open="isCategoryManagerOpen" :categories="itemStore.categories" :is-operating="isCategoryOperationPending" :error-message="categoryOperationError" @close="isCategoryManagerOpen = false" @create="handleCategoryCreate" @update="handleCategoryUpdate" @reorder="handleCategoryReorder" @remove="handleCategoryRemove" />
     <div class="workspace-content">
       <WorkspaceSidebar
         :active-view="activeView"
@@ -20,6 +21,7 @@
         :categories="itemStore.categories"
         @change-view="handleViewChange"
         @change-category="handleCategoryChange"
+        @manage-categories="handleOpenCategoryManager"
       />
       <SettingsPanel v-if="activeView === 'settings'" ref="settingsPanel" />
       <template v-else>
@@ -61,11 +63,12 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ApplicationMenuAction } from '@shared/ipc'
-import type { ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '@shared/items'
+import type { Category, CreateCategoryInput, ItemDetail, ReorderCategoriesInput, UpdateCategoryInput, ItemQuery, ItemSummary, UpdateItemInput } from '@shared/items'
 import type { ReminderAgendaEntry } from '@shared/reminders'
 import { useItemAutoSave } from '@/composables/useItemAutoSave'
 import { useApplicationStore } from '@/stores/application'
 import { useItemStore } from '@/stores/items'
+import CategoryManagerModal from './components/CategoryManagerModal.vue'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
 import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
@@ -87,6 +90,9 @@ const activeView = ref<WorkspaceView>('today')
 const settingsPanel = ref<SettingsPanelExpose>()
 const activeCategoryId = ref('')
 const searchKeyword = ref('')
+const isCategoryManagerOpen = ref(false)
+const isCategoryOperationPending = ref(false)
+const categoryOperationError = ref('')
 const todayReminders = ref<ReminderAgendaEntry[]>([])
 const pendingRemoveItem = ref<ItemDetail>()
 const viewTitle = computed(
@@ -172,6 +178,27 @@ async function handleApplicationMenuAction(action: ApplicationMenuAction) {
   if (changed) await handleCreate()
 }
 
+function handleOpenCategoryManager() {
+  categoryOperationError.value = ''
+  isCategoryManagerOpen.value = true
+}
+
+async function runCategoryOperation(operation: () => Promise<void>) {
+  isCategoryOperationPending.value = true
+  categoryOperationError.value = ''
+  try {
+    await operation()
+  } catch {
+    categoryOperationError.value = '分类未能保存，请稍后重试。'
+  } finally {
+    isCategoryOperationPending.value = false
+  }
+}
+
+function handleCategoryCreate(input: CreateCategoryInput) { void runCategoryOperation(async () => { await itemStore.createCategory(input) }) }
+function handleCategoryUpdate(id: string, input: UpdateCategoryInput) { void runCategoryOperation(async () => { await itemStore.updateCategory(id, input) }) }
+function handleCategoryReorder(input: ReorderCategoriesInput) { void runCategoryOperation(async () => { await itemStore.reorderCategories(input) }) }
+function handleCategoryRemove(id: string) { void runCategoryOperation(async () => { await itemStore.removeCategory(id); if (activeCategoryId.value === id) { activeCategoryId.value = ''; await refreshItems() } }) }
 async function handleCategoryChange(categoryId: string) {
   if (activeView.value === 'settings') {
     const canLeave = (await settingsPanel.value?.requestLeave()) ?? true

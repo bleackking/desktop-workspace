@@ -52,6 +52,10 @@ var IPC_CHANNELS = {
 	itemRemoved: "items:removed",
 	categoryList: "organization:categories:list",
 	categoryCreate: "organization:categories:create",
+	categoryUpdate: "organization:categories:update",
+	categoryReorder: "organization:categories:reorder",
+	categoryRemove: "organization:categories:remove",
+	categoryChanged: "organization:categories:changed",
 	tagList: "organization:tags:list",
 	tagCreate: "organization:tags:create",
 	reminderAgenda: "reminders:agenda",
@@ -150,6 +154,16 @@ var desktopWorkspaceApi = {
 	organization: {
 		listCategories: () => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryList),
 		createCategory: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryCreate, input),
+		updateCategory: (id, input) => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryUpdate, id, input),
+		reorderCategories: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryReorder, input),
+		removeCategory: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.categoryRemove, id),
+		onCategoriesChanged(listener) {
+			const handler = (_event, categories) => {
+				listener(categories);
+			};
+			electron.ipcRenderer.on(IPC_CHANNELS.categoryChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.categoryChanged, handler);
+		},
 		listTags: () => electron.ipcRenderer.invoke(IPC_CHANNELS.tagList),
 		createTag: (input) => electron.ipcRenderer.invoke(IPC_CHANNELS.tagCreate, input)
 	},

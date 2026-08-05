@@ -16,6 +16,7 @@
     </nav>
     <section v-subtle-scrollbar class="category-panel dw-scrollable">
       <div class="category-heading">分类</div>
+      <Button class="category-manage-button" type="text" :auto-insert-space="false" @click="emit('manageCategories')"><SettingOutlined />分类管理</Button>
       <Button
         v-for="category in categories"
         :key="category.id"
@@ -66,6 +67,7 @@ defineProps<{
 const emit = defineEmits<{
   changeView: [view: WorkspaceView]
   changeCategory: [categoryId: string]
+  manageCategories: []
 }>()
 const navigationItems: {
   id: Exclude<WorkspaceView, 'settings'>
@@ -186,6 +188,8 @@ const navigationItems: {
   font-size: 13px;
 }
 
+.category-manage-button { display: flex; width: 100%; height: 34px; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 5px; padding: 0 8px; border-radius: 8px; color: var(--dw-color-primary); }
+
 .category-item {
   justify-content: flex-start;
   gap: 11px;
@@ -230,7 +234,9 @@ const navigationItems: {
     margin-top: 24px;
   }
 
-  .category-item {
+  .category-manage-button { display: flex; width: 100%; height: 34px; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 5px; padding: 0 8px; border-radius: 8px; color: var(--dw-color-primary); }
+
+.category-item {
     font-size: 14px;
   }
 

@@ -8,6 +8,7 @@ import type {
   Category,
   CreateCategoryInput,
   CreateItemInput,
+  DeleteCategoryResult,
   CreateTagInput,
   ItemDetail,
   ItemPriority,
@@ -15,9 +16,11 @@ import type {
   ItemStatus,
   ItemSummary,
   ItemType,
+  ReorderCategoriesInput,
   SearchHighlightSegment,
   Tag,
   TodoStatus,
+  UpdateCategoryInput,
   UpdateItemInput,
 } from '@shared/items'
 
@@ -233,7 +236,7 @@ export class ItemRepository {
   listCategories(): Category[] {
     return this.database
       .prepare(
-        'SELECT id, name, color, sort_order, created_at, updated_at FROM categories ORDER BY sort_order ASC, name ASC',
+        `SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status <> 'deleted' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`,
       )
       .all()
       .map((row) => {
@@ -241,7 +244,9 @@ export class ItemRepository {
           id: string
           name: string
           color: string
+          icon: Category['icon']
           sort_order: number
+          item_count: number
           created_at: string
           updated_at: string
         }
@@ -249,6 +254,8 @@ export class ItemRepository {
           id: value.id,
           name: value.name,
           color: value.color,
+          icon: value.icon,
+          itemCount: value.item_count,
           sortOrder: value.sort_order,
           createdAt: value.created_at,
           updatedAt: value.updated_at,
@@ -265,13 +272,49 @@ export class ItemRepository {
     this.database
       .prepare(
         `
-      INSERT INTO categories (id, name, color, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO categories (id, name, color, icon, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
     `,
       )
-      .run(id, input.name.trim(), input.color, maximumOrder.value + 1, now, now)
+      .run(id, input.name.trim(), input.color, input.icon, maximumOrder.value + 1, now, now)
     return this.listCategories().find((category) => category.id === id) as Category
   }
 
+  updateCategory(id: string, input: UpdateCategoryInput): Category {
+    const name = input.name.trim()
+    this.requireCategory(id)
+    this.assertCategoryNameAvailable(name, id)
+    const now = new Date().toISOString()
+    this.database
+      .prepare('UPDATE categories SET name = ?, color = ?, icon = ?, updated_at = ? WHERE id = ?')
+      .run(name, input.color, input.icon, now, id)
+    return this.requireCategory(id)
+  }
+
+  reorderCategories(input: ReorderCategoriesInput): Category[] {
+    const currentIds = this.listCategories().map((category) => category.id)
+    if (currentIds.length !== input.categoryIds.length || new Set(input.categoryIds).size !== currentIds.length) {
+      throw new Error('分类排序数据已变更，请刷新后重试。')
+    }
+    const now = new Date().toISOString()
+    const reorder = this.database.transaction(() => {
+      const update = this.database.prepare('UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ?')
+      input.categoryIds.forEach((categoryId, index) => update.run(index + 1, now, categoryId))
+    })
+    reorder()
+    return this.listCategories()
+  }
+
+  removeCategory(id: string): DeleteCategoryResult {
+    this.requireCategory(id)
+    const now = new Date().toISOString()
+    const remove = this.database.transaction(() => {
+      const affectedItems = this.database.prepare('SELECT * FROM items WHERE category_id = ?').all(id) as ItemRow[]
+      this.database.prepare('UPDATE items SET category_id = NULL, updated_at = ?, revision = revision + 1 WHERE category_id = ?').run(now, id)
+      this.database.prepare('DELETE FROM categories WHERE id = ?').run(id)
+      return affectedItems.map((item) => this.requireItem(item.id))
+    })
+    return { categoryId: id, affectedItems: remove() }
+  }
   listTags(): Tag[] {
     return this.database
       .prepare(
@@ -385,6 +428,16 @@ export class ItemRepository {
     return summary
   }
 
+  private requireCategory(id: string): Category {
+    const category = this.listCategories().find((item) => item.id === id)
+    if (!category) throw new Error('分类不存在或已被删除。')
+    return category
+  }
+
+  private assertCategoryNameAvailable(name: string, excludedId?: string) {
+    const duplicate = this.database.prepare('SELECT id FROM categories WHERE name = ?').get(name) as { id: string } | undefined
+    if (duplicate && duplicate.id !== excludedId) throw new Error('分类名称已存在，请使用其他名称。')
+  }
   private getItemTags(itemId: string): Tag[] {
     return this.database
       .prepare(

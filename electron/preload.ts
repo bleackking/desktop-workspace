@@ -99,6 +99,16 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
   organization: {
     listCategories: () => ipcRenderer.invoke(IPC_CHANNELS.categoryList),
     createCategory: (input) => ipcRenderer.invoke(IPC_CHANNELS.categoryCreate, input),
+    updateCategory: (id, input) => ipcRenderer.invoke(IPC_CHANNELS.categoryUpdate, id, input),
+    reorderCategories: (input) => ipcRenderer.invoke(IPC_CHANNELS.categoryReorder, input),
+    removeCategory: (id) => ipcRenderer.invoke(IPC_CHANNELS.categoryRemove, id),
+    onCategoriesChanged(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, categories: Parameters<typeof listener>[0]) => {
+        listener(categories)
+      }
+      ipcRenderer.on(IPC_CHANNELS.categoryChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.categoryChanged, handler)
+    },
     listTags: () => ipcRenderer.invoke(IPC_CHANNELS.tagList),
     createTag: (input) => ipcRenderer.invoke(IPC_CHANNELS.tagCreate, input),
   },

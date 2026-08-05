@@ -12,7 +12,7 @@ import {
   type ApplicationMenuAction,
   type MainWindowCloseAction,
 } from '@shared/ipc'
-import type { ItemDetail } from '@shared/items'
+import type { Category, ItemDetail } from '@shared/items'
 import type { ReminderAlertPayload } from '@shared/reminders'
 import type { ApplicationSettings, ApplicationSettingsSnapshot } from '@shared/settings'
 import { resolveThemeBaseColors } from '@shared/theme'
@@ -423,6 +423,10 @@ export class WindowManager {
 
   broadcastSettingsChanged(snapshot: ApplicationSettingsSnapshot) {
     this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot)
+  }
+
+  broadcastCategoriesChanged(categories: Category[]) {
+    this.broadcast(IPC_CHANNELS.categoryChanged, categories)
   }
 
   broadcastApplicationUpdateStatus(status: ApplicationUpdateStatus) {

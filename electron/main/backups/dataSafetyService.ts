@@ -21,6 +21,7 @@ import type {
   DataOperationErrorCode,
   DataSafetyStatus,
 } from '@shared/dataSafety'
+import { categoryIconNames } from '@shared/items'
 import type { LocalLogger } from '../logging/localLogger'
 
 const BACKUP_FORMAT = 'desktop-workspace-backup'
@@ -36,6 +37,7 @@ const categoryRowSchema = z
     id: z.string().uuid(),
     name: z.string(),
     color: z.string(),
+    icon: z.enum(categoryIconNames).default('briefcase'),
     sort_order: z.number().int(),
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),
@@ -458,9 +460,9 @@ export class DataSafetyService {
   private restoreCategories(document: BackupDocument) {
     const insert = this.database.prepare(`
       INSERT INTO categories
-        (id, name, color, sort_order, created_at, updated_at)
+        (id, name, color, icon, sort_order, created_at, updated_at)
       VALUES
-        (@id, @name, @color, @sort_order, @created_at, @updated_at)
+        (@id, @name, @color, @icon, @sort_order, @created_at, @updated_at)
     `)
     document.data.categories.forEach((row) => insert.run(row))
   }

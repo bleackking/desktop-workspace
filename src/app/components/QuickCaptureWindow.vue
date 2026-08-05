@@ -112,7 +112,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Button, Input, Select } from 'antdv-next'
-import type { ItemType } from '@shared/items'
+import type { Category, ItemType } from '@shared/items'
 import type { ReminderParseResult } from '@shared/reminders'
 import type { QuickCaptureDraft } from '@shared/settings'
 
@@ -123,7 +123,7 @@ const draft = reactive<QuickCaptureDraft>({
   categoryId: null,
   tagIds: [],
 })
-const categories = ref<{ id: string; name: string }[]>([])
+const categories = ref<Category[]>([])
 const tags = ref<{ id: string; name: string }[]>([])
 const parseResult = ref<ReminderParseResult>()
 const ignoredSuggestionContent = ref('')
@@ -139,6 +139,14 @@ const saveShortcutHint =
     : 'Ctrl + Enter 保存 · Esc 隐藏'
 let parseTimer: ReturnType<typeof setTimeout> | undefined
 let draftTimer: ReturnType<typeof setTimeout> | undefined
+let removeCategoriesChangedListener: (() => void) | undefined
+
+function syncCategories(categoryList: Category[]) {
+  categories.value = categoryList
+  if (draft.categoryId && !categoryList.some((category) => category.id === draft.categoryId)) {
+    draft.categoryId = null
+  }
+}
 
 const normalizedContent = computed(() => draft.content.replace(/^(?:\[\]|\/todo)\s*/i, '').trim())
 const detectedType = computed<ItemType>(() =>
@@ -294,14 +302,16 @@ onMounted(async () => {
     window.desktopWorkspace.organization.listTags(),
   ])
   Object.assign(draft, storedDraft)
-  categories.value = categoryList
+  syncCategories(categoryList)
   tags.value = tagList
+  removeCategoriesChangedListener = window.desktopWorkspace.organization.onCategoriesChanged(syncCategories)
   window.addEventListener('keydown', handleWindowKeydown)
   window.addEventListener('focus', focusInput)
   requestAnimationFrame(focusInput)
 })
 
 onBeforeUnmount(() => {
+  removeCategoriesChangedListener?.()
   if (parseTimer) clearTimeout(parseTimer)
   if (draftTimer) clearTimeout(draftTimer)
   window.removeEventListener('keydown', handleWindowKeydown)

@@ -5,6 +5,7 @@
 import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS, type ApplicationHealth } from '@shared/ipc'
+import { categoryIconNames } from '@shared/items'
 import type { ApplicationSettingsSnapshot } from '@shared/settings'
 import { themePreferencesSchema } from '@shared/themeValidation'
 import type { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
@@ -65,8 +66,10 @@ const createCategorySchema = z
   .object({
     name: z.string().trim().min(1).max(50),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    icon: z.enum(categoryIconNames),
   })
   .strict()
+const reorderCategoriesSchema = z.object({ categoryIds: z.array(idSchema).min(1).max(500) }).strict()
 const createTagSchema = z
   .object({
     name: z.string().trim().min(1).max(50),
@@ -266,9 +269,27 @@ export function registerIpcHandlers(options: {
     return item
   })
   ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories())
-  ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input: unknown) =>
-    options.itemService.createCategory(createCategorySchema.parse(input)),
-  )
+  ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input: unknown) => {
+    const category = options.itemService.createCategory(createCategorySchema.parse(input))
+    options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories())
+    return category
+  })
+  ipcMain.handle(IPC_CHANNELS.categoryUpdate, (_event, id: unknown, input: unknown) => {
+    const category = options.itemService.updateCategory(idSchema.parse(id), createCategorySchema.parse(input))
+    options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories())
+    return category
+  })
+  ipcMain.handle(IPC_CHANNELS.categoryReorder, (_event, input: unknown) => {
+    const categories = options.itemService.reorderCategories(reorderCategoriesSchema.parse(input))
+    options.windowManager.broadcastCategoriesChanged(categories)
+    return categories
+  })
+  ipcMain.handle(IPC_CHANNELS.categoryRemove, (event, id: unknown) => {
+    const result = options.itemService.removeCategory(idSchema.parse(id))
+    result.affectedItems.forEach((item) => options.windowManager.broadcastItemChanged(item, event.sender.id))
+    options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories())
+    return result
+  })
   ipcMain.handle(IPC_CHANNELS.tagList, () => options.itemService.listTags())
   ipcMain.handle(IPC_CHANNELS.tagCreate, (_event, input: unknown) =>
     options.itemService.createTag(createTagSchema.parse(input)),

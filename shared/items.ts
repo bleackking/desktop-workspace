@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Item、Category 与 Tag 的共享业务模型。
  * 所有时间字段使用 UTC ISO 8601 字符串，数据库是唯一持久化事实来源。
  */
@@ -6,11 +6,15 @@ export type ItemType = 'note' | 'todo'
 export type ItemStatus = 'active' | 'archived' | 'deleted'
 export type TodoStatus = 'pending' | 'completed' | null
 export type ItemPriority = 'none' | 'low' | 'medium' | 'high'
+export const categoryIconNames = ['briefcase', 'book', 'coffee', 'folder', 'bulb', 'star', 'flag'] as const
+export type CategoryIconName = (typeof categoryIconNames)[number]
 
 export interface Category {
   id: string
   name: string
   color: string
+  icon: CategoryIconName
+  itemCount: number
   sortOrder: number
   createdAt: string
   updatedAt: string
@@ -95,6 +99,22 @@ export interface UpdateItemInput {
 export interface CreateCategoryInput {
   name: string
   color: string
+  icon: CategoryIconName
+}
+
+export interface UpdateCategoryInput {
+  name: string
+  color: string
+  icon: CategoryIconName
+}
+
+export interface ReorderCategoriesInput {
+  categoryIds: string[]
+}
+
+export interface DeleteCategoryResult {
+  categoryId: string
+  affectedItems: ItemDetail[]
 }
 
 export interface CreateTagInput {

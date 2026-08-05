@@ -4841,6 +4841,17 @@ function superRefine(fn, params) {
 	return /* @__PURE__ */ _superRefine(fn, params);
 }
 //#endregion
+//#region shared/items.ts
+var categoryIconNames = [
+	"briefcase",
+	"book",
+	"coffee",
+	"folder",
+	"bulb",
+	"star",
+	"flag"
+];
+//#endregion
 //#region electron/main/backups/dataSafetyService.ts
 /**
 * 本地数据安全服务。
@@ -4856,6 +4867,7 @@ var categoryRowSchema = object({
 	id: string().uuid(),
 	name: string(),
 	color: string(),
+	icon: _enum(categoryIconNames).default("briefcase"),
 	sort_order: number().int(),
 	created_at: string().datetime(),
 	updated_at: string().datetime()
@@ -5206,9 +5218,9 @@ var DataSafetyService = class {
 	restoreCategories(document) {
 		const insert = this.database.prepare(`
       INSERT INTO categories
-        (id, name, color, sort_order, created_at, updated_at)
+        (id, name, color, icon, sort_order, created_at, updated_at)
       VALUES
-        (@id, @name, @color, @sort_order, @created_at, @updated_at)
+        (@id, @name, @color, @icon, @sort_order, @created_at, @updated_at)
     `);
 		document.data.categories.forEach((row) => insert.run(row));
 	}
@@ -5382,6 +5394,15 @@ var DATABASE_MIGRATIONS = [
         SELECT rowid, title, content FROM items;
       `);
 		}
+	},
+	{
+		version: 6,
+		description: "为分类增加图标字段",
+		migrate(database) {
+			database.exec("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'briefcase';");
+			database.prepare("UPDATE categories SET icon = ? WHERE name = ?").run("book", "学习");
+			database.prepare("UPDATE categories SET icon = ? WHERE name = ?").run("coffee", "生活");
+		}
 	}
 ];
 //#endregion
@@ -5518,6 +5539,10 @@ var IPC_CHANNELS = {
 	itemRemoved: "items:removed",
 	categoryList: "organization:categories:list",
 	categoryCreate: "organization:categories:create",
+	categoryUpdate: "organization:categories:update",
+	categoryReorder: "organization:categories:reorder",
+	categoryRemove: "organization:categories:remove",
+	categoryChanged: "organization:categories:changed",
 	tagList: "organization:tags:list",
 	tagCreate: "organization:tags:create",
 	reminderAgenda: "reminders:agenda",
@@ -5825,8 +5850,10 @@ var updateItemSchema = createItemSchema.partial().extend({
 }).strict();
 var createCategorySchema = object({
 	name: string().trim().min(1).max(50),
-	color: string().regex(/^#[0-9a-fA-F]{6}$/)
+	color: string().regex(/^#[0-9a-fA-F]{6}$/),
+	icon: _enum(categoryIconNames)
 }).strict();
+var reorderCategoriesSchema = object({ categoryIds: array(idSchema).min(1).max(500) }).strict();
 var createTagSchema = object({
 	name: string().trim().min(1).max(50),
 	color: string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional()
@@ -5986,7 +6013,27 @@ function registerIpcHandlers(options) {
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories());
-	ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input) => options.itemService.createCategory(createCategorySchema.parse(input)));
+	ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input) => {
+		const category = options.itemService.createCategory(createCategorySchema.parse(input));
+		options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories());
+		return category;
+	});
+	ipcMain.handle(IPC_CHANNELS.categoryUpdate, (_event, id, input) => {
+		const category = options.itemService.updateCategory(idSchema.parse(id), createCategorySchema.parse(input));
+		options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories());
+		return category;
+	});
+	ipcMain.handle(IPC_CHANNELS.categoryReorder, (_event, input) => {
+		const categories = options.itemService.reorderCategories(reorderCategoriesSchema.parse(input));
+		options.windowManager.broadcastCategoriesChanged(categories);
+		return categories;
+	});
+	ipcMain.handle(IPC_CHANNELS.categoryRemove, (event, id) => {
+		const result = options.itemService.removeCategory(idSchema.parse(id));
+		result.affectedItems.forEach((item) => options.windowManager.broadcastItemChanged(item, event.sender.id));
+		options.windowManager.broadcastCategoriesChanged(options.itemService.listCategories());
+		return result;
+	});
 	ipcMain.handle(IPC_CHANNELS.tagList, () => options.itemService.listTags());
 	ipcMain.handle(IPC_CHANNELS.tagCreate, (_event, input) => options.itemService.createTag(createTagSchema.parse(input)));
 	ipcMain.handle(IPC_CHANNELS.reminderAgenda, (_event, query) => options.reminderService.listAgenda(reminderAgendaSchema.parse(query)));
@@ -6322,12 +6369,14 @@ var ItemRepository = class {
 		return this.requireItem(id);
 	}
 	listCategories() {
-		return this.database.prepare("SELECT id, name, color, sort_order, created_at, updated_at FROM categories ORDER BY sort_order ASC, name ASC").all().map((row) => {
+		return this.database.prepare(`SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status <> 'deleted' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`).all().map((row) => {
 			const value = row;
 			return {
 				id: value.id,
 				name: value.name,
 				color: value.color,
+				icon: value.icon,
+				itemCount: value.item_count,
 				sortOrder: value.sort_order,
 				createdAt: value.created_at,
 				updatedAt: value.updated_at
@@ -6339,9 +6388,40 @@ var ItemRepository = class {
 		const id = randomUUID();
 		const maximumOrder = this.database.prepare("SELECT COALESCE(MAX(sort_order), 0) AS value FROM categories").get();
 		this.database.prepare(`
-      INSERT INTO categories (id, name, color, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, input.name.trim(), input.color, maximumOrder.value + 1, now, now);
+      INSERT INTO categories (id, name, color, icon, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, input.name.trim(), input.color, input.icon, maximumOrder.value + 1, now, now);
 		return this.listCategories().find((category) => category.id === id);
+	}
+	updateCategory(id, input) {
+		const name = input.name.trim();
+		this.requireCategory(id);
+		this.assertCategoryNameAvailable(name, id);
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		this.database.prepare("UPDATE categories SET name = ?, color = ?, icon = ?, updated_at = ? WHERE id = ?").run(name, input.color, input.icon, now, id);
+		return this.requireCategory(id);
+	}
+	reorderCategories(input) {
+		const currentIds = this.listCategories().map((category) => category.id);
+		if (currentIds.length !== input.categoryIds.length || new Set(input.categoryIds).size !== currentIds.length) throw new Error("分类排序数据已变更，请刷新后重试。");
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		this.database.transaction(() => {
+			const update = this.database.prepare("UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ?");
+			input.categoryIds.forEach((categoryId, index) => update.run(index + 1, now, categoryId));
+		})();
+		return this.listCategories();
+	}
+	removeCategory(id) {
+		this.requireCategory(id);
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		return {
+			categoryId: id,
+			affectedItems: this.database.transaction(() => {
+				const affectedItems = this.database.prepare("SELECT * FROM items WHERE category_id = ?").all(id);
+				this.database.prepare("UPDATE items SET category_id = NULL, updated_at = ?, revision = revision + 1 WHERE category_id = ?").run(now, id);
+				this.database.prepare("DELETE FROM categories WHERE id = ?").run(id);
+				return affectedItems.map((item) => this.requireItem(item.id));
+			})()
+		};
 	}
 	listTags() {
 		return this.database.prepare("SELECT id, name, color, created_at, updated_at FROM tags ORDER BY name COLLATE NOCASE ASC").all().map((row) => {
@@ -6419,6 +6499,15 @@ var ItemRepository = class {
 			contentPreview: highlightedContent ? parseHighlightSegments(highlightedContent) : createHighlightSegments(contentPreview, searchKeyword)
 		};
 		return summary;
+	}
+	requireCategory(id) {
+		const category = this.listCategories().find((item) => item.id === id);
+		if (!category) throw new Error("分类不存在或已被删除。");
+		return category;
+	}
+	assertCategoryNameAvailable(name, excludedId) {
+		const duplicate = this.database.prepare("SELECT id FROM categories WHERE name = ?").get(name);
+		if (duplicate && duplicate.id !== excludedId) throw new Error("分类名称已存在，请使用其他名称。");
 	}
 	getItemTags(itemId) {
 		return this.database.prepare(`
@@ -7824,6 +7913,15 @@ var ItemService = class {
 	}
 	createCategory(input) {
 		return this.repository.createCategory(input);
+	}
+	updateCategory(id, input) {
+		return this.repository.updateCategory(id, input);
+	}
+	reorderCategories(input) {
+		return this.repository.reorderCategories(input);
+	}
+	removeCategory(id) {
+		return this.repository.removeCategory(id);
 	}
 	listTags() {
 		return this.repository.listTags();
@@ -23141,6 +23239,9 @@ var WindowManager = class {
 	}
 	broadcastSettingsChanged(snapshot) {
 		this.broadcast(IPC_CHANNELS.applicationSettingsChanged, snapshot);
+	}
+	broadcastCategoriesChanged(categories) {
+		this.broadcast(IPC_CHANNELS.categoryChanged, categories);
 	}
 	broadcastApplicationUpdateStatus(status) {
 		this.broadcast(IPC_CHANNELS.applicationUpdateStatusChanged, status);
