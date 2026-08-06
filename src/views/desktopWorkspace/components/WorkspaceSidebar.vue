@@ -34,12 +34,23 @@
           :auto-insert-space="false"
           @click="emit('changeCategory', category.id)"
         >
-          <i :style="{ background: category.color }"></i>
-          <Tooltip v-if="isCategoryNameTruncated(category.name)" :title="category.name">
-            <span class="category-name">{{ getCategoryDisplayName(category.name) }}</span>
-          </Tooltip>
-          <span v-else class="category-name">{{ category.name }}</span>
-          <span class="category-count">{{ category.itemCount }}</span>
+          <Badge
+            class="category-badge"
+            :count="category.itemCount"
+            :show-zero="true"
+            size="small"
+            color="var(--dw-color-primary)"
+            :offset="[-12, 0]"
+            :title="null"
+          >
+            <span class="category-content">
+              <i :style="{ background: category.color }"></i>
+              <Tooltip v-if="isCategoryNameTruncated(category.name)" :title="category.name">
+                <span class="category-name">{{ getCategoryDisplayName(category.name) }}</span>
+              </Tooltip>
+              <span v-else class="category-name">{{ category.name }}</span>
+            </span>
+          </Badge>
         </Button>
       </div>
     </section>
@@ -66,7 +77,7 @@ import {
   SettingOutlined,
   StarOutlined,
 } from '@antdv-next/icons'
-import { Button, Tooltip } from 'antdv-next'
+import { Badge, Button, Tooltip } from 'antdv-next'
 import type { Component } from 'vue'
 import type { Category } from '@shared/items'
 
@@ -219,7 +230,7 @@ const navigationItems: {
   flex: 1 1 auto;
   flex-direction: column;
   margin-top: 28px;
-  padding: 0 9px;
+  padding: 0 4px 0 9px;
 }
 
 .category-heading {
@@ -249,11 +260,18 @@ const navigationItems: {
 
 .category-item {
   justify-content: flex-start;
-  gap: 11px;
   height: 38px;
-  padding: 0 8px;
+  padding: 0 4px 0 8px;
   border-radius: 8px;
   font-size: 14px;
+}
+
+.category-content {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
 }
 
 .category-name {
@@ -263,13 +281,11 @@ const navigationItems: {
   white-space: nowrap;
 }
 
-.category-count {
-  flex: 0 0 auto;
-  margin-left: auto;
-  margin-right: 16px;
-  color: var(--dw-color-text-secondary);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+.category-badge {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
 }
 
 .category-item i {
