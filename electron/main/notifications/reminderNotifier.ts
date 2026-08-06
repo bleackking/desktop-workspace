@@ -10,8 +10,10 @@ export function createReminderNotifier(
   windowManager: WindowManager,
   settingsService: ApplicationSettingsService,
 ) {
-  return (title: string, instanceId: string) => {
+  return (title: string, instanceId: string, itemId: string) => {
     if (settingsService.getApplicationSettings().notificationSound) shell.beep()
-    windowManager.openReminderAlert({ instanceId, title })
+    windowManager.openReminderAlert({ instanceId, itemId, title })
+    // 提醒触发后实例状态已变为 fired，同步通知主窗口刷新“今日提醒”。
+    windowManager.broadcastRemindersChanged()
   }
 }

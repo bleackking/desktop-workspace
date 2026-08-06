@@ -279,7 +279,14 @@ export function registerIpcHandlers(options: {
     if (updateInput.status !== undefined && updateInput.status !== previousStatus) {
       /** 取消归档时先作废归档期间已过期的提醒，避免旧提醒立即补发。 */
       if (updateInput.status === 'active') options.reminderService.resumeItemReminders(itemId)
+      /** 归档后条目的提醒不应继续存在：关闭它的桌面提醒浮窗。 */
+      if (updateInput.status === 'archived') {
+        options.windowManager.closeReminderAlertsByItemId(itemId)
+      }
+
       options.reminderScheduler.rescan()
+      options.windowManager.broadcastRemindersChanged()
+
     }
     return item
   })
@@ -288,9 +295,13 @@ export function registerIpcHandlers(options: {
     const item = options.itemService.get(itemId)
     options.itemService.remove(itemId)
     options.windowManager.closeSticky(itemId)
+    options.windowManager.closeReminderAlertsByItemId(itemId)
+
     options.windowManager.broadcastItemRemoved(itemId, event.sender.id)
     if (item?.categoryId) broadcastCategoryCounts()
     options.reminderScheduler.rescan()
+    options.windowManager.broadcastRemindersChanged()
+
   })
   ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id: unknown) => {
     const restoredItemId = idSchema.parse(id)
@@ -300,6 +311,8 @@ export function registerIpcHandlers(options: {
     options.windowManager.broadcastItemChanged(item, event.sender.id)
     if (item.categoryId) broadcastCategoryCounts()
     options.reminderScheduler.rescan()
+    options.windowManager.broadcastRemindersChanged()
+
     return item
   })
   ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories())
@@ -342,15 +355,23 @@ export function registerIpcHandlers(options: {
   ipcMain.handle(IPC_CHANNELS.reminderCreate, (_event, input: unknown) => {
     const reminder = options.reminderService.create(createReminderSchema.parse(input))
     options.reminderScheduler.rescan()
+    options.windowManager.broadcastRemindersChanged()
     return reminder
   })
-  ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId: unknown) => {
-    options.reminderService.complete(idSchema.parse(instanceId))
+  ipcMain.handle(IPC_CHANNELS.reminderComplete, (event, instanceId: unknown) => {
+    const completedInstanceId = idSchema.parse(instanceId)
+    options.reminderService.complete(completedInstanceId)
     options.reminderScheduler.rescan()
+    // 无论从提醒浮窗还是主窗口处理，都关闭对应浮窗并通知所有窗口刷新提醒状态。
+    options.windowManager.closeReminderAlertByInstanceId(completedInstanceId, event.sender.id)
+    options.windowManager.broadcastRemindersChanged()
   })
-  ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId: unknown) => {
-    options.reminderService.dismiss(idSchema.parse(instanceId))
+  ipcMain.handle(IPC_CHANNELS.reminderDismiss, (event, instanceId: unknown) => {
+    const dismissedInstanceId = idSchema.parse(instanceId)
+    options.reminderService.dismiss(dismissedInstanceId)
     options.reminderScheduler.rescan()
+    options.windowManager.closeReminderAlertByInstanceId(dismissedInstanceId, event.sender.id)
+    options.windowManager.broadcastRemindersChanged()
   })
   ipcMain.handle(IPC_CHANNELS.reminderAlertGet, (event) =>
     options.windowManager.getReminderAlertByWebContents(event.sender.id),
@@ -369,15 +390,19 @@ export function registerIpcHandlers(options: {
         recurringReminderActionSchema.parse(action),
       )
       options.reminderScheduler.rescan()
+      options.windowManager.broadcastRemindersChanged()
       return rule
     },
   )
-  ipcMain.handle(IPC_CHANNELS.reminderSnooze, (_event, instanceId: unknown, minutes: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.reminderSnooze, (event, instanceId: unknown, minutes: unknown) => {
+    const snoozedInstanceId = idSchema.parse(instanceId)
     const reminder = options.reminderService.snooze(
-      idSchema.parse(instanceId),
+      snoozedInstanceId,
       snoozeReminderSchema.parse(minutes),
     )
     options.reminderScheduler.rescan()
+    options.windowManager.closeReminderAlertByInstanceId(snoozedInstanceId, event.sender.id)
+    options.windowManager.broadcastRemindersChanged()
     return reminder
   })
 }

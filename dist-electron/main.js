@@ -5586,6 +5586,7 @@ var IPC_CHANNELS = {
 	reminderComplete: "reminders:complete",
 	reminderDismiss: "reminders:dismiss",
 	reminderSnooze: "reminders:snooze",
+	reminderAgendaChanged: "reminders:agenda:changed",
 	reminderAlertGet: "reminders:alert:get",
 	reminderAlertChanged: "reminders:alert:changed",
 	reminderAlertClose: "reminders:alert:close",
@@ -6049,7 +6050,10 @@ function registerIpcHandlers(options) {
 		if (updateInput.status !== void 0 && updateInput.status !== previousStatus) {
 			/** 取消归档时先作废归档期间已过期的提醒，避免旧提醒立即补发。 */
 			if (updateInput.status === "active") options.reminderService.resumeItemReminders(itemId);
+			/** 归档后条目的提醒不应继续存在：关闭它的桌面提醒浮窗。 */
+			if (updateInput.status === "archived") options.windowManager.closeReminderAlertsByItemId(itemId);
 			options.reminderScheduler.rescan();
+			options.windowManager.broadcastRemindersChanged();
 		}
 		return item;
 	});
@@ -6058,9 +6062,11 @@ function registerIpcHandlers(options) {
 		const item = options.itemService.get(itemId);
 		options.itemService.remove(itemId);
 		options.windowManager.closeSticky(itemId);
+		options.windowManager.closeReminderAlertsByItemId(itemId);
 		options.windowManager.broadcastItemRemoved(itemId, event.sender.id);
 		if (item?.categoryId) broadcastCategoryCounts();
 		options.reminderScheduler.rescan();
+		options.windowManager.broadcastRemindersChanged();
 	});
 	ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id) => {
 		const restoredItemId = idSchema.parse(id);
@@ -6070,6 +6076,7 @@ function registerIpcHandlers(options) {
 		options.windowManager.broadcastItemChanged(item, event.sender.id);
 		if (item.categoryId) broadcastCategoryCounts();
 		options.reminderScheduler.rescan();
+		options.windowManager.broadcastRemindersChanged();
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories());
@@ -6101,15 +6108,22 @@ function registerIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.reminderCreate, (_event, input) => {
 		const reminder = options.reminderService.create(createReminderSchema.parse(input));
 		options.reminderScheduler.rescan();
+		options.windowManager.broadcastRemindersChanged();
 		return reminder;
 	});
-	ipcMain.handle(IPC_CHANNELS.reminderComplete, (_event, instanceId) => {
-		options.reminderService.complete(idSchema.parse(instanceId));
+	ipcMain.handle(IPC_CHANNELS.reminderComplete, (event, instanceId) => {
+		const completedInstanceId = idSchema.parse(instanceId);
+		options.reminderService.complete(completedInstanceId);
 		options.reminderScheduler.rescan();
+		options.windowManager.closeReminderAlertByInstanceId(completedInstanceId, event.sender.id);
+		options.windowManager.broadcastRemindersChanged();
 	});
-	ipcMain.handle(IPC_CHANNELS.reminderDismiss, (_event, instanceId) => {
-		options.reminderService.dismiss(idSchema.parse(instanceId));
+	ipcMain.handle(IPC_CHANNELS.reminderDismiss, (event, instanceId) => {
+		const dismissedInstanceId = idSchema.parse(instanceId);
+		options.reminderService.dismiss(dismissedInstanceId);
 		options.reminderScheduler.rescan();
+		options.windowManager.closeReminderAlertByInstanceId(dismissedInstanceId, event.sender.id);
+		options.windowManager.broadcastRemindersChanged();
 	});
 	ipcMain.handle(IPC_CHANNELS.reminderAlertGet, (event) => options.windowManager.getReminderAlertByWebContents(event.sender.id));
 	ipcMain.handle(IPC_CHANNELS.reminderAlertClose, (event) => options.windowManager.closeReminderAlertByWebContents(event.sender.id));
@@ -6117,11 +6131,15 @@ function registerIpcHandlers(options) {
 	ipcMain.handle(IPC_CHANNELS.reminderRecurringAction, (_event, ruleId, action) => {
 		const rule = options.reminderService.updateRecurring(idSchema.parse(ruleId), recurringReminderActionSchema.parse(action));
 		options.reminderScheduler.rescan();
+		options.windowManager.broadcastRemindersChanged();
 		return rule;
 	});
-	ipcMain.handle(IPC_CHANNELS.reminderSnooze, (_event, instanceId, minutes) => {
-		const reminder = options.reminderService.snooze(idSchema.parse(instanceId), snoozeReminderSchema.parse(minutes));
+	ipcMain.handle(IPC_CHANNELS.reminderSnooze, (event, instanceId, minutes) => {
+		const snoozedInstanceId = idSchema.parse(instanceId);
+		const reminder = options.reminderService.snooze(snoozedInstanceId, snoozeReminderSchema.parse(minutes));
 		options.reminderScheduler.rescan();
+		options.windowManager.closeReminderAlertByInstanceId(snoozedInstanceId, event.sender.id);
+		options.windowManager.broadcastRemindersChanged();
 		return reminder;
 	});
 }
@@ -6303,12 +6321,14 @@ var LocalLogger = class {
 * 到期提醒统一交由应用窗口展示，避免受系统通知样式与操作能力限制。
 */
 function createReminderNotifier(windowManager, settingsService) {
-	return (title, instanceId) => {
+	return (title, instanceId, itemId) => {
 		if (settingsService.getApplicationSettings().notificationSound) shell.beep();
 		windowManager.openReminderAlert({
 			instanceId,
+			itemId,
 			title
 		});
+		windowManager.broadcastRemindersChanged();
 	};
 }
 //#endregion
@@ -7648,7 +7668,7 @@ var ReminderScheduler = class {
 	fireDue() {
 		try {
 			for (const reminder of this.service.claimDue((/* @__PURE__ */ new Date()).toISOString())) {
-				this.notify(reminder.title, reminder.id);
+				this.notify(reminder.title, reminder.id, reminder.itemId);
 				this.logger?.info("reminder.notification.triggered", {
 					instanceId: reminder.id,
 					ruleId: reminder.ruleId,
@@ -23313,6 +23333,15 @@ var WindowManager = class {
 			return;
 		}
 	}
+	/** 条目归档或删除后，它的提醒浮窗不应继续停留在桌面上。 */
+	closeReminderAlertsByItemId(itemId) {
+		for (const alert of [...this.reminderAlertWindows.values()]) if (alert.payload.itemId === itemId && !alert.window.isDestroyed()) alert.window.close();
+	}
+	/** 提醒在其他窗口被处理后关闭对应浮窗；跳过发起处理的浮窗，让其自行播放退出动画。 */
+	closeReminderAlertByInstanceId(instanceId, excludedWebContentsId) {
+		const alert = this.reminderAlertWindows.get(instanceId);
+		if (alert && !alert.window.isDestroyed() && alert.window.webContents.id !== excludedWebContentsId) alert.window.close();
+	}
 	openSticky(itemId) {
 		const existingWindow = this.stickyWindows.get(itemId);
 		if (existingWindow && !existingWindow.isDestroyed()) {
@@ -23388,6 +23417,10 @@ var WindowManager = class {
 	}
 	broadcastCategoriesChanged(categories) {
 		this.broadcast(IPC_CHANNELS.categoryChanged, categories);
+	}
+	/** 提醒数据发生变化（触发、处理、新建等）后通知所有窗口刷新提醒列表。 */
+	broadcastRemindersChanged() {
+		this.broadcast(IPC_CHANNELS.reminderAgendaChanged, null);
 	}
 	broadcastApplicationUpdateStatus(status) {
 		this.broadcast(IPC_CHANNELS.applicationUpdateStatusChanged, status);

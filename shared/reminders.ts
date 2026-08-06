@@ -10,6 +10,8 @@ export type ReminderConfidence = 'high' | 'medium' | 'low'
 
 export interface ReminderAlertPayload {
   instanceId: string
+  itemId: string
+
   title: string
 }
 

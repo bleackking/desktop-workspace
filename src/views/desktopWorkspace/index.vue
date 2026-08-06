@@ -101,6 +101,7 @@ let removeItemRemovedListener: (() => void) | undefined
 let removeDataRestoredListener: (() => void) | undefined
 let removeMenuActionListener: (() => void) | undefined
 let removeCategoriesChangedListener: (() => void) | undefined
+let removeRemindersChangedListener: (() => void) | undefined
 
 const autoSave = useItemAutoSave({
   getItem: (itemId) => itemStore.itemCache[itemId],
@@ -305,6 +306,10 @@ onMounted(async () => {
   })
   removeCategoriesChangedListener =
     window.desktopWorkspace.organization.onCategoriesChanged(handleCategoriesChanged)
+  // 提醒在通知浮窗或其他窗口被处理后，同步刷新“今日提醒”的状态。
+  removeRemindersChangedListener = window.desktopWorkspace.reminders.onAgendaChanged(() => {
+    void refreshTodayReminders()
+  })
   await itemStore.initialize(buildQuery())
   await refreshTodayReminders()
   if (itemStore.items[0]) await itemStore.select(itemStore.items[0].id)
@@ -317,6 +322,7 @@ onBeforeUnmount(() => {
   removeDataRestoredListener?.()
   removeMenuActionListener?.()
   removeCategoriesChangedListener?.()
+  removeRemindersChangedListener?.()
 })
 </script>
 

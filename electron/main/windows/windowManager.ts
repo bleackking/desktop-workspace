@@ -392,6 +392,28 @@ export class WindowManager {
       }
     }
   }
+  /** 条目归档或删除后，它的提醒浮窗不应继续停留在桌面上。 */
+  closeReminderAlertsByItemId(itemId: string) {
+    for (const alert of [...this.reminderAlertWindows.values()]) {
+      if (alert.payload.itemId === itemId && !alert.window.isDestroyed()) {
+        alert.window.close()
+      }
+    }
+  }
+
+
+
+  /** 提醒在其他窗口被处理后关闭对应浮窗；跳过发起处理的浮窗，让其自行播放退出动画。 */
+  closeReminderAlertByInstanceId(instanceId: string, excludedWebContentsId?: number) {
+    const alert = this.reminderAlertWindows.get(instanceId)
+    if (
+      alert &&
+      !alert.window.isDestroyed() &&
+      alert.window.webContents.id !== excludedWebContentsId
+    ) {
+      alert.window.close()
+    }
+  }
 
   openSticky(itemId: string) {
     const existingWindow = this.stickyWindows.get(itemId)
@@ -484,6 +506,11 @@ export class WindowManager {
 
   broadcastCategoriesChanged(categories: Category[]) {
     this.broadcast(IPC_CHANNELS.categoryChanged, categories)
+  }
+
+  /** 提醒数据发生变化（触发、处理、新建等）后通知所有窗口刷新提醒列表。 */
+  broadcastRemindersChanged() {
+    this.broadcast(IPC_CHANNELS.reminderAgendaChanged, null)
   }
 
   broadcastApplicationUpdateStatus(status: ApplicationUpdateStatus) {

@@ -106,6 +106,7 @@ export const IPC_CHANNELS = {
   reminderComplete: 'reminders:complete',
   reminderDismiss: 'reminders:dismiss',
   reminderSnooze: 'reminders:snooze',
+  reminderAgendaChanged: 'reminders:agenda:changed',
   reminderAlertGet: 'reminders:alert:get',
   reminderAlertChanged: 'reminders:alert:changed',
   reminderAlertClose: 'reminders:alert:close',
@@ -223,6 +224,7 @@ export interface DesktopWorkspaceApi {
     dismiss: (instanceId: string) => Promise<void>
     snooze: (instanceId: string, minutes: number) => Promise<ReminderInstance | null>
     getAlert: () => Promise<ReminderAlertPayload | null>
+    onAgendaChanged: (listener: () => void) => () => void
     onAlertChanged: (listener: (payload: ReminderAlertPayload) => void) => () => void
     closeAlert: () => Promise<void>
     listRules: (itemId: string) => Promise<ReminderRule[]>

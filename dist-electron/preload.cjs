@@ -65,6 +65,7 @@ var IPC_CHANNELS = {
 	reminderComplete: "reminders:complete",
 	reminderDismiss: "reminders:dismiss",
 	reminderSnooze: "reminders:snooze",
+	reminderAgendaChanged: "reminders:agenda:changed",
 	reminderAlertGet: "reminders:alert:get",
 	reminderAlertChanged: "reminders:alert:changed",
 	reminderAlertClose: "reminders:alert:close",
@@ -180,6 +181,11 @@ var desktopWorkspaceApi = {
 			const handler = (_event, payload) => listener(payload);
 			electron.ipcRenderer.on(IPC_CHANNELS.reminderAlertChanged, handler);
 			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.reminderAlertChanged, handler);
+		},
+		onAgendaChanged: (listener) => {
+			const handler = () => listener();
+			electron.ipcRenderer.on(IPC_CHANNELS.reminderAgendaChanged, handler);
+			return () => electron.ipcRenderer.removeListener(IPC_CHANNELS.reminderAgendaChanged, handler);
 		},
 		closeAlert: () => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderAlertClose),
 		listRules: (itemId) => electron.ipcRenderer.invoke(IPC_CHANNELS.reminderRulesList, itemId),

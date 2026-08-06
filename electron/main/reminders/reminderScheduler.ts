@@ -11,7 +11,7 @@ export class ReminderScheduler {
 
   constructor(
     private readonly service: ReminderService,
-    private readonly notify: (title: string, instanceId: string) => void,
+    private readonly notify: (title: string, instanceId: string, itemId: string) => void,
     private readonly getMissedReminderPolicy: () => MissedReminderPolicy,
     private readonly logger?: LocalLogger,
   ) {}
@@ -48,7 +48,7 @@ export class ReminderScheduler {
   private fireDue() {
     try {
       for (const reminder of this.service.claimDue(new Date().toISOString())) {
-        this.notify(reminder.title, reminder.id)
+        this.notify(reminder.title, reminder.id, reminder.itemId)
         this.logger?.info('reminder.notification.triggered', {
           instanceId: reminder.id,
           ruleId: reminder.ruleId,

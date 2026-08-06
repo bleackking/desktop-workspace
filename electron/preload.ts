@@ -129,6 +129,11 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       ipcRenderer.on(IPC_CHANNELS.reminderAlertChanged, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.reminderAlertChanged, handler)
     },
+    onAgendaChanged: (listener) => {
+      const handler = () => listener()
+      ipcRenderer.on(IPC_CHANNELS.reminderAgendaChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.reminderAgendaChanged, handler)
+    },
     closeAlert: () => ipcRenderer.invoke(IPC_CHANNELS.reminderAlertClose),
     listRules: (itemId) => ipcRenderer.invoke(IPC_CHANNELS.reminderRulesList, itemId),
     updateRecurring: (ruleId, action) =>
