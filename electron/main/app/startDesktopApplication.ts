@@ -116,6 +116,7 @@ export function startDesktopApplication() {
     )
     configureMacOSApplicationMenus(windowManager)
     settingsService.initializeShortcut()
+    settingsService.initializeLaunchAtLogin()
 
     const notify = createReminderNotifier(windowManager, settingsService)
     reminderScheduler = new ReminderScheduler(
@@ -129,6 +130,7 @@ export function startDesktopApplication() {
         themePreferences: createDefaultThemePreferences(),
         translucentSidebar: false,
         quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+        launchAtLogin: true,
         closeBehavior: 'tray' as const,
         confirmBeforeClose: process.platform !== 'darwin',
         notificationSound: true,

@@ -131,6 +131,7 @@ const applicationSettingsSchema = z
     themePreferences: themePreferencesSchema.optional(),
     translucentSidebar: z.boolean().optional(),
     quickCaptureShortcut: z.string().trim().min(3).max(100).optional(),
+    launchAtLogin: z.boolean().optional(),
     closeBehavior: z.enum(['tray', 'quit']).optional(),
     confirmBeforeClose: z.boolean().optional(),
     notificationSound: z.boolean().optional(),

@@ -13,6 +13,7 @@ export interface ApplicationSettings {
   themePreferences: ThemePreferences
   translucentSidebar: boolean
   quickCaptureShortcut: string
+  launchAtLogin: boolean
   closeBehavior: MainWindowCloseBehavior
   confirmBeforeClose: boolean
   notificationSound: boolean

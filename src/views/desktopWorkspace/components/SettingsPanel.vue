@@ -44,6 +44,17 @@
 
         <div class="setting-card">
           <div>
+            <strong>开机自动启动</strong>
+            <span>开启该选项时，开机时自动启动桌面工作台。</span>
+          </div>
+          <Switch
+            :checked="settings?.launchAtLogin"
+            @change="updateSetting({ launchAtLogin: Boolean($event) })"
+          />
+        </div>
+
+        <div class="setting-card">
+          <div>
             <strong>关闭主窗口时</strong>
             <span>
               {{
