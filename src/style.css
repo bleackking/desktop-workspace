@@ -42,6 +42,59 @@ html[data-window-mode='reminder-alert'] body #app {
   inset-inline: 0;
 }
 
+/* 弹窗面板动画对齐 Element Plus 的 dialog-fade：进入时自上方 20px 下滑淡入，离开时上滑淡出。 */
+.dw-dialog-fade-enter,
+.dw-dialog-fade-appear {
+  opacity: 0;
+  animation-duration: var(--dw-motion-slow);
+  animation-timing-function: ease;
+  animation-fill-mode: both;
+  animation-play-state: paused;
+}
+
+.dw-dialog-fade-leave {
+  animation-duration: var(--dw-motion-slow);
+  animation-timing-function: ease;
+  animation-fill-mode: both;
+  animation-play-state: paused;
+}
+
+.dw-dialog-fade-enter.dw-dialog-fade-enter-active,
+.dw-dialog-fade-appear.dw-dialog-fade-appear-active {
+  animation-name: dw-dialog-fade-in;
+  animation-play-state: running;
+}
+
+.dw-dialog-fade-leave.dw-dialog-fade-leave-active {
+  animation-name: dw-dialog-fade-out;
+  animation-play-state: running;
+  pointer-events: none;
+}
+
+@keyframes dw-dialog-fade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -20px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dw-dialog-fade-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate3d(0, -20px, 0);
+  }
+}
+
 /* 所有模态弹窗统一按窗口高度居中，并保留外层容器的纵向滚动能力。 */
 body .ant-modal-root .ant-modal-wrap {
   text-align: center;

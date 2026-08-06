@@ -6,7 +6,9 @@
     :width="520"
     :closable="canDismiss"
     :keyboard="canDismiss"
-    :mask="{ enabled: true, blur: true, closable: canDismiss }"
+    :mask="{ enabled: true, blur: false, closable: canDismiss }"
+    transition-name="dw-dialog-fade"
+
     :styles="modalStyles"
     @cancel="handleDismiss"
   >

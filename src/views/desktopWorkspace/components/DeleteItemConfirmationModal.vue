@@ -4,7 +4,8 @@
     title="删除笔记"
     centered
     :width="440"
-    :mask="{ enabled: true, blur: true }"
+    :mask="{ enabled: true, blur: false }"
+    transition-name="dw-dialog-fade"
     :styles="modalStyles"
     @cancel="emit('cancel')"
   >
