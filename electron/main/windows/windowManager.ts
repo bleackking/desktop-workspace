@@ -307,6 +307,8 @@ export class WindowManager {
       height: 720,
       minWidth: 760,
       minHeight: 660,
+      minimizable: false,
+      maximizable: false,
       backgroundColor: this.resolveApplicationBackgroundColor('canvas'),
     })
     this.categoryManagerWindow = categoryManagerWindow

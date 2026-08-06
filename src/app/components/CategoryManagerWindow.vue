@@ -4,7 +4,7 @@
     :class="{ 'has-theme-background': themeBackgroundUrl }"
     :style="windowBackgroundStyle"
   >
-    <AppTitleBar hide-brand />
+    <AppTitleBar hide-brand hide-resize-controls seamless />
     <main class="content">
       <header class="page-header">
         <div>
@@ -254,6 +254,12 @@ onBeforeUnmount(() => removeCategoriesChangedListener?.())
   background-size: cover;
 }
 
+/* 该窗口只保留关闭按钮，压低标题栏高度，避免顶部留白过大。 */
+.category-manager-window :deep(.title-bar) {
+  height: 40px;
+  flex: 0 0 40px;
+}
+
 .has-theme-background :deep(.title-bar) {
   border-color: color-mix(in srgb, var(--dw-color-border) 72%, transparent);
   background: color-mix(in srgb, var(--dw-color-surface) 28%, transparent);
@@ -271,7 +277,7 @@ onBeforeUnmount(() => removeCategoriesChangedListener?.())
   grid-template-columns: minmax(0, 1.45fr) minmax(310px, 0.85fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 20px;
-  padding: 26px 28px 32px;
+  padding: 4px 28px 28px;
   overflow: hidden;
 }
 
@@ -462,7 +468,7 @@ p {
 @media (max-width: 820px) {
   .content {
     grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
-    padding: 20px;
+    padding: 4px 20px 20px;
   }
 }
 </style>

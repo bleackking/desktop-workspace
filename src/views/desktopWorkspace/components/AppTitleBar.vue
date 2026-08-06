@@ -1,5 +1,5 @@
 <template>
-  <header :class="['title-bar', { macos: isMacOS }]">
+  <header :class="['title-bar', { macos: isMacOS, seamless: props.seamless }]">
     <div v-if="!props.hideBrand" class="brand">
       <img v-if="!props.title" :src="applicationIcon" class="brand-icon" alt="" />
       <span v-if="props.title" class="window-title">{{ props.title }}</span>
@@ -13,26 +13,28 @@
     </div>
     <div v-else class="title-bar-spacer" aria-hidden="true" />
     <div v-if="!isMacOS" class="window-controls" aria-label="窗口控制">
-      <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')">
-        <MinusOutlined class="window-icon" />
-      </button>
-      <button
-        type="button"
-        :aria-label="isMaximized ? '还原窗口' : '最大化'"
-        @click="handleWindowControl('toggle-maximize')"
-      >
-        <svg
-          v-if="isMaximized"
-          class="window-icon restore-window-icon"
-          viewBox="0 0 16 16"
-          fill="none"
-          aria-hidden="true"
+      <template v-if="!props.hideResizeControls">
+        <button type="button" aria-label="最小化" @click="handleWindowControl('minimize')">
+          <MinusOutlined class="window-icon" />
+        </button>
+        <button
+          type="button"
+          :aria-label="isMaximized ? '还原窗口' : '最大化'"
+          @click="handleWindowControl('toggle-maximize')"
         >
-          <path d="M5.5 5V2.5h8v8H11" />
-          <rect x="2.5" y="5.5" width="8" height="8" rx="0.5" />
-        </svg>
-        <BorderOutlined v-else class="window-icon" />
-      </button>
+          <svg
+            v-if="isMaximized"
+            class="window-icon restore-window-icon"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M5.5 5V2.5h8v8H11" />
+            <rect x="2.5" y="5.5" width="8" height="8" rx="0.5" />
+          </svg>
+          <BorderOutlined v-else class="window-icon" />
+        </button>
+      </template>
       <button
         type="button"
         class="close-button"
@@ -55,6 +57,10 @@ import applicationIcon from '@/assets/images/application-icon.png'
 const props = defineProps<{
   title?: string
   hideBrand?: boolean
+  /** 隐藏最小化与最大化按钮，仅保留关闭按钮。 */
+  hideResizeControls?: boolean
+  /** 无缝模式：去掉标题栏底部分割线与渐变背景，与页面内容融为一体。 */
+  seamless?: boolean
 }>()
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
 const isMaximized = ref(false)
@@ -93,6 +99,11 @@ async function handleWindowControl(action: WindowControlAction) {
 .title-bar-spacer {
   align-self: stretch;
   flex: 1 1 auto;
+}
+
+.title-bar.seamless {
+  border-bottom: 0;
+  background: transparent;
 }
 
 .title-bar.macos {
