@@ -7,6 +7,7 @@
         :class="{ active: activeGroup === 'general' }"
         @click="handleGroupChange('general')"
       >
+        <SettingOutlined />
         常规
       </Button>
       <Button
@@ -14,6 +15,7 @@
         :class="{ active: activeGroup === 'appearance' }"
         @click="handleGroupChange('appearance')"
       >
+        <SkinOutlined />
         外观
       </Button>
       <Button
@@ -21,9 +23,11 @@
         :class="{ active: activeGroup === 'notifications' }"
         @click="handleGroupChange('notifications')"
       >
+        <BellOutlined />
         通知与提醒
       </Button>
       <Button type="text" :class="{ active: activeGroup === 'data' }" @click="handleGroupChange('data')">
+        <SafetyCertificateOutlined />
         数据与安全
       </Button>
       <Button
@@ -31,6 +35,7 @@
         :class="{ active: activeGroup === 'about' }"
         @click="handleGroupChange('about')"
       >
+        <InfoCircleOutlined />
         状态与关于
       </Button>
     </aside>
@@ -251,6 +256,13 @@
  * 所有设置即时写入类型化 SettingService，并展示快捷键与通知能力状态。
  */
 import { computed, ref, watch } from 'vue'
+import {
+  BellOutlined,
+  InfoCircleOutlined,
+  SafetyCertificateOutlined,
+  SettingOutlined,
+  SkinOutlined,
+} from '@antdv-next/icons'
 import { Alert, Button, Input, Select, Switch } from 'antdv-next'
 import type {
   MainWindowCloseBehavior,
@@ -493,8 +505,13 @@ defineExpose({ requestLeave })
   justify-content: flex-start;
   height: 40px;
   padding: 0 10px;
+  gap: 8px;
   color: var(--dw-color-text-secondary);
   text-align: left;
+}
+
+.settings-groups :deep(.ant-btn .anticon) {
+  font-size: 15px;
 }
 
 .settings-groups :deep(.ant-btn.active) {
