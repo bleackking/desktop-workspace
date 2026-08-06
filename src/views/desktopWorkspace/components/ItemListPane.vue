@@ -71,7 +71,7 @@
           :class="{ done: item.todoStatus === 'completed' }"
           @click.stop="emit('complete', item)"
           >{{ item.todoStatus === 'completed' ? '✓' : '' }}</span
-        ><span v-else class="note-icon">▤</span
+        ><span v-else class="note-icon"><img :src="noteIcon" alt="" /></span
         ><span class="item-content"
           ><span class="item-title"
             ><template v-if="item.searchHighlight?.title.length"
@@ -119,6 +119,7 @@ import { Button, Input } from 'antdv-next'
 import type { ItemSummary } from '@shared/items'
 import type { ReminderAgendaEntry } from '@shared/reminders'
 import emptyListIllustration from '@/assets/images/empty_01.svg'
+import noteIcon from '@/assets/images/notes.svg'
 
 const props = defineProps<{
   items: ItemSummary[]
@@ -341,9 +342,16 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   background: var(--dw-color-primary);
 }
 .note-icon {
-  color: var(--dw-color-text-tertiary);
-  font-size: 18px;
-  line-height: 20px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  margin-top: 2px;
+  place-items: center;
+}
+.note-icon img {
+  width: 14px;
+  height: auto;
 }
 .item-content {
   display: grid;

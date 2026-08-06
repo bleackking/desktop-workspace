@@ -157,14 +157,14 @@ onBeforeUnmount(() => {
   margin: 12px 0 24px;
   place-items: center;
   border-radius: 50%;
-  color: var(--dw-color-warning);
-  background: color-mix(in srgb, var(--dw-color-warning) 8%, transparent);
+  color: var(--dw-color-primary);
+  background: color-mix(in srgb, var(--dw-color-primary) 8%, transparent);
   font-size: 28px;
 
   &::before,
   &::after {
     position: absolute;
-    border: 1px solid color-mix(in srgb, var(--dw-color-warning) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--dw-color-primary) 18%, transparent);
     border-radius: 50%;
     content: '';
   }
