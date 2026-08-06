@@ -96,9 +96,13 @@
         ><span class="row-actions"
           ><span v-if="item.isFavorite" class="favorite">★</span
           ><span class="updated-date">{{
-            new Date(item.updatedAt).toLocaleDateString('zh-CN', {
+            new Date(item.updatedAt).toLocaleString('zh-CN', {
+              year: 'numeric',
               month: 'numeric',
               day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
             })
           }}</span></span
         ></Button
@@ -374,10 +378,14 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 }
 .row-actions {
   display: grid;
+  flex-shrink: 0;
   justify-items: end;
   gap: 6px;
   color: var(--dw-color-text-disabled);
   font-size: 11px;
+}
+.updated-date {
+  white-space: nowrap;
 }
 .favorite {
   color: var(--dw-color-favorite);
