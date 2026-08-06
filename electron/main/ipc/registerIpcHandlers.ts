@@ -268,10 +268,18 @@ export function registerIpcHandlers(options: {
   })
   ipcMain.handle(IPC_CHANNELS.itemUpdate, (event, id: unknown, input: unknown) => {
     const updateInput = updateItemSchema.parse(input)
-    const item = options.itemService.update(idSchema.parse(id), updateInput)
+    const itemId = idSchema.parse(id)
+    const previousStatus = options.itemService.get(itemId)?.status
+    const item = options.itemService.update(itemId, updateInput)
     options.windowManager.broadcastItemChanged(item, event.sender.id)
     if (updateInput.categoryId !== undefined || updateInput.status !== undefined) {
       broadcastCategoryCounts()
+    }
+    /** 归档或恢复会改变提醒的可触发集合，需要立即重排调度器。 */
+    if (updateInput.status !== undefined && updateInput.status !== previousStatus) {
+      /** 取消归档时先作废归档期间已过期的提醒，避免旧提醒立即补发。 */
+      if (updateInput.status === 'active') options.reminderService.resumeItemReminders(itemId)
+      options.reminderScheduler.rescan()
     }
     return item
   })
@@ -282,11 +290,16 @@ export function registerIpcHandlers(options: {
     options.windowManager.closeSticky(itemId)
     options.windowManager.broadcastItemRemoved(itemId, event.sender.id)
     if (item?.categoryId) broadcastCategoryCounts()
+    options.reminderScheduler.rescan()
   })
   ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id: unknown) => {
-    const item = options.itemService.restore(idSchema.parse(id))
+    const restoredItemId = idSchema.parse(id)
+    const item = options.itemService.restore(restoredItemId)
+    /** 恢复时先作废归档/删除期间已过期的提醒，避免旧提醒立即补发。 */
+    options.reminderService.resumeItemReminders(restoredItemId)
     options.windowManager.broadcastItemChanged(item, event.sender.id)
     if (item.categoryId) broadcastCategoryCounts()
+    options.reminderScheduler.rescan()
     return item
   })
   ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories())

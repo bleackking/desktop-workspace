@@ -107,17 +107,32 @@ export const useItemStore = defineStore('items', {
       }
       this.itemCache[id] = nextItem
       const index = this.items.findIndex((entry) => entry.id === id)
-      if (index >= 0) this.items[index] = toSummary(nextItem)
+      if (index < 0) return
+      // 草稿导致条目不再匹配当前视图（如归档）时立即移出列表并切换选中，无需等待自动保存。
+      if (!matchesQuery(nextItem, this.query)) {
+        this.items.splice(index, 1)
+        if (this.selectedItemId === id) this.selectFallback(index)
+        return
+      }
+      this.items[index] = toSummary(nextItem)
     },
     replaceSaved(item: ItemDetail) {
       this.itemCache[item.id] = item
       const index = this.items.findIndex((entry) => entry.id === item.id)
       if (!matchesQuery(item, this.query)) {
         if (index >= 0) this.items.splice(index, 1)
+        // 条目被归档/移出当前视图时，右侧详情自动切换到相邻条目，避免继续展示已移除内容。
+        if (this.selectedItemId === item.id) this.selectFallback(index)
         return
       }
       if (index >= 0) this.items[index] = toSummary(item)
       else this.items.unshift(toSummary(item))
+    },
+    selectFallback(removedIndex: number) {
+      const fallback =
+        this.items[Math.max(0, Math.min(removedIndex, this.items.length - 1))]
+      this.selectedItemId = ''
+      if (fallback) void this.select(fallback.id)
     },
     applyRemoved(id: string) {
       this.items = this.items.filter((item) => item.id !== id)

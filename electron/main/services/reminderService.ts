@@ -40,6 +40,11 @@ export class ReminderService {
     return this.repository.getNextScheduled()
   }
 
+  /** 条目从归档/删除恢复后，作废归档期间过期的提醒并重排周期规则。 */
+  resumeItemReminders(itemId: string) {
+    this.repository.resumeItemReminders(itemId, new Date().toISOString())
+  }
+
   complete(instanceId: string) {
     this.repository.handle(instanceId, 'completed')
   }

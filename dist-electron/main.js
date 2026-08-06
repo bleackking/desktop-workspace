@@ -6040,9 +6040,17 @@ function registerIpcHandlers(options) {
 	});
 	ipcMain.handle(IPC_CHANNELS.itemUpdate, (event, id, input) => {
 		const updateInput = updateItemSchema.parse(input);
-		const item = options.itemService.update(idSchema.parse(id), updateInput);
+		const itemId = idSchema.parse(id);
+		const previousStatus = options.itemService.get(itemId)?.status;
+		const item = options.itemService.update(itemId, updateInput);
 		options.windowManager.broadcastItemChanged(item, event.sender.id);
 		if (updateInput.categoryId !== void 0 || updateInput.status !== void 0) broadcastCategoryCounts();
+		/** 归档或恢复会改变提醒的可触发集合，需要立即重排调度器。 */
+		if (updateInput.status !== void 0 && updateInput.status !== previousStatus) {
+			/** 取消归档时先作废归档期间已过期的提醒，避免旧提醒立即补发。 */
+			if (updateInput.status === "active") options.reminderService.resumeItemReminders(itemId);
+			options.reminderScheduler.rescan();
+		}
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.itemRemove, (event, id) => {
@@ -6052,11 +6060,16 @@ function registerIpcHandlers(options) {
 		options.windowManager.closeSticky(itemId);
 		options.windowManager.broadcastItemRemoved(itemId, event.sender.id);
 		if (item?.categoryId) broadcastCategoryCounts();
+		options.reminderScheduler.rescan();
 	});
 	ipcMain.handle(IPC_CHANNELS.itemRestore, (event, id) => {
-		const item = options.itemService.restore(idSchema.parse(id));
+		const restoredItemId = idSchema.parse(id);
+		const item = options.itemService.restore(restoredItemId);
+		/** 恢复时先作废归档/删除期间已过期的提醒，避免旧提醒立即补发。 */
+		options.reminderService.resumeItemReminders(restoredItemId);
 		options.windowManager.broadcastItemChanged(item, event.sender.id);
 		if (item.categoryId) broadcastCategoryCounts();
+		options.reminderScheduler.rescan();
 		return item;
 	});
 	ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories());
@@ -7267,10 +7280,12 @@ var ReminderRepository = class {
         FROM reminder_instances
         INNER JOIN items ON items.id = reminder_instances.item_id
         INNER JOIN reminder_rules ON reminder_rules.id = reminder_instances.rule_id
-        WHERE (
-          reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
-          AND reminder_instances.status IN ('scheduled', 'fired')
-        ) OR reminder_instances.status = 'missed'
+        WHERE items.status = 'active' AND (
+          (
+            reminder_instances.trigger_at >= ? AND reminder_instances.trigger_at < ?
+            AND reminder_instances.status IN ('scheduled', 'fired')
+          ) OR reminder_instances.status = 'missed'
+        )
         ORDER BY reminder_instances.trigger_at ASC
         LIMIT 100
       `).all(query.startAt, query.endAt).map((row) => ({
@@ -7316,7 +7331,10 @@ var ReminderRepository = class {
 	}
 	ensureRecurringSchedules(nowIso) {
 		const now = new Date(nowIso);
-		const rules = this.database.prepare("SELECT * FROM reminder_rules WHERE kind = 'recurring' AND status = 'active'").all();
+		const rules = this.database.prepare(`SELECT reminder_rules.* FROM reminder_rules
+         INNER JOIN items ON items.id = reminder_rules.item_id
+         WHERE reminder_rules.kind = 'recurring' AND reminder_rules.status = 'active'
+           AND items.status = 'active'`).all();
 		for (const row of rules) {
 			const rule = this.toRule(row);
 			if (!rule.recurrence) continue;
@@ -7329,14 +7347,17 @@ var ReminderRepository = class {
 		}
 	}
 	getNextScheduled() {
-		const row = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' ORDER BY trigger_at ASC LIMIT 1`).get();
+		const row = this.database.prepare(`SELECT r.* FROM reminder_instances r
+         INNER JOIN items i ON i.id = r.item_id
+         WHERE r.status = 'scheduled' AND i.status = 'active'
+         ORDER BY r.trigger_at ASC LIMIT 1`).get();
 		return row ? this.toInstance(row) : null;
 	}
 	claimDue(now) {
 		const rows = this.database.prepare(`SELECT r.*, i.title, i.content
          FROM reminder_instances r
          INNER JOIN items i ON i.id = r.item_id
-         WHERE r.status = 'scheduled' AND r.trigger_at <= ?`).all(now);
+         WHERE r.status = 'scheduled' AND r.trigger_at <= ? AND i.status = 'active'`).all(now);
 		const claim = this.database.prepare(`UPDATE reminder_instances
        SET status = 'fired', fired_at = ?, updated_at = ?
        WHERE id = ? AND status = 'scheduled'`);
@@ -7353,7 +7374,9 @@ var ReminderRepository = class {
 		});
 	}
 	recoverMissed(now, policy) {
-		const rows = this.database.prepare(`SELECT * FROM reminder_instances WHERE status = 'scheduled' AND trigger_at < ?`).all(now);
+		const rows = this.database.prepare(`SELECT r.* FROM reminder_instances r
+         INNER JOIN items i ON i.id = r.item_id
+         WHERE r.status = 'scheduled' AND r.trigger_at < ? AND i.status = 'active'`).all(now);
 		const cutoff = Date.parse(now) - 1440 * 60 * 1e3;
 		const markMissed = this.database.prepare(`UPDATE reminder_instances
        SET status = 'missed', updated_at = ?
@@ -7371,6 +7394,30 @@ var ReminderRepository = class {
 				status: "missed"
 			}] : [];
 		}))();
+	}
+	/**
+	* 条目从归档/删除恢复时调用：
+	* 归档期间已过期的提醒直接作废（不补发），周期规则则排到下一次触发时间。
+	*/
+	resumeItemReminders(itemId, nowIso) {
+		const now = new Date(nowIso);
+		this.database.transaction(() => {
+			this.database.prepare(`UPDATE reminder_instances
+           SET status = 'dismissed', handled_at = ?, updated_at = ?
+           WHERE item_id = ? AND status = 'scheduled' AND trigger_at <= ?`).run(nowIso, nowIso, itemId, nowIso);
+			const rules = this.database.prepare(`SELECT * FROM reminder_rules
+           WHERE item_id = ? AND kind = 'recurring' AND status = 'active'`).all(itemId);
+			for (const row of rules) {
+				const rule = this.toRule(row);
+				if (!rule.recurrence) continue;
+				if (this.database.prepare(`SELECT 1 FROM reminder_instances
+             WHERE rule_id = ? AND status = 'scheduled' AND trigger_at > ? LIMIT 1`).get(rule.id, nowIso)) continue;
+				const nextTriggerAt = getNextRecurrenceAt(rule.recurrence, rule.timezone, now);
+				if (!nextTriggerAt) continue;
+				this.insertRecurringInstance(rule.id, rule.itemId, nextTriggerAt, nowIso);
+				this.database.prepare("UPDATE reminder_rules SET next_trigger_at = ?, updated_at = ? WHERE id = ?").run(nextTriggerAt, nowIso, rule.id);
+			}
+		})();
 	}
 	handle(instanceId, status) {
 		const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -8285,6 +8332,10 @@ var ReminderService = class {
 	}
 	getNextScheduled() {
 		return this.repository.getNextScheduled();
+	}
+	/** 条目从归档/删除恢复后，作废归档期间过期的提醒并重排周期规则。 */
+	resumeItemReminders(itemId) {
+		this.repository.resumeItemReminders(itemId, (/* @__PURE__ */ new Date()).toISOString());
 	}
 	complete(instanceId) {
 		this.repository.handle(instanceId, "completed");
