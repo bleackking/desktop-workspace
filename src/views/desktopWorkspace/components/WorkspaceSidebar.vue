@@ -15,15 +15,18 @@
       </Button>
     </nav>
     <section class="category-panel">
-      <div class="category-heading">分类</div>
-      <Button
-        class="category-manage-button"
-        type="text"
-        :auto-insert-space="false"
-        @click="emit('manageCategories')"
-      >
-        <SettingOutlined />分类管理
-      </Button>
+      <div class="category-heading">
+        <span>分类</span>
+        <Button
+          class="category-manage-button"
+          type="text"
+          :auto-insert-space="false"
+          aria-label="分类管理"
+          @click="emit('manageCategories')"
+        >
+          <PlusOutlined />
+        </Button>
+      </div>
       <div v-subtle-scrollbar class="category-list dw-scrollable">
         <Button
           v-for="category in categories"
@@ -34,23 +37,11 @@
           :auto-insert-space="false"
           @click="emit('changeCategory', category.id)"
         >
-          <Badge
-            class="category-badge"
-            :count="category.itemCount"
-            :show-zero="true"
-            size="small"
-            color="var(--dw-color-primary)"
-            :offset="[-12, 0]"
-            :title="null"
-          >
-            <span class="category-content">
-              <i :style="{ background: category.color }"></i>
-              <Tooltip v-if="isCategoryNameTruncated(category.name)" :title="category.name">
-                <span class="category-name">{{ getCategoryDisplayName(category.name) }}</span>
-              </Tooltip>
-              <span v-else class="category-name">{{ category.name }}</span>
-            </span>
-          </Badge>
+          <span class="category-content">
+            <i :style="{ background: category.color }"></i>
+            <span class="category-name">{{ getCategoryDisplayName(category.name) }}</span>
+            <span class="category-count">{{ category.itemCount }}</span>
+          </span>
         </Button>
       </div>
     </section>
@@ -74,10 +65,11 @@ import {
   CalendarOutlined,
   ClockCircleOutlined,
   InboxOutlined,
+  PlusOutlined,
   SettingOutlined,
   StarOutlined,
 } from '@antdv-next/icons'
-import { Badge, Button, Tooltip } from 'antdv-next'
+import { Button } from 'antdv-next'
 import type { Component } from 'vue'
 import type { Category } from '@shared/items'
 
@@ -230,31 +222,48 @@ const navigationItems: {
   flex: 1 1 auto;
   flex-direction: column;
   margin-top: 28px;
-  padding: 0 4px 0 9px;
+  padding: 0 0 0 9px;
 }
 
 .category-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 8px;
+  padding: 0 4px 0 8px;
   color: var(--dw-color-text-secondary);
   font-size: 13px;
 }
 
+/* “+”入口：替代原“分类管理”按钮，点击后仍打开分类管理窗口 */
 .category-manage-button {
   display: flex;
-  width: 100%;
-  height: 34px;
+  width: 26px;
+  height: 26px;
   align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  margin-bottom: 5px;
-  padding: 0 8px;
-  border-radius: 8px;
+  justify-content: center;
+  padding: 0;
+  border: none !important;
+  border-radius: 6px;
   color: var(--dw-color-primary);
+  font-size: 15px;
+  box-shadow: none;
 }
 
+.category-manage-button:hover,
+.category-manage-button:active,
+.category-manage-button:focus-visible {
+  outline: none;
+  background: var(--dw-color-hover);
+  box-shadow: none;
+}
+
+/* 负外边距让列表右缘贴近侧栏边缘，使悬浮滚动条靠右显示；padding 预留滑块空间避免遮挡内容 */
 .category-list {
   min-height: 0;
   flex: 1 1 auto;
+  margin-right: -8px;
+  padding-right: 8px;
   overflow-y: auto;
 }
 
@@ -281,11 +290,14 @@ const navigationItems: {
   white-space: nowrap;
 }
 
-.category-badge {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
+/* 分类条目数量：纯数字展示 */
+.category-count {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  margin-left: auto;
+  color: var(--dw-color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .category-item i {
