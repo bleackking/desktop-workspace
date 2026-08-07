@@ -35,7 +35,7 @@ const POP_KEYFRAMES: Keyframe[] = [
 ]
 
 const POP_ANIMATION_OPTIONS: KeyframeAnimationOptions = {
-  duration: 450,
+  duration: 550,
   easing: 'ease-in-out',
   fill: 'none',
 }
