@@ -16,6 +16,8 @@ export interface ApplicationSettings {
   launchAtLogin: boolean
   closeBehavior: MainWindowCloseBehavior
   confirmBeforeClose: boolean
+  /** 开启后，点击按钮播放快乐工作弹跳与彩色粒子特效。 */
+  happyWorkEffectsEnabled: boolean
   notificationSound: boolean
   missedReminderPolicy: MissedReminderPolicy
   automaticBackupEnabled: boolean

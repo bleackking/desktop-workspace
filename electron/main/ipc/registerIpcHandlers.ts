@@ -135,6 +135,7 @@ const applicationSettingsSchema = z
     launchAtLogin: z.boolean().optional(),
     closeBehavior: z.enum(['tray', 'quit']).optional(),
     confirmBeforeClose: z.boolean().optional(),
+    happyWorkEffectsEnabled: z.boolean().optional(),
     notificationSound: z.boolean().optional(),
     missedReminderPolicy: z.enum(['last-24-hours', 'all', 'ignore']).optional(),
     automaticBackupEnabled: z.boolean().optional(),

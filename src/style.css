@@ -262,3 +262,45 @@ html[data-translucent-sidebar='true'] body #app .settings-content {
   color: color-mix(in srgb, var(--dw-color-text-disabled) 76%, transparent);
   background-color: color-mix(in srgb, var(--dw-color-surface) 30%, transparent);
 }
+
+/* 按钮点击彩色粒子迸发特效：固定层叠在最上层，不拦截后续交互。 */
+.dw-burst-container {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.dw-burst-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--color);
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+}
+
+.dw-burst-dot.is-active {
+  animation: dw-burst-out 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--delay);
+}
+
+@keyframes dw-burst-out {
+  0% {
+    transform: translate(-50%, -50%) scale(0.3);
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate(calc(-50% + var(--move-x)), calc(-50% + var(--move-y))) scale(1.2);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-burst-container {
+    display: none;
+  }
+}

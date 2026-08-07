@@ -44,7 +44,7 @@
       <template v-if="activeGroup === 'general'">
         <header>
           <h1>常规</h1>
-          <p>管理主窗口关闭行为与快速记录快捷键。</p>
+          <p>管理主窗口关闭行为、交互反馈与快速记录快捷键。</p>
         </header>
 
         <div class="setting-card">
@@ -93,6 +93,17 @@
           <Switch
             :checked="settings?.confirmBeforeClose"
             @change="updateSetting({ confirmBeforeClose: Boolean($event) })"
+          />
+        </div>
+
+        <div class="setting-card">
+          <div>
+            <strong>快乐工作特效</strong>
+            <span>开启后，快去发现快乐吧！</span>
+          </div>
+          <Switch
+            :checked="settings?.happyWorkEffectsEnabled"
+            @change="updateSetting({ happyWorkEffectsEnabled: Boolean($event) })"
           />
         </div>
 

@@ -21,6 +21,7 @@ import QuickCaptureWindow from './app/components/QuickCaptureWindow.vue'
 import StickyNoteWindow from './app/components/StickyNoteWindow.vue'
 import { useApplicationStore } from './stores/application'
 import { applyThemeCssVariables, createAntdvThemeConfig, createThemeCssVariables } from './theme/themeAdapters'
+import { installGlobalButtonBurstEffect } from './utils/buttonBurstEffect'
 import DesktopWorkspace from './views/desktopWorkspace/index.vue'
 
 const applicationStore = useApplicationStore()
@@ -45,6 +46,7 @@ const isTranslucentSidebar = computed(() => !windowMode && Boolean(applicationSt
 let removeSettingsListener: (() => void) | undefined
 let removeCapabilitiesListener: (() => void) | undefined
 let removeRestoreListener: (() => void) | undefined
+let removeButtonBurstEffect: (() => void) | undefined
 const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)')
 
 /** 清理已应用的背景图，避免切换或移除背景后残留旧画面。 */
@@ -83,6 +85,28 @@ watch(
 watch(isTranslucentSidebar, (enabled) => { document.documentElement.dataset.translucentSidebar = enabled ? 'true' : 'false' }, { immediate: true })
 async function notifyAppearanceReady() { await nextTick(); await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); await window.desktopWorkspace.windows.appearanceReady() }
 dayjs.locale('zh-cn')
-onMounted(async () => { removeSettingsListener = window.desktopWorkspace.app.onSettingsChanged((snapshot) => applicationStore.applySettingsSnapshot(snapshot)); removeCapabilitiesListener = window.desktopWorkspace.app.onAppearanceCapabilitiesChanged((capabilities) => applicationStore.applyAppearanceCapabilities(capabilities)); removeRestoreListener = window.desktopWorkspace.app.onDataRestored(() => window.location.reload()); darkModeQuery.addEventListener('change', handleSystemThemeChange); await applicationStore.initialize(); await notifyAppearanceReady() })
-onBeforeUnmount(() => { clearBackground(); removeSettingsListener?.(); removeCapabilitiesListener?.(); removeRestoreListener?.(); darkModeQuery.removeEventListener('change', handleSystemThemeChange) })
+onMounted(async () => {
+  removeButtonBurstEffect = installGlobalButtonBurstEffect({
+    isEnabled: () =>
+      applicationStore.settingsSnapshot?.settings.happyWorkEffectsEnabled === true,
+  })
+  removeSettingsListener = window.desktopWorkspace.app.onSettingsChanged((snapshot) =>
+    applicationStore.applySettingsSnapshot(snapshot),
+  )
+  removeCapabilitiesListener = window.desktopWorkspace.app.onAppearanceCapabilitiesChanged(
+    (capabilities) => applicationStore.applyAppearanceCapabilities(capabilities),
+  )
+  removeRestoreListener = window.desktopWorkspace.app.onDataRestored(() => window.location.reload())
+  darkModeQuery.addEventListener('change', handleSystemThemeChange)
+  await applicationStore.initialize()
+  await notifyAppearanceReady()
+})
+onBeforeUnmount(() => {
+  clearBackground()
+  removeButtonBurstEffect?.()
+  removeSettingsListener?.()
+  removeCapabilitiesListener?.()
+  removeRestoreListener?.()
+  darkModeQuery.removeEventListener('change', handleSystemThemeChange)
+})
 </script>

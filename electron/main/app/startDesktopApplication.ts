@@ -136,6 +136,7 @@ export function startDesktopApplication() {
         launchAtLogin: true,
         closeBehavior: 'tray' as const,
         confirmBeforeClose: process.platform !== 'darwin',
+        happyWorkEffectsEnabled: false,
         notificationSound: true,
         missedReminderPolicy: 'last-24-hours' as const,
         automaticBackupEnabled: false,
