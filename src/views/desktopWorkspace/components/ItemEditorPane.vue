@@ -2,51 +2,57 @@
   <aside class="editor-pane">
     <div v-if="item" v-subtle-scrollbar class="editor-content dw-scrollable">
       <header class="editor-toolbar">
-        <span class="status-pill" :class="saveState">
+        <span class="status-pill" :class="isDeletedItem ? 'idle' : saveState">
           <span class="status-dot" aria-hidden="true"></span>
-          {{ saveText }}
+          {{ isDeletedItem ? '回收站' : saveText }}
         </span>
         <div class="toolbar-actions">
-          <Button
-            class="toolbar-icon-button"
-            type="text"
-            size="small"
-            aria-label="导出 Markdown"
-            title="导出 Markdown"
-            @click="exportCurrentMarkdown"
-          >
-            <DownloadOutlined />
-          </Button>
-          <Button
-            class="toolbar-icon-button"
-            type="text"
-            size="small"
-            aria-label="打开桌面便签"
-            title="打开桌面便签"
-            @click="emit('openSticky')"
-          >
-            <PushpinOutlined />
-          </Button>
-          <Button
-            :class="['toolbar-icon-button', { active: item.isFavorite }]"
-            type="text"
-            size="small"
-            :aria-label="item.isFavorite ? '取消收藏' : '收藏'"
-            :title="item.isFavorite ? '取消收藏' : '收藏'"
-            @click="emit('update', { isFavorite: !item.isFavorite })"
-          >
-            <StarFilled v-if="item.isFavorite" />
-            <StarOutlined v-else />
-          </Button>
-          <Dropdown
-            :menu="{ items: editorActionItems, onClick: handleEditorAction }"
-            :trigger="['click']"
-            placement="bottomRight"
-          >
-            <Button class="toolbar-icon-button" type="text" size="small" aria-label="更多操作">
-              <MoreOutlined />
+          <template v-if="isDeletedItem">
+            <Button type="primary" size="small" @click="emit('restore')">恢复</Button>
+            <Button danger size="small" @click="emit('purge')">彻底删除</Button>
+          </template>
+          <template v-else>
+            <Button
+              class="toolbar-icon-button"
+              type="text"
+              size="small"
+              aria-label="导出 Markdown"
+              title="导出 Markdown"
+              @click="exportCurrentMarkdown"
+            >
+              <DownloadOutlined />
             </Button>
-          </Dropdown>
+            <Button
+              class="toolbar-icon-button"
+              type="text"
+              size="small"
+              aria-label="打开桌面便签"
+              title="打开桌面便签"
+              @click="emit('openSticky')"
+            >
+              <PushpinOutlined />
+            </Button>
+            <Button
+              :class="['toolbar-icon-button', { active: item.isFavorite }]"
+              type="text"
+              size="small"
+              :aria-label="item.isFavorite ? '取消收藏' : '收藏'"
+              :title="item.isFavorite ? '取消收藏' : '收藏'"
+              @click="emit('update', { isFavorite: !item.isFavorite })"
+            >
+              <StarFilled v-if="item.isFavorite" />
+              <StarOutlined v-else />
+            </Button>
+            <Dropdown
+              :menu="{ items: editorActionItems, onClick: handleEditorAction }"
+              :trigger="['click']"
+              placement="bottomRight"
+            >
+              <Button class="toolbar-icon-button" type="text" size="small" aria-label="更多操作">
+                <MoreOutlined />
+              </Button>
+            </Dropdown>
+          </template>
         </div>
       </header>
       <Input
@@ -55,13 +61,18 @@
         variant="underlined"
         placeholder="无标题"
         aria-label="条目标题"
+        :readonly="isDeletedItem"
         @update:value="emit('update', { title: $event })"
       />
+      <section v-if="isDeletedItem" class="trash-banner">
+        <p>此条目位于回收站，可恢复或彻底删除；超过 7 天将自动清除。</p>
+      </section>
       <section class="content-card">
         <div class="content-toolbar">
           <Segmented
             v-model:value="editorMode"
             size="small"
+            :disabled="isDeletedItem"
             :options="[
               { label: '编辑', value: 'edit' },
               { label: '预览', value: 'preview' },
@@ -70,7 +81,7 @@
           <span v-if="exportMessage" class="export-message">{{ exportMessage }}</span>
         </div>
         <Input.TextArea
-          v-if="editorMode === 'edit'"
+          v-if="editorMode === 'edit' && !isDeletedItem"
           class="editor-textarea"
           :value="item.content"
           variant="borderless"
@@ -87,7 +98,7 @@
           v-html="renderedContent"
         ></article>
       </section>
-      <div class="editor-side-column">
+      <div v-if="!isDeletedItem" class="editor-side-column">
         <div class="type-row">
           <label>类型</label>
           <Select
@@ -180,7 +191,10 @@
         <ReminderConfirmPanel :item-id="item.id" @created="emit('reminderCreated')" />
       </div>
       <footer class="editor-footer">
-        <span>创建于 {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
+        <span v-if="item.deletedAt">
+          删除于 {{ new Date(item.deletedAt).toLocaleString('zh-CN') }}
+        </span>
+        <span v-else>创建于 {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
         <span>字数：{{ item.content.replace(/\s/g, '').length }}</span>
       </footer>
     </div>
@@ -219,6 +233,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [patch: UpdateItemInput]
   remove: []
+  restore: []
+  purge: []
   openSticky: []
   createTag: [name: string]
   reminderCreated: []
@@ -228,6 +244,7 @@ type DatePickerValue = string | Dayjs | Dayjs[] | null
 const editorMode = ref<'edit' | 'preview'>('edit')
 const exportMessage = ref('')
 const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
+const isDeletedItem = computed(() => props.item?.status === 'deleted')
 const MAX_TAG_NAME_LENGTH = 20
 // 编辑器次级操作统一放入更多菜单，避免危险操作与高频操作并列。
 const editorActionItems = computed(() => [
@@ -240,6 +257,7 @@ watch(
   () => props.item?.id,
   () => {
     exportMessage.value = ''
+    if (props.item?.status === 'deleted') editorMode.value = 'preview'
   },
 )
 const newTagName = ref('')
@@ -390,6 +408,22 @@ function handleDueAt(value: DatePickerValue) {
   background: var(--dw-color-surface);
 }
 
+.trash-banner {
+  grid-column: 1 / -1;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--dw-color-warning-border);
+  border-radius: 8px;
+  background: var(--dw-color-warning-soft);
+}
+
+.trash-banner p {
+  margin: 0;
+  color: var(--dw-color-warning);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -433,7 +467,7 @@ function handleDueAt(value: DatePickerValue) {
 .toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
 
 .toolbar-actions :deep(.ant-btn) {
@@ -444,17 +478,17 @@ function handleDueAt(value: DatePickerValue) {
   gap: 5px;
   padding-inline: 9px;
   border-radius: 7px;
-  color: var(--dw-color-text-secondary);
-}
-
-.toolbar-actions :deep(.ant-btn:hover) {
-  color: var(--dw-color-text);
-  background: var(--dw-color-hover);
 }
 
 .toolbar-actions :deep(.toolbar-icon-button) {
   width: 32px;
   padding-inline: 0;
+  color: var(--dw-color-text-secondary);
+}
+
+.toolbar-actions :deep(.toolbar-icon-button:hover) {
+  color: var(--dw-color-text);
+  background: var(--dw-color-hover);
 }
 
 .toolbar-actions :deep(.active) {

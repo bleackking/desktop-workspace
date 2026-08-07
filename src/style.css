@@ -162,13 +162,17 @@ html[data-translucent-sidebar='true'] body #app .list-pane .ant-input-affix-wrap
   box-shadow: inset 0 1px 0 var(--dw-color-glass-highlight);
 }
 
-html[data-translucent-sidebar='true'] body #app .navigation-item:hover,
+html[data-translucent-sidebar='true'] body #app .navigation-item:not(.active):hover,
 html[data-translucent-sidebar='true'] body #app .category-item:hover,
 html[data-translucent-sidebar='true'] body #app .settings-button:hover {
   background: color-mix(in srgb, var(--dw-color-hover) 48%, transparent);
 }
 
-html[data-translucent-sidebar='true'] body #app .navigation-item.active,
+html[data-translucent-sidebar='true'] body #app .navigation-indicator {
+  background-color: color-mix(in srgb, var(--dw-color-selected) 64%, transparent);
+  box-shadow: inset 0 1px 0 var(--dw-color-glass-highlight);
+}
+
 html[data-translucent-sidebar='true'] body #app .category-item.active,
 html[data-translucent-sidebar='true'] body #app .settings-groups .ant-btn.active,
 html[data-translucent-sidebar='true'] body #app .item-row:hover,
@@ -229,7 +233,7 @@ html[data-translucent-sidebar='true'] body #app .settings-content {
 }
 
 .workspace-shell.has-theme-background .settings-groups .ant-btn.active,
-.workspace-shell.has-theme-background .navigation-item.active,
+.workspace-shell.has-theme-background .navigation-indicator,
 .workspace-shell.has-theme-background .category-item.active,
 .workspace-shell.has-theme-background .settings-button.active {
   background-color: color-mix(in srgb, var(--dw-color-selected) 42%, transparent);

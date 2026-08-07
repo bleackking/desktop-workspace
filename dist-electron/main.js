@@ -5570,6 +5570,7 @@ var IPC_CHANNELS = {
 	itemUpdate: "items:update",
 	itemRemove: "items:remove",
 	itemRestore: "items:restore",
+	itemPurge: "items:purge",
 	itemChanged: "items:changed",
 	itemRemoved: "items:removed",
 	categoryList: "organization:categories:list",
@@ -5852,6 +5853,11 @@ var mainWindowCloseDecisionSchema = object({
 }).strict();
 var itemTypeSchema = _enum(["note", "todo"]);
 var itemStatusSchema = _enum(["active", "archived"]);
+var itemQueryStatusSchema = _enum([
+	"active",
+	"archived",
+	"deleted"
+]);
 var todoStatusSchema = _enum(["pending", "completed"]).nullable();
 var prioritySchema = _enum([
 	"none",
@@ -5860,7 +5866,7 @@ var prioritySchema = _enum([
 	"high"
 ]);
 var itemQuerySchema = object({
-	status: itemStatusSchema.optional(),
+	status: itemQueryStatusSchema.optional(),
 	type: itemTypeSchema.optional(),
 	todoStatus: _enum(["pending", "completed"]).optional(),
 	categoryId: idSchema.nullable().optional(),
@@ -6079,6 +6085,15 @@ function registerIpcHandlers(options) {
 		options.reminderScheduler.rescan();
 		options.windowManager.broadcastRemindersChanged();
 		return item;
+	});
+	ipcMain.handle(IPC_CHANNELS.itemPurge, (event, id) => {
+		const itemId = idSchema.parse(id);
+		const item = options.itemService.get(itemId);
+		options.itemService.purge(itemId);
+		options.windowManager.closeSticky(itemId);
+		options.windowManager.closeReminderAlertsByItemId(itemId);
+		options.windowManager.broadcastItemRemoved(itemId, event.sender.id);
+		if (item?.categoryId) broadcastCategoryCounts();
 	});
 	ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories());
 	ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input) => {
@@ -6346,11 +6361,14 @@ var ItemRepository = class {
 		this.database = database;
 	}
 	list(query = {}) {
-		const clauses = ["i.status <> 'deleted'"];
+		const clauses = [];
 		const parameters = [];
 		const searchKeyword = query.search?.trim() ?? "";
 		const useFullTextSearch = supportsTrigramQuery(searchKeyword);
-		if (query.status) {
+		const isTrashQuery = query.status === "deleted";
+		if (isTrashQuery) clauses.push("i.status = 'deleted'");
+		else if (query.status) {
+			clauses.push("i.status <> 'deleted'");
 			clauses.push("i.status = ?");
 			parameters.push(query.status);
 		} else clauses.push("i.status = 'active'");
@@ -6387,11 +6405,12 @@ var ItemRepository = class {
 			clauses.push("items_fts MATCH ?");
 			parameters.push(createFtsQuery(searchKeyword));
 		}
+		const orderBy = useFullTextSearch ? "search_rank ASC, i.updated_at DESC" : isTrashQuery ? "i.deleted_at DESC" : "i.updated_at DESC";
 		return this.database.prepare(`
       SELECT i.* ${fullTextProjection} FROM items i
       ${fullTextJoin}
       WHERE ${clauses.join(" AND ")}
-      ORDER BY ${useFullTextSearch ? "search_rank ASC," : ""} i.updated_at DESC
+      ORDER BY ${orderBy}
       LIMIT ?
     `).all(...parameters, limit).map((row) => this.toSummary(row, searchKeyword));
 	}
@@ -6437,17 +6456,46 @@ var ItemRepository = class {
 		return this.requireItem(id);
 	}
 	softDelete(id) {
+		if (this.requireItem(id).status === "deleted") throw new Error("条目已在回收站中。");
 		const now = (/* @__PURE__ */ new Date()).toISOString();
 		this.database.prepare(`
       UPDATE items SET status = 'deleted', deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?
     `).run(now, now, id);
 	}
 	restore(id) {
+		if (this.requireItem(id).status !== "deleted") throw new Error("仅可从回收站恢复条目。");
 		const now = (/* @__PURE__ */ new Date()).toISOString();
 		this.database.prepare(`
       UPDATE items SET status = 'active', deleted_at = NULL, archived_at = NULL, updated_at = ?, revision = revision + 1 WHERE id = ?
     `).run(now, id);
 		return this.requireItem(id);
+	}
+	/** 彻底删除回收站中的条目；非 deleted 状态会拒绝，避免误删活跃数据。 */
+	purge(id) {
+		if (this.requireItem(id).status !== "deleted") throw new Error("仅可彻底删除回收站中的条目。");
+		this.database.prepare("DELETE FROM items WHERE id = ?").run(id);
+	}
+	/**
+	* 永久删除超过保留期的回收站条目。
+	* 按进入回收站时间升序处理，保证先删的先彻底清除。
+	*/
+	purgeExpiredTrash(retentionDays) {
+		const cutoff = /* @__PURE__ */ new Date();
+		cutoff.setDate(cutoff.getDate() - retentionDays);
+		const cutoffIso = cutoff.toISOString();
+		const expiredRows = this.database.prepare(`
+      SELECT id FROM items
+      WHERE status = 'deleted'
+        AND deleted_at IS NOT NULL
+        AND deleted_at <= ?
+      ORDER BY deleted_at ASC, id ASC
+    `).all(cutoffIso);
+		if (!expiredRows.length) return [];
+		const deleteStatement = this.database.prepare("DELETE FROM items WHERE id = ?");
+		this.database.transaction(() => {
+			expiredRows.forEach((row) => deleteStatement.run(row.id));
+		})();
+		return expiredRows.map((row) => row.id);
 	}
 	listCategories() {
 		return this.database.prepare(`SELECT c.id, c.name, c.color, c.icon, c.sort_order, c.created_at, c.updated_at, COUNT(i.id) AS item_count FROM categories c LEFT JOIN items i ON i.category_id = c.id AND i.status = 'active' GROUP BY c.id ORDER BY c.sort_order ASC, c.name ASC`).all().map((row) => {
@@ -8038,6 +8086,12 @@ var ItemService = class {
 	restore(id) {
 		return this.repository.restore(id);
 	}
+	purge(id) {
+		this.repository.purge(id);
+	}
+	purgeExpiredTrash(retentionDays) {
+		return this.repository.purgeExpiredTrash(retentionDays);
+	}
 	listCategories() {
 		return this.repository.listCategories();
 	}
@@ -8415,6 +8469,44 @@ var StickyWindowService = class {
 			...current,
 			...input
 		});
+	}
+};
+//#endregion
+//#region electron/main/trash/trashPurgeScheduler.ts
+var TRASH_RETENTION_DAYS = 7;
+var PURGE_CHECK_INTERVAL_MS = 3600 * 1e3;
+var TrashPurgeScheduler = class {
+	itemService;
+	windowManager;
+	logger;
+	timer;
+	constructor(itemService, windowManager, logger) {
+		this.itemService = itemService;
+		this.windowManager = windowManager;
+		this.logger = logger;
+	}
+	start() {
+		if (this.timer) return;
+		this.run();
+		this.timer = setInterval(() => this.run(), PURGE_CHECK_INTERVAL_MS);
+	}
+	/** 数据恢复后立即清理已过期条目，避免等待下一轮定时检查。 */
+	refresh() {
+		this.run();
+	}
+	stop() {
+		if (this.timer) clearInterval(this.timer);
+		this.timer = void 0;
+	}
+	run() {
+		try {
+			const purgedIds = this.itemService.purgeExpiredTrash(TRASH_RETENTION_DAYS);
+			if (!purgedIds.length) return;
+			purgedIds.forEach((itemId) => this.windowManager.broadcastItemRemoved(itemId));
+			this.logger.info("trash.purge.completed", { purgedCount: purgedIds.length });
+		} catch (error) {
+			this.logger.error("trash.purge.failed", error);
+		}
 	}
 };
 //#endregion
@@ -23729,7 +23821,7 @@ function configureMacOSApplicationMenus(windowManager) {
 					click: () => dispatch("create-item")
 				},
 				{
-					label: "显示今天",
+					label: "显示今日",
 					accelerator: "Command+1",
 					click: () => dispatch("show-today")
 				},
@@ -23836,6 +23928,7 @@ function startDesktopApplication() {
 	const database = new SqliteDatabase(logger);
 	let automaticBackupScheduler;
 	let reminderScheduler;
+	let trashPurgeScheduler;
 	let settingsService;
 	let updateService;
 	let windowManager;
@@ -23852,6 +23945,7 @@ function startDesktopApplication() {
 		windowManager?.setQuitting();
 		reminderScheduler?.stop();
 		automaticBackupScheduler?.stop();
+		trashPurgeScheduler?.stop();
 		logger.info("application.stopping");
 	};
 	process.on("uncaughtExceptionMonitor", handleUncaughtException);
@@ -23908,6 +24002,7 @@ function startDesktopApplication() {
 		const dataSafetyService = new DataSafetyService(connection, databaseHealth.path, userDataPath, app.getVersion(), databaseHealth.schemaVersion, logger);
 		const dataDirectoryService = new DataDirectoryService(userDataPath, databaseHealth.path, connection, appDataPath, logger);
 		automaticBackupScheduler = new AutomaticBackupScheduler(dataSafetyService, settingsService, logger);
+		trashPurgeScheduler = new TrashPurgeScheduler(itemService, windowManager, logger);
 		registerIpcHandlers({
 			database,
 			automaticBackupScheduler,
@@ -23938,6 +24033,7 @@ function startDesktopApplication() {
 				windowManager.synchronizeAfterDataRestore(getSettingsSnapshot());
 				reminderScheduler.start();
 				automaticBackupScheduler?.refresh();
+				trashPurgeScheduler?.refresh();
 			},
 			onDataDirectoryChanged: () => {
 				if (process.env.VITE_DEV_SERVER_URL) {
@@ -23955,6 +24051,7 @@ function startDesktopApplication() {
 		reminderScheduler.start();
 		tray = createTray(windowManager, () => app.quit());
 		automaticBackupScheduler.start();
+		trashPurgeScheduler.start();
 		windowManager.createMainWindow();
 		windowManager.restoreStickyWindows();
 		updateService.start();

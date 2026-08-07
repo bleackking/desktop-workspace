@@ -152,6 +152,15 @@ export const useItemStore = defineStore('items', {
       await window.desktopWorkspace.items.remove(id)
       this.applyRemoved(id)
     },
+    async restore(id: string) {
+      const item = await window.desktopWorkspace.items.restore(id)
+      this.replaceSaved(item)
+      return item
+    },
+    async purge(id: string) {
+      await window.desktopWorkspace.items.purge(id)
+      this.applyRemoved(id)
+    },
     setCategories(categories: Category[]) { this.categories = categories },
     async refreshCategories() { this.categories = await window.desktopWorkspace.organization.listCategories() },
     async createCategory(input: CreateCategoryInput) {

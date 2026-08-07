@@ -1,18 +1,42 @@
 <template>
   <aside class="sidebar">
-    <nav class="navigation" aria-label="条目导航">
-      <Button
+    <Button
+      class="create-button"
+      type="primary"
+      :auto-insert-space="false"
+      aria-label="新建条目"
+      @click="emit('create')"
+    >
+      <PlusOutlined />
+      <span>新建</span>
+    </Button>
+    <nav ref="navigationRef" class="navigation" aria-label="条目导航">
+      <div
+        class="navigation-indicator"
+        :class="{ visible: indicatorVisible, instant: indicatorInstant }"
+        :style="indicatorStyle"
+        aria-hidden="true"
+      />
+      <div
         v-for="item in navigationItems"
         :key="item.id"
-        class="navigation-item"
-        :class="{ active: activeView === item.id && !activeCategoryId }"
-        type="text"
-        :auto-insert-space="false"
-        @click="emit('changeView', item.id)"
+        :ref="(element) => setNavigationItemRef(item.id, element)"
+        class="navigation-item-wrap"
       >
-        <component :is="item.icon" class="navigation-icon" />
-        <span>{{ item.label }}</span>
-      </Button>
+        <Button
+          class="navigation-item"
+          :class="{ active: isNavigationActive(item.id) }"
+          type="text"
+          :auto-insert-space="false"
+          @click="emit('changeView', item.id)"
+        >
+          <component
+            :is="isNavigationActive(item.id) ? item.activeIcon : item.icon"
+            class="navigation-icon"
+          />
+          <span>{{ item.label }}</span>
+        </Button>
+      </div>
     </nav>
     <section class="category-panel">
       <div class="category-heading">
@@ -35,6 +59,7 @@
           :class="{ active: activeCategoryId === category.id }"
           type="text"
           :auto-insert-space="false"
+          :title="isCategoryNameTruncated(category.name) ? category.name : undefined"
           @click="emit('changeCategory', category.id)"
         >
           <span class="category-content">
@@ -59,23 +84,38 @@
 </template>
 
 <script setup lang="ts">
-/** 侧边导航：提供条目查询、分类过滤与设置入口。 */
+/** 侧边导航：新建、条目查询、分类过滤与设置。 */
 import {
+  AppstoreFilled,
   AppstoreOutlined,
+  CalendarFilled,
   CalendarOutlined,
+  ClockCircleFilled,
   ClockCircleOutlined,
-  InboxOutlined,
+  ContainerFilled,
+  ContainerOutlined,
+  DeleteFilled,
+  DeleteOutlined,
   PlusOutlined,
   SettingOutlined,
+  StarFilled,
   StarOutlined,
 } from '@antdv-next/icons'
 import { Button } from 'antdv-next'
 import type { Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Category } from '@shared/items'
 
-export type WorkspaceView = 'today' | 'all' | 'recent' | 'favorite' | 'archive' | 'settings'
+export type WorkspaceView =
+  | 'today'
+  | 'all'
+  | 'recent'
+  | 'favorite'
+  | 'archive'
+  | 'trash'
+  | 'settings'
 
-defineProps<{
+const props = defineProps<{
   activeView: WorkspaceView
   activeCategoryId: string
   categories: Category[]
@@ -84,10 +124,25 @@ const emit = defineEmits<{
   changeView: [view: WorkspaceView]
   changeCategory: [categoryId: string]
   manageCategories: []
+  create: []
 }>()
 
 /** 分类名称以统一显示宽度截断：中文占两格，英文占一格。 */
 const CATEGORY_NAME_MAX_DISPLAY_WIDTH = 10
+const navigationRef = ref<HTMLElement | null>(null)
+const navigationItemRefs = new Map<string, HTMLElement>()
+const indicatorOffset = ref(0)
+const indicatorHeight = ref(40)
+const indicatorVisible = ref(false)
+/** 从隐藏态恢复时关闭位移动画，避免从旧位置“飞入”造成卡顿感。 */
+const indicatorInstant = ref(false)
+let navigationResizeObserver: ResizeObserver | undefined
+let indicatorUpdateToken = 0
+
+const indicatorStyle = computed(() => ({
+  transform: `translateY(${indicatorOffset.value}px)`,
+  height: `${indicatorHeight.value}px`,
+}))
 
 function getCategoryNameDisplayWidth(character: string): number {
   return /[\u3400-\u9fff\uf900-\ufaff]/u.test(character) ? 2 : 1
@@ -111,17 +166,101 @@ function getCategoryDisplayName(name: string): string {
 
   return isCategoryNameTruncated(name) ? `${visibleCharacters.join('')}…` : name
 }
+
+function isNavigationActive(view: Exclude<WorkspaceView, 'settings'>) {
+  return props.activeView === view && !props.activeCategoryId
+}
+
+function setNavigationItemRef(id: string, element: unknown) {
+  if (element instanceof HTMLElement) {
+    navigationItemRefs.set(id, element)
+    return
+  }
+  navigationItemRefs.delete(id)
+}
+
+/** 根据当前选中项测量指示条位置，实现类似 Tabs 的滑动切换。 */
+async function updateNavigationIndicator() {
+  const updateToken = ++indicatorUpdateToken
+  const navigation = navigationRef.value
+  if (!navigation) {
+    indicatorVisible.value = false
+    return
+  }
+
+  const activeItem = navigationItems.find((item) => isNavigationActive(item.id))
+  const activeElement = activeItem ? navigationItemRefs.get(activeItem.id) : undefined
+  if (!activeElement) {
+    indicatorVisible.value = false
+    return
+  }
+
+  const nextOffset = activeElement.offsetTop
+  const nextHeight = activeElement.offsetHeight
+  const wasVisible = indicatorVisible.value
+
+  if (!wasVisible) {
+    // 从设置页返回时布局会切换：先瞬移到位再淡入，避免与旧位置滑动叠加。
+    indicatorInstant.value = true
+    indicatorOffset.value = nextOffset
+    indicatorHeight.value = nextHeight
+    await nextTick()
+    if (updateToken !== indicatorUpdateToken) return
+    void navigation.offsetHeight
+    indicatorInstant.value = false
+    indicatorVisible.value = true
+    return
+  }
+
+  indicatorOffset.value = nextOffset
+  indicatorHeight.value = nextHeight
+  indicatorVisible.value = true
+}
+
 const navigationItems: {
   id: Exclude<WorkspaceView, 'settings'>
   label: string
   icon: Component
+  activeIcon: Component
 }[] = [
-  { id: 'today', label: '今天', icon: CalendarOutlined },
-  { id: 'all', label: '全部', icon: AppstoreOutlined },
-  { id: 'recent', label: '最近', icon: ClockCircleOutlined },
-  { id: 'favorite', label: '收藏', icon: StarOutlined },
-  { id: 'archive', label: '归档', icon: InboxOutlined },
+  { id: 'today', label: '今日', icon: CalendarOutlined, activeIcon: CalendarFilled },
+  { id: 'all', label: '全部', icon: AppstoreOutlined, activeIcon: AppstoreFilled },
+  { id: 'recent', label: '最近', icon: ClockCircleOutlined, activeIcon: ClockCircleFilled },
+  { id: 'favorite', label: '收藏', icon: StarOutlined, activeIcon: StarFilled },
+  { id: 'archive', label: '归档', icon: ContainerOutlined, activeIcon: ContainerFilled },
+  { id: 'trash', label: '垃圾箱', icon: DeleteOutlined, activeIcon: DeleteFilled },
 ]
+
+watch(
+  () => [props.activeView, props.activeCategoryId] as const,
+  async () => {
+    await nextTick()
+    // 离开设置后主区会替换为列表，再等一帧测量，减少布局未稳定时的抖动。
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    await updateNavigationIndicator()
+  },
+)
+
+onMounted(async () => {
+  await nextTick()
+  await updateNavigationIndicator()
+  if (!navigationRef.value || typeof ResizeObserver === 'undefined') return
+  let resizeFrame = 0
+  navigationResizeObserver = new ResizeObserver(() => {
+    cancelAnimationFrame(resizeFrame)
+    resizeFrame = requestAnimationFrame(() => {
+      void updateNavigationIndicator()
+    })
+  })
+  navigationResizeObserver.observe(navigationRef.value)
+})
+
+onBeforeUnmount(() => {
+  indicatorUpdateToken += 1
+  navigationResizeObserver?.disconnect()
+  navigationResizeObserver = undefined
+})
+
 </script>
 
 <style scoped lang="scss">
@@ -131,15 +270,61 @@ const navigationItems: {
   min-height: 0;
   overflow: hidden;
   flex-direction: column;
-  padding: 18px 14px 20px;
+  padding: 16px 14px 16px;
   border-right: 1px solid var(--dw-color-border);
   background: var(--dw-color-surface-muted);
 }
 
+.create-button {
+  display: inline-flex;
+  width: 100%;
+  height: 40px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .navigation {
+  position: relative;
   display: grid;
   flex: 0 0 auto;
   gap: 4px;
+}
+
+.navigation-indicator {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 10px;
+  background: var(--dw-color-primary-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity var(--dw-motion-standard) ease;
+  will-change: transform, height;
+}
+
+.navigation-indicator.visible {
+  opacity: 1;
+}
+
+.navigation-indicator.instant {
+  transition: none !important;
+}
+
+.navigation-item-wrap {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
 }
 
 .navigation-item,
@@ -174,25 +359,37 @@ const navigationItems: {
   box-shadow: none;
 }
 
+/* 主导航：贴近设计稿的圆角选中条、图标与文案对齐。 */
 .navigation-item {
-  position: relative;
   justify-content: flex-start;
-  gap: 12px;
-  height: 46px;
-  padding: 0 13px;
-  border-radius: 8px;
-  font-size: 15px;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--dw-color-text);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1;
+  transition: color var(--dw-motion-fast) ease;
 }
 
 .navigation-icon {
-  width: 20px;
-  color: var(--dw-color-text-secondary);
-  font-size: 18px;
-  text-align: center;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  font-size: 16px;
 }
 
-.navigation-item:hover,
+/* 未选中项悬停：浅色圆角底；选中项由滑动指示条承载底色。 */
+.navigation-item:not(.active):hover {
+  color: var(--dw-color-text);
+  background: var(--dw-color-hover) !important;
+}
+
 .category-item:hover,
 .settings-button:hover,
 .category-item.active,
@@ -200,20 +397,17 @@ const navigationItems: {
   background: var(--dw-color-hover);
 }
 
-.navigation-item.active {
+.navigation-item.active,
+.navigation-item.active:hover,
+.navigation-item.active:active,
+.navigation-item.active:focus-visible {
   color: var(--dw-color-primary);
-  background: var(--dw-color-selected);
+  background: transparent !important;
+  font-weight: 600;
 }
 
-.navigation-item.active::after {
-  position: absolute;
-  top: 8px;
-  right: 0;
-  width: 3px;
-  height: 30px;
-  content: '';
-  border-radius: 5px 0 0 5px;
-  background: var(--dw-color-primary);
+.navigation-item.active .navigation-icon {
+  color: var(--dw-color-primary);
 }
 
 .category-panel {
@@ -221,8 +415,9 @@ const navigationItems: {
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  margin-top: 28px;
-  padding: 0 0 0 9px;
+  margin-top: 22px;
+  padding: 0 0 0 4px;
+  overflow: hidden;
 }
 
 .category-heading {
@@ -315,6 +510,7 @@ const navigationItems: {
   padding: 0 12px;
   border-radius: 8px;
   font-size: 14px;
+  font-weight: 600;
 }
 
 .settings-button.active {
@@ -323,16 +519,21 @@ const navigationItems: {
 
 @media (max-width: 1040px) {
   .sidebar {
-    padding: 16px 12px 18px;
+    padding: 14px 12px 14px;
+  }
+
+  .create-button {
+    height: 38px;
+    margin-bottom: 12px;
   }
 
   .navigation-item {
-    padding: 0 12px;
+    padding: 0 10px;
     font-size: 14px;
   }
 
   .category-panel {
-    margin-top: 24px;
+    margin-top: 18px;
   }
 
   .category-item {

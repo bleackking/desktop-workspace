@@ -43,7 +43,7 @@ export function configureMacOSApplicationMenus(windowManager: WindowManager) {
           click: () => dispatch('create-item'),
         },
         {
-          label: '显示今天',
+          label: '显示今日',
           accelerator: 'Command+1',
           click: () => dispatch('show-today'),
         },

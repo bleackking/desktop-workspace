@@ -164,7 +164,7 @@ onMounted(async () => {
     const activeAlert = await window.desktopWorkspace.reminders.getAlert()
     if (activeAlert) applyAlert(activeAlert)
   } catch {
-    errorMessage.value = '提醒内容加载失败，请关闭后在“今天”中处理。'
+    errorMessage.value = '提醒内容加载失败，请关闭后在“今日”中处理。'
   } finally {
     requestAnimationFrame(() => {
       isReady.value = true

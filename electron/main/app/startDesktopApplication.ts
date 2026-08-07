@@ -22,6 +22,7 @@ import { DataDirectoryService, resolveDataDirectory } from '../services/dataDire
 import { ItemService } from '../services/itemService'
 import { ReminderService } from '../services/reminderService'
 import { StickyWindowService } from '../services/stickyWindowService'
+import { TrashPurgeScheduler } from '../trash/trashPurgeScheduler'
 import { ApplicationUpdateService } from '../updater/applicationUpdateService'
 import { WindowManager } from '../windows/windowManager'
 import { APPLICATION_NAME, WINDOWS_APP_USER_MODEL_ID } from './applicationIdentity'
@@ -53,6 +54,7 @@ export function startDesktopApplication() {
   const database = new SqliteDatabase(logger)
   let automaticBackupScheduler: AutomaticBackupScheduler | undefined
   let reminderScheduler: ReminderScheduler | undefined
+  let trashPurgeScheduler: TrashPurgeScheduler | undefined
   let settingsService: ApplicationSettingsService | undefined
   let updateService: ApplicationUpdateService | undefined
   let windowManager: WindowManager | undefined
@@ -70,6 +72,7 @@ export function startDesktopApplication() {
     windowManager?.setQuitting()
     reminderScheduler?.stop()
     automaticBackupScheduler?.stop()
+    trashPurgeScheduler?.stop()
     logger.info('application.stopping')
   }
   process.on('uncaughtExceptionMonitor', handleUncaughtException)
@@ -170,6 +173,7 @@ export function startDesktopApplication() {
       settingsService,
       logger,
     )
+    trashPurgeScheduler = new TrashPurgeScheduler(itemService, windowManager, logger)
     registerIpcHandlers({
       database,
       automaticBackupScheduler,
@@ -196,6 +200,7 @@ export function startDesktopApplication() {
         windowManager.synchronizeAfterDataRestore(getSettingsSnapshot())
         reminderScheduler.start()
         automaticBackupScheduler?.refresh()
+        trashPurgeScheduler?.refresh()
       },
       onDataDirectoryChanged: () => {
         if (process.env.VITE_DEV_SERVER_URL) {
@@ -214,6 +219,7 @@ export function startDesktopApplication() {
     reminderScheduler.start()
     tray = createTray(windowManager, () => app.quit())
     automaticBackupScheduler.start()
+    trashPurgeScheduler.start()
     windowManager.createMainWindow()
     windowManager.restoreStickyWindows()
     updateService.start()

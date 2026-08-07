@@ -3,21 +3,18 @@
     <header class="list-header">
       <div>
         <h1>{{ title }}</h1>
+        <p v-if="isTrashView" class="list-subtitle">回收站条目保留 7 天，到期后自动彻底删除</p>
       </div>
-      <Button class="create-button" type="primary" aria-label="新建条目" @click="emit('create')">
-        <PlusOutlined />
-        <span>新建</span>
-      </Button>
     </header>
     <Input
       v-model:value="searchValue"
       ref="searchInputRef"
       allow-clear
-      placeholder="搜索标题和正文"
+      :placeholder="isTrashView ? '搜索回收站' : '搜索标题和正文'"
       class="search-input"
     />
     <p class="result-count">{{ resultCount }}</p>
-    <section v-if="title === '今天' && reminders.length" class="reminder-agenda">
+    <section v-if="isTodayView && reminders.length" class="reminder-agenda">
       <p class="agenda-title">今日提醒</p>
       <div v-for="reminder in reminders" :key="reminder.id" class="agenda-row">
         <Button
@@ -53,7 +50,9 @@
     <div v-if="isLoading" class="loading-state">正在加载本地条目…</div>
     <div v-else-if="!items.length" class="empty-state">
       <img class="empty-state-image" :src="emptyListIllustration" alt="" />
-      <p class="empty-state-description">记下一件事，开始你的工作台。</p>
+      <p class="empty-state-description">
+        {{ isTrashView ? '回收站是空的。' : '记下一件事，开始你的工作台。' }}
+      </p>
     </div>
     <div v-else v-subtle-scrollbar class="item-list dw-scrollable">
       <Button
@@ -66,7 +65,7 @@
         :auto-insert-space="false"
         @click="emit('select', item.id)"
         ><span
-          v-if="item.type === 'todo'"
+          v-if="item.type === 'todo' && !isTrashView"
           class="todo-checkbox"
           :class="{ done: item.todoStatus === 'completed' }"
           @click.stop="emit('complete', item)"
@@ -90,20 +89,15 @@
               ></template
             ><template v-else>{{ item.contentPreview }}</template></span
           ><span class="item-meta">{{
-            item.tags.map((tag) => `#${tag.name}`).join(' ') ||
-            (item.type === 'todo' ? '待办' : '笔记')
+            isTrashView
+              ? formatTrashMeta(item)
+              : item.tags.map((tag) => `#${tag.name}`).join(' ') ||
+                (item.type === 'todo' ? '待办' : '笔记')
           }}</span></span
         ><span class="row-actions"
-          ><span v-if="item.isFavorite" class="favorite">★</span
+          ><span v-if="item.isFavorite && !isTrashView" class="favorite">★</span
           ><span class="updated-date">{{
-            new Date(item.updatedAt).toLocaleString('zh-CN', {
-              year: 'numeric',
-              month: 'numeric',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: false,
-            })
+            formatListDate(isTrashView ? (item.deletedAt ?? item.updatedAt) : item.updatedAt)
           }}</span></span
         ></Button
       >
@@ -112,8 +106,7 @@
 </template>
 
 <script setup lang="ts">
-/** 条目列表面板：展示当前查询结果，并提供新增、搜索、选择与待办完成操作。 */
-import { PlusOutlined } from '@antdv-next/icons'
+/** 条目列表面板：展示当前查询结果，并提供搜索、选择与待办完成操作。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button, Input } from 'antdv-next'
 import type { ItemSummary } from '@shared/items'
@@ -121,15 +114,17 @@ import type { ReminderAgendaEntry } from '@shared/reminders'
 import emptyListIllustration from '@/assets/images/empty_01.svg'
 import noteIcon from '@/assets/images/notes.svg'
 
+const TRASH_RETENTION_DAYS = 7
+
 const props = defineProps<{
   items: ItemSummary[]
   reminders: ReminderAgendaEntry[]
   selectedItemId: string
   isLoading: boolean
   title: string
+  isTrashView?: boolean
 }>()
 const emit = defineEmits<{
-  create: []
   select: [itemId: string]
   complete: [item: ItemSummary]
   search: [keyword: string]
@@ -139,10 +134,14 @@ const emit = defineEmits<{
 }>()
 const searchInputRef = ref<{ focus: () => void }>()
 const searchValue = ref('')
+const isTrashView = computed(() => Boolean(props.isTrashView))
+const isTodayView = computed(() => props.title === '今日')
 const resultCount = computed(() =>
-  props.title === '今天'
+  isTodayView.value
     ? `今天有 ${props.items.length} 条记录，${props.reminders.length} 个提醒`
-    : `${props.items.length} 条记录`,
+    : isTrashView.value
+      ? `${props.items.length} 条待清理`
+      : `${props.items.length} 条记录`,
 )
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchValue, (keyword) => {
@@ -161,6 +160,32 @@ function handleGlobalSearchShortcut(event: KeyboardEvent) {
   }
 }
 
+function formatListDate(value: string) {
+  return new Date(value).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+/** 回收站列表展示剩余保留天数，便于用户决定是否恢复。 */
+function formatTrashMeta(item: ItemSummary) {
+  const deletedAt = item.deletedAt ? new Date(item.deletedAt).getTime() : Number.NaN
+  if (Number.isNaN(deletedAt)) {
+    return item.type === 'todo' ? '待办' : '笔记'
+  }
+
+  const expiresAt = deletedAt + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  const remainingDays = Math.max(0, Math.ceil((expiresAt - Date.now()) / (24 * 60 * 60 * 1000)))
+  const typeLabel = item.type === 'todo' ? '待办' : '笔记'
+  return remainingDays <= 0
+    ? `${typeLabel} · 即将彻底删除`
+    : `${typeLabel} · 剩余 ${remainingDays} 天`
+}
+
 onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
 </script>
 
@@ -176,19 +201,16 @@ onMounted(() => window.addEventListener('keydown', handleGlobalSearchShortcut))
   align-items: center;
   justify-content: space-between;
 }
-.create-button {
-  display: inline-flex;
-  height: 36px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 13px;
-  border-radius: 8px;
-  font-size: 13px;
-}
 .list-header h1 {
   margin: 0;
   color: var(--dw-color-text);
   font-size: 24px;
+}
+.list-subtitle {
+  margin: 6px 0 0;
+  color: var(--dw-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .search-input {
   margin-top: 18px;

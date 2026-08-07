@@ -49,6 +49,7 @@ var IPC_CHANNELS = {
 	itemUpdate: "items:update",
 	itemRemove: "items:remove",
 	itemRestore: "items:restore",
+	itemPurge: "items:purge",
 	itemChanged: "items:changed",
 	itemRemoved: "items:removed",
 	categoryList: "organization:categories:list",
@@ -142,6 +143,7 @@ var desktopWorkspaceApi = {
 		update: (id, input) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemUpdate, id, input),
 		remove: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemRemove, id),
 		restore: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemRestore, id),
+		purge: (id) => electron.ipcRenderer.invoke(IPC_CHANNELS.itemPurge, id),
 		onChanged: (listener) => {
 			const handler = (_event, item) => listener(item);
 			electron.ipcRenderer.on(IPC_CHANNELS.itemChanged, handler);

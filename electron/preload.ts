@@ -83,6 +83,7 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     update: (id, input) => ipcRenderer.invoke(IPC_CHANNELS.itemUpdate, id, input),
     remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.itemRemove, id),
     restore: (id) => ipcRenderer.invoke(IPC_CHANNELS.itemRestore, id),
+    purge: (id) => ipcRenderer.invoke(IPC_CHANNELS.itemPurge, id),
     onChanged: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, item: Parameters<typeof listener>[0]) =>
         listener(item)

@@ -14,6 +14,10 @@ export class ItemService {
   update(id: string, input: UpdateItemInput): ItemDetail { return this.repository.update(id, input) }
   remove(id: string) { this.repository.softDelete(id) }
   restore(id: string): ItemDetail { return this.repository.restore(id) }
+  purge(id: string) { this.repository.purge(id) }
+  purgeExpiredTrash(retentionDays: number): string[] {
+    return this.repository.purgeExpiredTrash(retentionDays)
+  }
   listCategories(): Category[] { return this.repository.listCategories() }
   createCategory(input: CreateCategoryInput): Category { return this.repository.createCategory(input) }
   updateCategory(id: string, input: UpdateCategoryInput): Category { return this.repository.updateCategory(id, input) }

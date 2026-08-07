@@ -28,11 +28,12 @@ const mainWindowCloseDecisionSchema = z
   .strict()
 const itemTypeSchema = z.enum(['note', 'todo'])
 const itemStatusSchema = z.enum(['active', 'archived'])
+const itemQueryStatusSchema = z.enum(['active', 'archived', 'deleted'])
 const todoStatusSchema = z.enum(['pending', 'completed']).nullable()
 const prioritySchema = z.enum(['none', 'low', 'medium', 'high'])
 const itemQuerySchema = z
   .object({
-    status: itemStatusSchema.optional(),
+    status: itemQueryStatusSchema.optional(),
     type: itemTypeSchema.optional(),
     todoStatus: z.enum(['pending', 'completed']).optional(),
     categoryId: idSchema.nullable().optional(),
@@ -315,6 +316,15 @@ export function registerIpcHandlers(options: {
     options.windowManager.broadcastRemindersChanged()
 
     return item
+  })
+  ipcMain.handle(IPC_CHANNELS.itemPurge, (event, id: unknown) => {
+    const itemId = idSchema.parse(id)
+    const item = options.itemService.get(itemId)
+    options.itemService.purge(itemId)
+    options.windowManager.closeSticky(itemId)
+    options.windowManager.closeReminderAlertsByItemId(itemId)
+    options.windowManager.broadcastItemRemoved(itemId, event.sender.id)
+    if (item?.categoryId) broadcastCategoryCounts()
   })
   ipcMain.handle(IPC_CHANNELS.categoryList, () => options.itemService.listCategories())
   ipcMain.handle(IPC_CHANNELS.categoryCreate, (_event, input: unknown) => {

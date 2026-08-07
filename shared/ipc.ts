@@ -90,6 +90,7 @@ export const IPC_CHANNELS = {
   itemUpdate: 'items:update',
   itemRemove: 'items:remove',
   itemRestore: 'items:restore',
+  itemPurge: 'items:purge',
   itemChanged: 'items:changed',
   itemRemoved: 'items:removed',
   categoryList: 'organization:categories:list',
@@ -203,6 +204,8 @@ export interface DesktopWorkspaceApi {
     update: (id: string, input: UpdateItemInput) => Promise<ItemDetail>
     remove: (id: string) => Promise<void>
     restore: (id: string) => Promise<ItemDetail>
+    /** 从回收站彻底删除；仅允许已删除条目。 */
+    purge: (id: string) => Promise<void>
     onChanged: (listener: (item: ItemDetail) => void) => () => void
     onRemoved: (listener: (itemId: string) => void) => () => void
   }

@@ -63,7 +63,8 @@ export interface SearchHighlightSegment {
 }
 
 export interface ItemQuery {
-  status?: Exclude<ItemStatus, 'deleted'>
+  /** 含 deleted 时用于回收站列表；默认查询不会返回已删除条目。 */
+  status?: ItemStatus
   type?: ItemType
   todoStatus?: Exclude<TodoStatus, null>
   categoryId?: string | null

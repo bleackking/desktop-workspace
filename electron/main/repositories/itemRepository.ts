@@ -57,12 +57,16 @@ export class ItemRepository {
   constructor(private readonly database: Database.Database) {}
 
   list(query: ItemQuery = {}): ItemSummary[] {
-    const clauses = ["i.status <> 'deleted'"]
+    const clauses: string[] = []
     const parameters: (string | number)[] = []
     const searchKeyword = query.search?.trim() ?? ''
     const useFullTextSearch = supportsTrigramQuery(searchKeyword)
+    const isTrashQuery = query.status === 'deleted'
 
-    if (query.status) {
+    if (isTrashQuery) {
+      clauses.push("i.status = 'deleted'")
+    } else if (query.status) {
+      clauses.push("i.status <> 'deleted'")
       clauses.push('i.status = ?')
       parameters.push(query.status)
     } else {
@@ -109,13 +113,19 @@ export class ItemRepository {
       parameters.push(createFtsQuery(searchKeyword))
     }
 
+    const orderBy = useFullTextSearch
+      ? 'search_rank ASC, i.updated_at DESC'
+      : isTrashQuery
+        ? 'i.deleted_at DESC'
+        : 'i.updated_at DESC'
+
     const rows = this.database
       .prepare(
         `
       SELECT i.* ${fullTextProjection} FROM items i
       ${fullTextJoin}
       WHERE ${clauses.join(' AND ')}
-      ORDER BY ${useFullTextSearch ? 'search_rank ASC,' : ''} i.updated_at DESC
+      ORDER BY ${orderBy}
       LIMIT ?
     `,
       )
@@ -211,6 +221,8 @@ export class ItemRepository {
   }
 
   softDelete(id: string) {
+    const current = this.requireItem(id)
+    if (current.status === 'deleted') throw new Error('条目已在回收站中。')
     const now = new Date().toISOString()
     this.database
       .prepare(
@@ -222,6 +234,8 @@ export class ItemRepository {
   }
 
   restore(id: string): ItemDetail {
+    const current = this.requireItem(id)
+    if (current.status !== 'deleted') throw new Error('仅可从回收站恢复条目。')
     const now = new Date().toISOString()
     this.database
       .prepare(
@@ -231,6 +245,43 @@ export class ItemRepository {
       )
       .run(now, id)
     return this.requireItem(id)
+  }
+
+  /** 彻底删除回收站中的条目；非 deleted 状态会拒绝，避免误删活跃数据。 */
+  purge(id: string) {
+    const item = this.requireItem(id)
+    if (item.status !== 'deleted') throw new Error('仅可彻底删除回收站中的条目。')
+    this.database.prepare('DELETE FROM items WHERE id = ?').run(id)
+  }
+
+  /**
+   * 永久删除超过保留期的回收站条目。
+   * 按进入回收站时间升序处理，保证先删的先彻底清除。
+   */
+  purgeExpiredTrash(retentionDays: number): string[] {
+    const cutoff = new Date()
+    cutoff.setDate(cutoff.getDate() - retentionDays)
+    const cutoffIso = cutoff.toISOString()
+    const expiredRows = this.database
+      .prepare(
+        `
+      SELECT id FROM items
+      WHERE status = 'deleted'
+        AND deleted_at IS NOT NULL
+        AND deleted_at <= ?
+      ORDER BY deleted_at ASC, id ASC
+    `,
+      )
+      .all(cutoffIso) as Array<{ id: string }>
+
+    if (!expiredRows.length) return []
+
+    const deleteStatement = this.database.prepare('DELETE FROM items WHERE id = ?')
+    const purgeAll = this.database.transaction(() => {
+      expiredRows.forEach((row) => deleteStatement.run(row.id))
+    })
+    purgeAll()
+    return expiredRows.map((row) => row.id)
   }
 
   listCategories(): Category[] {

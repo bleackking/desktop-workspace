@@ -1,7 +1,6 @@
 <template>
   <div class="workspace-shell" :class="{ 'has-theme-background': themeBackgroundUrl }">
     <div v-if="themeBackgroundUrl" class="workspace-background" :style="workspaceBackgroundStyle" />
-    <AppTitleBar />
     <CloseConfirmationModal />
     <UpdateDialog @install="handleInstallUpdate" />
     <DeleteItemConfirmationModal
@@ -9,6 +8,12 @@
       @confirm="handleConfirmRemove"
       @cancel="pendingRemoveItem = undefined"
     />
+    <PurgeItemConfirmationModal
+      :item="pendingPurgeItem"
+      @confirm="handleConfirmPurge"
+      @cancel="pendingPurgeItem = undefined"
+    />
+    <AppTitleBar />
     <div class="workspace-content">
       <WorkspaceSidebar
         :active-view="activeView"
@@ -17,6 +22,7 @@
         @change-view="handleViewChange"
         @change-category="handleCategoryChange"
         @manage-categories="handleOpenCategoryManager"
+        @create="handleCreate"
       />
       <SettingsPanel v-if="activeView === 'settings'" ref="settingsPanel" />
       <template v-else>
@@ -26,7 +32,7 @@
           :selected-item-id="itemStore.selectedItemId"
           :is-loading="itemStore.isLoading"
           :title="viewTitle"
-          @create="handleCreate"
+          :is-trash-view="activeView === 'trash'"
           @select="handleSelect"
           @complete="handleToggleComplete"
           @search="handleSearch"
@@ -41,6 +47,8 @@
           :save-state="selectedSaveState"
           @update="handleUpdate"
           @remove="handleRemove"
+          @restore="handleRestore"
+          @purge="handlePurge"
           @open-sticky="handleOpenSticky"
           @create-tag="handleCreateTag"
           @reminder-created="refreshTodayReminders"
@@ -65,6 +73,7 @@ import { useItemStore } from '@/stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
 import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
+import PurgeItemConfirmationModal from './components/PurgeItemConfirmationModal.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
 import ItemListPane from './components/ItemListPane.vue'
@@ -85,14 +94,16 @@ const activeCategoryId = ref('')
 const searchKeyword = ref('')
 const todayReminders = ref<ReminderAgendaEntry[]>([])
 const pendingRemoveItem = ref<ItemDetail>()
+const pendingPurgeItem = ref<ItemDetail>()
 const viewTitle = computed(
   () =>
     ({
-      today: '今天',
+      today: '今日',
       all: '全部条目',
       recent: '最近更新',
       favorite: '收藏',
       archive: '归档',
+      trash: '垃圾箱',
       settings: '设置',
     })[activeView.value],
 )
@@ -115,6 +126,7 @@ const selectedSaveState = computed(() =>
 function buildQuery(): ItemQuery {
   const query: ItemQuery = { search: searchKeyword.value || undefined }
   if (activeView.value === 'archive') query.status = 'archived'
+  if (activeView.value === 'trash') query.status = 'deleted'
   if (activeView.value === 'favorite') query.favoriteOnly = true
   if (activeCategoryId.value) query.categoryId = activeCategoryId.value
   return query
@@ -201,6 +213,10 @@ async function handleSearch(keyword: string) {
 }
 
 async function handleCreate() {
+  if (activeView.value === 'trash' || activeView.value === 'settings') {
+    const changed = await handleViewChange('all')
+    if (!changed) return
+  }
   await itemStore.create({ type: 'note' })
 }
 
@@ -209,7 +225,7 @@ async function handleSelect(itemId: string) {
 }
 
 function handleUpdate(patch: UpdateItemInput) {
-  if (!itemStore.selectedItem) return
+  if (!itemStore.selectedItem || itemStore.selectedItem.status === 'deleted') return
 
   if ('categoryId' in patch || 'tagIds' in patch) {
     autoSave.scheduleMetadata(itemStore.selectedItem.id, patch)
@@ -220,6 +236,7 @@ function handleUpdate(patch: UpdateItemInput) {
 }
 
 async function handleToggleComplete(item: ItemSummary) {
+  if (activeView.value === 'trash') return
   await itemStore.select(item.id)
   if (itemStore.selectedItem) {
     autoSave.schedule(item.id, {
@@ -255,7 +272,7 @@ async function handleSnoozeReminder(instanceId: string) {
 
 async function handleOpenSticky() {
   const item = itemStore.selectedItem
-  if (!item) return
+  if (!item || item.status === 'deleted') return
   await autoSave.flush(item.id)
   await window.desktopWorkspace.windows.openSticky(item.id)
 }
@@ -270,6 +287,10 @@ function handleRemove() {
   pendingRemoveItem.value = itemStore.selectedItem
 }
 
+function handlePurge() {
+  pendingPurgeItem.value = itemStore.selectedItem
+}
+
 async function handleConfirmRemove() {
   const item = pendingRemoveItem.value
   if (!item) return
@@ -279,11 +300,34 @@ async function handleConfirmRemove() {
   await refreshItems()
 }
 
+async function handleConfirmPurge() {
+  const item = pendingPurgeItem.value
+  if (!item) return
+
+  pendingPurgeItem.value = undefined
+  await itemStore.purge(item.id)
+  await refreshItems()
+}
+
+async function handleRestore() {
+  const item = itemStore.selectedItem
+  if (!item || item.status !== 'deleted') return
+
+  const restored = await itemStore.restore(item.id)
+  await handleViewChange('all')
+  await itemStore.select(restored.id)
+}
+
 function handleExternalItemChange(item: ItemDetail) {
   autoSave.syncExternal(item)
 }
 
-function handleExternalItemRemove(itemId: string) {
+async function handleExternalItemRemove(itemId: string) {
+  // 回收站视图需重新拉取，以便收录其他窗口刚移入的条目，并移除已彻底删除的条目。
+  if (activeView.value === 'trash') {
+    await refreshItems()
+    return
+  }
   itemStore.applyRemoved(itemId)
 }
 
@@ -297,7 +341,9 @@ async function reloadRestoredData() {
 
 onMounted(async () => {
   removeItemChangedListener = window.desktopWorkspace.items.onChanged(handleExternalItemChange)
-  removeItemRemovedListener = window.desktopWorkspace.items.onRemoved(handleExternalItemRemove)
+  removeItemRemovedListener = window.desktopWorkspace.items.onRemoved((itemId) => {
+    void handleExternalItemRemove(itemId)
+  })
   removeDataRestoredListener = window.desktopWorkspace.app.onDataRestored(() => {
     void reloadRestoredData()
   })
@@ -358,6 +404,7 @@ onBeforeUnmount(() => {
   z-index: 1;
 }
 
+/* 标题栏通栏在上，侧栏分割线从标题栏下方开始，避免顶到窗口最上沿。 */
 .workspace-content {
   display: grid;
   min-width: 0;
