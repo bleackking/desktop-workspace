@@ -29,13 +29,17 @@
         <ItemListPane
           :items="itemStore.items"
           :reminders="todayReminders"
+          :categories="itemStore.categories"
           :selected-item-id="itemStore.selectedItemId"
           :is-loading="itemStore.isLoading"
           :title="viewTitle"
+          :active-view="activeView"
+          :type-filter="listTypeFilter"
           :is-trash-view="activeView === 'trash'"
           @select="handleSelect"
           @complete="handleToggleComplete"
           @search="handleSearch"
+          @change-type-filter="handleTypeFilterChange"
           @complete-reminder="handleCompleteReminder"
           @dismiss-reminder="handleDismissReminder"
           @snooze-reminder="handleSnoozeReminder"
@@ -76,7 +80,7 @@ import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModa
 import PurgeItemConfirmationModal from './components/PurgeItemConfirmationModal.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
-import ItemListPane from './components/ItemListPane.vue'
+import ItemListPane, { type ListTypeFilter } from './components/ItemListPane.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import WorkspaceSidebar, { type WorkspaceView } from './components/WorkspaceSidebar.vue'
 
@@ -92,18 +96,19 @@ const activeView = ref<WorkspaceView>('today')
 const settingsPanel = ref<SettingsPanelExpose>()
 const activeCategoryId = ref('')
 const searchKeyword = ref('')
+const listTypeFilter = ref<ListTypeFilter>('all')
 const todayReminders = ref<ReminderAgendaEntry[]>([])
 const pendingRemoveItem = ref<ItemDetail>()
 const pendingPurgeItem = ref<ItemDetail>()
 const viewTitle = computed(
   () =>
     ({
-      today: '今日',
-      all: '全部条目',
-      recent: '最近更新',
+      today: '今天',
+      all: '全部',
+      recent: '最近',
       favorite: '收藏',
       archive: '归档',
-      trash: '垃圾箱',
+      trash: '回收站',
       settings: '设置',
     })[activeView.value],
 )
@@ -129,6 +134,15 @@ function buildQuery(): ItemQuery {
   if (activeView.value === 'trash') query.status = 'deleted'
   if (activeView.value === 'favorite') query.favoriteOnly = true
   if (activeCategoryId.value) query.categoryId = activeCategoryId.value
+  if (listTypeFilter.value === 'note') query.type = 'note'
+  if (listTypeFilter.value === 'todo') {
+    query.type = 'todo'
+    query.todoStatus = 'pending'
+  }
+  if (listTypeFilter.value === 'completed') {
+    query.type = 'todo'
+    query.todoStatus = 'completed'
+  }
   return query
 }
 
@@ -164,8 +178,14 @@ async function handleViewChange(view: WorkspaceView) {
 
   activeView.value = view
   activeCategoryId.value = ''
+  listTypeFilter.value = 'all'
   if (view !== 'settings') await refreshItems()
   return true
+}
+
+async function handleTypeFilterChange(filter: ListTypeFilter) {
+  listTypeFilter.value = filter
+  await refreshItems()
 }
 
 async function handleApplicationMenuAction(action: ApplicationMenuAction) {
@@ -204,6 +224,7 @@ async function handleCategoryChange(categoryId: string) {
 
   activeCategoryId.value = categoryId
   activeView.value = 'all'
+  listTypeFilter.value = 'all'
   await refreshItems()
 }
 

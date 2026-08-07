@@ -223,12 +223,12 @@ const navigationItems: {
   icon: Component
   activeIcon: Component
 }[] = [
-  { id: 'today', label: '今日', icon: CalendarOutlined, activeIcon: CalendarFilled },
+  { id: 'today', label: '今天', icon: CalendarOutlined, activeIcon: CalendarFilled },
   { id: 'all', label: '全部', icon: AppstoreOutlined, activeIcon: AppstoreFilled },
   { id: 'recent', label: '最近', icon: ClockCircleOutlined, activeIcon: ClockCircleFilled },
   { id: 'favorite', label: '收藏', icon: StarOutlined, activeIcon: StarFilled },
   { id: 'archive', label: '归档', icon: ContainerOutlined, activeIcon: ContainerFilled },
-  { id: 'trash', label: '垃圾箱', icon: DeleteOutlined, activeIcon: DeleteFilled },
+  { id: 'trash', label: '回收站', icon: DeleteOutlined, activeIcon: DeleteFilled },
 ]
 
 watch(

@@ -169,7 +169,7 @@
           type="warning"
           show-icon
           message="当前提醒浮窗不可用"
-          description="提醒仍会保留在“今日”页面，请重新启动应用后再试。"
+          description="提醒仍会保留在“今天”页面，请重新启动应用后再试。"
         />
 
         <div class="setting-card">
