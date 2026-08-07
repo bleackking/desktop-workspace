@@ -7,17 +7,31 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies
 node_modules
+
+# Build / package outputs（本地与 CI 都会在打包时重新生成）
 dist
+dist-electron
 dist-ssr
-*.local
+release
+outputs
 build/release-notes.md
+
+# Test / TypeScript incremental
+coverage
+*.tsbuildinfo
+
+# Local env overrides
+*.local
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
+Desktop.ini
 *.suo
 *.ntvs*
 *.njsproj
