@@ -867,11 +867,10 @@ function handleFabricMouseDown(options: { e: TPointerEvent }) {
 function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
   const runtime = fabricRuntime
   if (!runtime) return undefined
+  const strokeWidth = preferences.value?.annotationStrokeWidth ?? 3
   const common = {
-    left: x,
-    top: y,
     stroke: annotationColor.value,
-    strokeWidth: preferences.value?.annotationStrokeWidth ?? 3,
+    strokeWidth,
     fill: 'transparent',
     selectable: false,
     evented: false,
@@ -880,18 +879,85 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
   if (tool === 'rectangle' || tool === 'mosaic') {
     object = new runtime.Rect({
       ...common,
+      left: x,
+      top: y,
       width: 1,
       height: 1,
       fill: tool === 'mosaic' ? 'rgba(71, 85, 105, 0.78)' : 'transparent',
       strokeDashArray: tool === 'mosaic' ? [5, 4] : undefined,
     }) as ScreenshotFabricObject
   } else if (tool === 'circle') {
-    object = new runtime.Ellipse({ ...common, rx: 1, ry: 1 }) as ScreenshotFabricObject
-  } else if (tool === 'line' || tool === 'arrow') {
+    object = new runtime.Ellipse({
+      ...common,
+      left: x,
+      top: y,
+      rx: 1,
+      ry: 1,
+    }) as ScreenshotFabricObject
+  } else if (tool === 'arrow') {
+    object = new runtime.Polygon(createArrowPoints(x, y, x, y, strokeWidth), {
+      fill: annotationColor.value,
+      selectable: false,
+      evented: false,
+    }) as ScreenshotFabricObject
+  } else if (tool === 'line') {
     object = new runtime.Line([x, y, x, y], common) as ScreenshotFabricObject
   }
   if (object) object.screenshotTool = tool
   return object
+}
+
+function createArrowPoints(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  strokeWidth: number,
+) {
+  const deltaX = endX - startX
+  const deltaY = endY - startY
+  const distance = Math.max(Math.hypot(deltaX, deltaY), 0.01)
+  const directionX = deltaX === 0 && deltaY === 0 ? 1 : deltaX / distance
+  const directionY = deltaX === 0 && deltaY === 0 ? 0 : deltaY / distance
+  const perpendicularX = -directionY
+  const perpendicularY = directionX
+  const headLength = Math.min(clamp(strokeWidth * 6, 20, 32), distance * 0.45)
+  const headHalfWidth = Math.min(clamp(strokeWidth * 3, 9, 16), distance * 0.25)
+  const shaftHalfWidth = Math.min(
+    clamp(strokeWidth / 2, 1, 6),
+    headHalfWidth * 0.55,
+  )
+  const headBaseX = endX - directionX * headLength
+  const headBaseY = endY - directionY * headLength
+
+  // 箭杆与箭头使用同一个封闭轮廓，确保拖动和输出时始终呈现完整箭头。
+  return [
+    {
+      x: startX + perpendicularX * shaftHalfWidth,
+      y: startY + perpendicularY * shaftHalfWidth,
+    },
+    {
+      x: headBaseX + perpendicularX * shaftHalfWidth,
+      y: headBaseY + perpendicularY * shaftHalfWidth,
+    },
+    {
+      x: headBaseX + perpendicularX * headHalfWidth,
+      y: headBaseY + perpendicularY * headHalfWidth,
+    },
+    { x: endX, y: endY },
+    {
+      x: headBaseX - perpendicularX * headHalfWidth,
+      y: headBaseY - perpendicularY * headHalfWidth,
+    },
+    {
+      x: headBaseX - perpendicularX * shaftHalfWidth,
+      y: headBaseY - perpendicularY * shaftHalfWidth,
+    },
+    {
+      x: startX - perpendicularX * shaftHalfWidth,
+      y: startY - perpendicularY * shaftHalfWidth,
+    },
+  ]
 }
 
 function resolveShapeOrigin(width: number, height: number): {
@@ -902,6 +968,17 @@ function resolveShapeOrigin(width: number, height: number): {
     // 以首次按下的位置作为固定锚点，反向拖动时仅切换图形延伸方向。
     originX: width < 0 ? 'right' : 'left',
     originY: height < 0 ? 'bottom' : 'top',
+  }
+}
+
+function resolveLinearShapeEnd(endX: number, endY: number, shouldSnap: boolean) {
+  if (!shouldSnap) return { x: endX, y: endY }
+  const angle = Math.atan2(endY - shapeStart.y, endX - shapeStart.x)
+  const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4)
+  const distance = Math.hypot(endX - shapeStart.x, endY - shapeStart.y)
+  return {
+    x: shapeStart.x + Math.cos(snappedAngle) * distance,
+    y: shapeStart.y + Math.sin(snappedAngle) * distance,
   }
 }
 
@@ -917,6 +994,7 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
     width = Math.sign(width || 1) * size
     height = Math.sign(height || 1) * size
   }
+  const linearEnd = resolveLinearShapeEnd(pointer.x, pointer.y, event.shiftKey)
 
   if (activeShape instanceof runtime.Rect) {
     activeShape.set({
@@ -934,54 +1012,31 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
       rx: Math.abs(width) / 2,
       ry: Math.abs(height) / 2,
     })
+  } else if (activeShape instanceof runtime.Polygon && activeTool.value === 'arrow') {
+    activeShape.set({
+      points: createArrowPoints(
+        shapeStart.x,
+        shapeStart.y,
+        linearEnd.x,
+        linearEnd.y,
+        preferences.value?.annotationStrokeWidth ?? 3,
+      ),
+    })
+    activeShape.setBoundingBox(true)
   } else if (activeShape instanceof runtime.Line) {
-    let endX = pointer.x
-    let endY = pointer.y
-    if (event.shiftKey) {
-      const angle = Math.atan2(pointer.y - shapeStart.y, pointer.x - shapeStart.x)
-      const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4)
-      const distance = Math.hypot(pointer.x - shapeStart.x, pointer.y - shapeStart.y)
-      endX = shapeStart.x + Math.cos(snappedAngle) * distance
-      endY = shapeStart.y + Math.sin(snappedAngle) * distance
-    }
-    activeShape.set({ x2: endX, y2: endY })
+    activeShape.set({ x2: linearEnd.x, y2: linearEnd.y })
   }
   activeShape.setCoords()
   fabricCanvas.requestRenderAll()
 }
 
 function finishActiveShape() {
-  const runtime = fabricRuntime
-  if (!fabricCanvas || !runtime || !activeShape || !isDrawingShape.value) return
+  if (!fabricCanvas || !activeShape || !isDrawingShape.value) return
   const completedShape = activeShape
   isDrawingShape.value = false
   activeShape = undefined
-
-  if (activeTool.value === 'arrow' && completedShape instanceof runtime.Line) {
-    const x2 = completedShape.x2 ?? shapeStart.x
-    const y2 = completedShape.y2 ?? shapeStart.y
-    const angle = (Math.atan2(y2 - shapeStart.y, x2 - shapeStart.x) * 180) / Math.PI + 90
-    const head = new runtime.Triangle({
-      left: x2,
-      top: y2,
-      width: 14,
-      height: 18,
-      originX: 'center',
-      originY: 'center',
-      angle,
-      fill: annotationColor.value,
-    })
-    fabricCanvas.remove(completedShape)
-    const group = new runtime.Group([completedShape, head], {
-      selectable: false,
-      evented: false,
-    }) as ScreenshotFabricObject
-    group.screenshotTool = 'arrow'
-    fabricCanvas.add(group)
-  } else {
-    completedShape.selectable = false
-    completedShape.evented = false
-  }
+  completedShape.selectable = false
+  completedShape.evented = false
   recordHistory()
   fabricCanvas.requestRenderAll()
 }
@@ -1036,7 +1091,10 @@ function updateAnnotationColor(color: string) {
   } else {
     activeObject.set({
       stroke: color,
-      fill: activeObject instanceof runtime.FabricText ? color : activeObject.fill,
+      fill:
+        activeObject instanceof runtime.FabricText || activeObject instanceof runtime.Polygon
+          ? color
+          : activeObject.fill,
     })
   }
   fabricCanvas?.requestRenderAll()
