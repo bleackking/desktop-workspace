@@ -7,7 +7,7 @@
     @pointermove="handleRootPointerMove"
     @pointerup="handleSelectionPointerUp"
     @pointercancel="handleSelectionPointerUp"
-    @contextmenu.prevent="handleContextMenu"
+    @contextmenu.capture.prevent.stop="handleContextMenu"
   >
     <canvas ref="backgroundCanvas" class="background-canvas" />
 
@@ -151,6 +151,7 @@ const session = ref<ScreenshotSessionView>()
 const preferences = computed(() => session.value?.preferences)
 const selection = ref<ScreenshotRectangle>()
 const hoveredRecognitionTarget = ref<ScreenshotRecognitionTarget>()
+const selectionResetTarget = ref<ScreenshotRecognitionTarget>()
 const interaction = ref<InteractionState>()
 const isToolbarVisible = computed(() => Boolean(selection.value && !interaction.value))
 const pointerPosition = ref({ x: -1, y: -1 })
@@ -367,8 +368,29 @@ function normalizeRectangle(startX: number, startY: number, endX: number, endY: 
   }
 }
 
+function resolveSelectionResetTarget(target?: ScreenshotRecognitionTarget) {
+  if (target?.kind === 'window') return target
+  const screenTarget =
+    target?.kind === 'screen'
+      ? target
+      : session.value?.recognitionTargets.find((candidate) => candidate.kind === 'screen')
+  const workArea = session.value?.displayWorkArea
+  if (!screenTarget || !workArea) return screenTarget
+  return { ...screenTarget, bounds: { ...workArea } }
+}
+
+function isSameRectangle(left: ScreenshotRectangle, right: ScreenshotRectangle) {
+  const tolerance = 0.5
+  return (
+    Math.abs(left.x - right.x) <= tolerance &&
+    Math.abs(left.y - right.y) <= tolerance &&
+    Math.abs(left.width - right.width) <= tolerance &&
+    Math.abs(left.height - right.height) <= tolerance
+  )
+}
+
 function handleSelectionPointerDown(event: PointerEvent) {
-  if (isBusy.value || longScreenshotCanvas.value) return
+  if (event.button !== 0 || isBusy.value || longScreenshotCanvas.value) return
   const target = event.target as HTMLElement
   if (target.closest('.screenshot-toolbar, .fabric-host, .selection-handle, .selection-move-strip')) {
     return
@@ -380,6 +402,7 @@ function handleSelectionPointerDown(event: PointerEvent) {
     updateRecognitionTarget(event.clientX, event.clientY)
   }
   const recognitionTarget = hoveredRecognitionTarget.value
+  selectionResetTarget.value = resolveSelectionResetTarget(recognitionTarget)
   selection.value = recognitionTarget
     ? { ...recognitionTarget.bounds }
     : { x: event.clientX, y: event.clientY, width: 0, height: 0 }
@@ -475,7 +498,7 @@ function updateRecognitionTarget(clientX: number, clientY: number) {
 }
 
 function startMoveSelection(event: PointerEvent) {
-  if (!selection.value) return
+  if (event.button !== 0 || !selection.value) return
   rootElement.value?.setPointerCapture(event.pointerId)
   interaction.value = {
     type: 'move',
@@ -486,7 +509,7 @@ function startMoveSelection(event: PointerEvent) {
 }
 
 function startResizeSelection(handle: ResizeHandle, event: PointerEvent) {
-  if (!selection.value) return
+  if (event.button !== 0 || !selection.value) return
   rootElement.value?.setPointerCapture(event.pointerId)
   interaction.value = {
     type: 'resize',
@@ -914,7 +937,7 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
   fabricCanvas.requestRenderAll()
 }
 
-function handleFabricMouseUp() {
+function finishActiveShape() {
   const runtime = fabricRuntime
   if (!fabricCanvas || !runtime || !activeShape || !isDrawingShape.value) return
   const completedShape = activeShape
@@ -948,6 +971,10 @@ function handleFabricMouseUp() {
   }
   recordHistory()
   fabricCanvas.requestRenderAll()
+}
+
+function handleFabricMouseUp() {
+  finishActiveShape()
 }
 
 function addSerialMarker(x: number, y: number) {
@@ -1205,6 +1232,9 @@ async function selectFullScreen() {
   hoveredRecognitionTarget.value = undefined
   longScreenshotCanvas.value = undefined
   disposeFabricCanvas()
+  selectionResetTarget.value = session.value?.recognitionTargets.find(
+    (target) => target.kind === 'screen',
+  )
   selection.value = {
     x: 0,
     y: 0,
@@ -1299,6 +1329,41 @@ function finishTextEditing(activeObject: IText) {
   recordHistory()
 }
 
+function finishCurrentAnnotation() {
+  const activeObject = fabricCanvas?.getActiveObject()
+  const runtime = fabricRuntime
+  if (runtime && activeObject instanceof runtime.IText && activeObject.isEditing) {
+    finishTextEditing(activeObject)
+    return true
+  }
+  if (activeShape) {
+    // 右键结束当前标注时保留图形，与正常松开鼠标完成标注保持一致。
+    finishActiveShape()
+    return true
+  }
+  if (activeObject) {
+    fabricCanvas?.discardActiveObject()
+    fabricCanvas?.requestRenderAll()
+    return true
+  }
+  if (activeTool.value !== 'select') {
+    // 只选择了标注工具不代表存在待结束的图形，右键仍需继续处理截图选区。
+    selectTool('select')
+  }
+  return false
+}
+
+async function restoreCompleteRecognitionSelection(target: ScreenshotRecognitionTarget) {
+  disposeFabricCanvas()
+  longScreenshotCanvas.value = undefined
+  hoveredRecognitionTarget.value = undefined
+  selectionResetTarget.value = target
+  selection.value = { ...target.bounds }
+  await nextTick()
+  await initializeFabricCanvas()
+  drawBackground()
+}
+
 function handleContextMenu(event: MouseEvent) {
   if (isBusy.value) return
   event.preventDefault()
@@ -1308,28 +1373,25 @@ function handleContextMenu(event: MouseEvent) {
     if (wasCreating) selection.value = undefined
     return
   }
-
-  const activeObject = fabricCanvas?.getActiveObject()
-  const runtime = fabricRuntime
-  if (runtime && activeObject instanceof runtime.IText && activeObject.isEditing) {
-    finishTextEditing(activeObject)
-    return
-  }
-  if (activeShape && fabricCanvas) {
-    fabricCanvas.remove(activeShape)
-    activeShape = undefined
-    isDrawingShape.value = false
-    fabricCanvas.requestRenderAll()
-    return
-  }
-  if (activeObject) {
-    fabricCanvas?.discardActiveObject()
-    fabricCanvas?.requestRenderAll()
-    return
-  }
-  if (activeTool.value !== 'select') {
-    selectTool('select')
-    return
+  if (finishCurrentAnnotation()) return
+  const value = selection.value
+  if (value) {
+    const resetTarget = selectionResetTarget.value
+    const matchesResetTarget = resetTarget && isSameRectangle(value, resetTarget.bounds)
+    const matchesRecognitionTarget = session.value?.recognitionTargets.some(
+      (target) =>
+        (target.kind === 'window' || target.kind === 'screen') &&
+        isSameRectangle(value, target.bounds),
+    )
+    if (matchesResetTarget || matchesRecognitionTarget) {
+      void cancelScreenshot()
+      return
+    }
+    const completeTarget = resetTarget ?? resolveSelectionResetTarget()
+    if (completeTarget) {
+      void restoreCompleteRecognitionSelection(completeTarget)
+      return
+    }
   }
   void cancelScreenshot()
 }

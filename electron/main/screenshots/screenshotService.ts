@@ -165,11 +165,19 @@ export class ScreenshotService {
     const frame = session.frames.get(displayId)
     if (!frame) throw new Error('截图画面不存在。')
     const imageSize = frame.image.getSize()
+    const displayBounds = frame.display.bounds
+    const displayWorkArea = frame.display.workArea
     frame.dataUrl ??= frame.image.toDataURL()
     return {
       sessionId,
       displayId,
-      displayBounds: frame.display.bounds,
+      displayBounds,
+      displayWorkArea: {
+        x: displayWorkArea.x - displayBounds.x,
+        y: displayWorkArea.y - displayBounds.y,
+        width: displayWorkArea.width,
+        height: displayWorkArea.height,
+      },
       imageDataUrl: frame.dataUrl,
       imageSize,
       recognitionTargets: session.recognitionTargets.get(displayId) ?? [],

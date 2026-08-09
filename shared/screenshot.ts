@@ -88,6 +88,8 @@ export interface ScreenshotSessionView {
   sessionId: string
   displayId: string
   displayBounds: ScreenshotRectangle
+  /** 相对于当前截图遮罩的显示器工作区，不包含任务栏或系统停靠区域。 */
+  displayWorkArea: ScreenshotRectangle
   imageDataUrl: string
   imageSize: ScreenshotImageSize
   recognitionTargets: ScreenshotRecognitionTarget[]
