@@ -9,6 +9,7 @@ import { resolveTrayIconPath } from './icon'
 export function createTray(
   windowManager: WindowManager,
   startScreenshot: () => void,
+  restorePinnedScreenshots: () => void,
   quitApplication: () => void,
 ) {
   const trayIcon = nativeImage.createFromPath(resolveTrayIconPath())
@@ -20,6 +21,7 @@ export function createTray(
       { label: '工作台', click: () => windowManager.showMainWindow() },
       { label: '快速记录', click: () => windowManager.openQuickCapture() },
       { label: '截图', click: startScreenshot },
+      { label: '恢复全部贴图', click: restorePinnedScreenshots },
       {
         label: '今日事项',
         click: () => windowManager.dispatchApplicationMenuAction('show-today'),

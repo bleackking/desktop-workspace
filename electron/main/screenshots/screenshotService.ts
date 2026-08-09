@@ -25,14 +25,22 @@ import type {
   LongScreenshotInput,
   LongScreenshotStepResult,
   PinnedScreenshotView,
+  PinnedScreenshotRotation,
+  PinnedScreenshotTransformAction,
+  PinnedScreenshotZoomDirection,
   ScreenshotOutputInput,
   ScreenshotOutputResult,
+  ScreenshotRecognitionTarget,
   ScreenshotRectangle,
   ScreenshotSessionView,
   ScreenshotStartResult,
 } from '@shared/screenshot'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
 import { resolveApplicationIconPath } from '../app/icon'
+import {
+  detectWindowsTopLevelWindowBounds,
+  type WindowsRecognitionBounds,
+} from './windowsTopLevelWindowDetector'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -51,6 +59,7 @@ interface ScreenshotSession {
   frames: Map<string, CapturedDisplay>
   overlayWindows: Map<string, BrowserWindow>
   windowDisplayIds: Map<number, string>
+  recognitionTargets: Map<string, ScreenshotRecognitionTarget[]>
   activeDisplayId: string
   longCapture?: LongScreenshotInput
 }
@@ -61,6 +70,10 @@ interface PinnedScreenshot {
   window: BrowserWindow
   opacity: number
   hideToolbar: boolean
+  rotation: PinnedScreenshotRotation
+  flipHorizontal: boolean
+  flipVertical: boolean
+  clickThrough: boolean
 }
 
 export class ScreenshotService {
@@ -86,7 +99,10 @@ export class ScreenshotService {
 
     try {
       const displays = screen.getAllDisplays()
-      const frames = await this.captureDisplays(displays)
+      const [frames, windowsRecognitionBounds] = await Promise.all([
+        this.captureDisplays(displays),
+        detectWindowsTopLevelWindowBounds(),
+      ])
       if (!frames.size) {
         return { status: 'error', message: '暂时无法读取屏幕画面，请稍后重试。' }
       }
@@ -100,6 +116,10 @@ export class ScreenshotService {
         frames,
         overlayWindows: new Map(),
         windowDisplayIds: new Map(),
+        recognitionTargets: this.createRecognitionTargets(
+          displays,
+          windowsRecognitionBounds,
+        ),
         activeDisplayId,
       }
       this.session = session
@@ -145,6 +165,7 @@ export class ScreenshotService {
       displayBounds: frame.display.bounds,
       imageDataUrl: frame.dataUrl,
       imageSize,
+      recognitionTargets: session.recognitionTargets.get(displayId) ?? [],
       preferences: this.settingsService.getApplicationSettings().screenshotPreferences,
     }
   }
@@ -304,17 +325,17 @@ export class ScreenshotService {
     activeWindow?.focus()
   }
 
+  copyPixelColor(webContentsId: number, sessionId: string, color: string) {
+    this.requireOwnedSession(webContentsId, sessionId)
+    clipboard.writeText(color.toUpperCase())
+  }
+
   getPinView(webContentsId: number, pinId: string): PinnedScreenshotView {
     const pin = this.requirePin(pinId)
     if (pin.window.webContents.id !== webContentsId) {
       throw new Error('当前窗口无权读取该贴图。')
     }
-    return {
-      pinId,
-      imageDataUrl: pin.dataUrl,
-      opacity: pin.opacity,
-      hideToolbar: pin.hideToolbar,
-    }
+    return this.toPinView(pin)
   }
 
   closePin(webContentsId: number, pinId: string) {
@@ -326,11 +347,86 @@ export class ScreenshotService {
     }, 30)
   }
 
+  hidePin(webContentsId: number, pinId: string) {
+    const pin = this.requireOwnedPin(webContentsId, pinId)
+    if (!pin.window.isDestroyed()) pin.window.hide()
+  }
+
   setPinOpacity(webContentsId: number, pinId: string, opacity: number) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
-    const nextOpacity = Math.min(1, Math.max(0.4, opacity))
+    const nextOpacity = Math.min(1, Math.max(0.1, opacity))
     pin.opacity = nextOpacity
     if (!pin.window.isDestroyed()) pin.window.setOpacity(nextOpacity)
+  }
+
+  zoomPin(
+    webContentsId: number,
+    pinId: string,
+    direction: PinnedScreenshotZoomDirection,
+  ) {
+    const pin = this.requireOwnedPin(webContentsId, pinId)
+    const bounds = pin.window.getBounds()
+    const cursor = screen.getCursorScreenPoint()
+    const display = screen.getDisplayNearestPoint(cursor)
+    const factor = direction === 'in' ? 1.1 : 1 / 1.1
+    const minimumWidth = 96
+    const minimumHeight = 72
+    const maximumWidth = Math.max(960, display.workArea.width * 3)
+    const maximumHeight = Math.max(720, display.workArea.height * 3)
+    const width = Math.round(
+      Math.min(maximumWidth, Math.max(minimumWidth, bounds.width * factor)),
+    )
+    const height = Math.round(
+      Math.min(maximumHeight, Math.max(minimumHeight, bounds.height * factor)),
+    )
+    const anchorX = Math.min(1, Math.max(0, (cursor.x - bounds.x) / bounds.width))
+    const anchorY = Math.min(1, Math.max(0, (cursor.y - bounds.y) / bounds.height))
+    pin.window.setBounds({
+      x: Math.round(cursor.x - width * anchorX),
+      y: Math.round(cursor.y - height * anchorY),
+      width,
+      height,
+    })
+    return this.toPinView(pin)
+  }
+
+  transformPin(
+    webContentsId: number,
+    pinId: string,
+    action: PinnedScreenshotTransformAction,
+  ) {
+    const pin = this.requireOwnedPin(webContentsId, pinId)
+    const wasQuarterTurn = pin.rotation === 90 || pin.rotation === 270
+    if (action === 'flip-horizontal') pin.flipHorizontal = !pin.flipHorizontal
+    if (action === 'flip-vertical') pin.flipVertical = !pin.flipVertical
+    if (action === 'reset') {
+      pin.rotation = 0
+      pin.flipHorizontal = false
+      pin.flipVertical = false
+      if (wasQuarterTurn) this.swapPinWindowAxes(pin.window)
+    }
+    if (action === 'rotate-clockwise' || action === 'rotate-counterclockwise') {
+      const rotationStep = action === 'rotate-clockwise' ? 90 : 270
+      pin.rotation = ((pin.rotation + rotationStep) % 360) as PinnedScreenshotRotation
+      this.swapPinWindowAxes(pin.window)
+    }
+    return this.toPinView(pin)
+  }
+
+  setPinClickThrough(webContentsId: number, pinId: string, enabled: boolean) {
+    const pin = this.requireOwnedPin(webContentsId, pinId)
+    pin.clickThrough = enabled
+    pin.window.setIgnoreMouseEvents(enabled, { forward: true })
+    return this.toPinView(pin)
+  }
+
+  restoreAllPins() {
+    for (const pin of this.pins.values()) {
+      if (pin.window.isDestroyed()) continue
+      pin.clickThrough = false
+      pin.window.setIgnoreMouseEvents(false)
+      pin.window.showInactive()
+    }
   }
 
   dispose() {
@@ -342,20 +438,35 @@ export class ScreenshotService {
   }
 
   private async captureDisplays(displays: Display[]) {
-    const maxWidth = Math.max(
-      ...displays.map((display) => Math.ceil(display.bounds.width * display.scaleFactor)),
-    )
-    const maxHeight = Math.max(
-      ...displays.map((display) => Math.ceil(display.bounds.height * display.scaleFactor)),
-    )
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: maxWidth, height: maxHeight },
-    })
     const frames = new Map<string, CapturedDisplay>()
-    displays.forEach((display, index) => {
+    const systemDisplays = screen.getAllDisplays()
+    const captureResults = await Promise.all(
+      displays.map(async (display) => {
+        const thumbnailSize = {
+          width: Math.max(1, Math.round(display.bounds.width * display.scaleFactor)),
+          height: Math.max(1, Math.round(display.bounds.height * display.scaleFactor)),
+        }
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize,
+        })
+        return { display, sources }
+      }),
+    )
+
+    captureResults.forEach(({ display, sources }) => {
+      const sourceByDisplayId = sources.find(
+        (candidate) => candidate.display_id === String(display.id),
+      )
+      const displayIndex = systemDisplays.findIndex(
+        (candidate) => candidate.id === display.id,
+      )
+      // 部分平台不提供 display_id，仅在来源数量完整时按系统显示器顺序降级匹配。
       const source =
-        sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[index]
+        sourceByDisplayId ??
+        (sources.length === systemDisplays.length && displayIndex >= 0
+          ? sources[displayIndex]
+          : undefined)
       if (!source || source.thumbnail.isEmpty()) return
       frames.set(String(display.id), {
         display,
@@ -388,11 +499,15 @@ export class ScreenshotService {
       movable: false,
       minimizable: false,
       maximizable: false,
-      fullscreenable: false,
+      fullscreenable: true,
       hasShadow: false,
       icon: resolveApplicationIconPath(),
       webPreferences: this.secureWebPreferences(),
     })
+    // 普通无边框窗口仍可能被系统任务栏覆盖，必须进入系统全屏才能避免任务栏重复。
+    overlayWindow.setBounds(display.bounds)
+    if (process.platform === 'darwin') overlayWindow.setSimpleFullScreen(true)
+    else overlayWindow.setFullScreen(true)
     overlayWindow.setAlwaysOnTop(true, 'screen-saver')
     if (process.platform !== 'win32') overlayWindow.setVisibleOnAllWorkspaces(true)
     this.restrictNavigation(overlayWindow)
@@ -415,8 +530,8 @@ export class ScreenshotService {
     const pinnedWindow = new BrowserWindow({
       width,
       height,
-      minWidth: 160,
-      minHeight: 100,
+      minWidth: 96,
+      minHeight: 72,
       show: false,
       frame: false,
       transparent: true,
@@ -443,6 +558,10 @@ export class ScreenshotService {
       window: pinnedWindow,
       opacity: preferences.pinOpacity,
       hideToolbar: preferences.hidePinToolbar,
+      rotation: 0,
+      flipHorizontal: false,
+      flipVertical: false,
+      clickThrough: false,
     })
     pinnedWindow.on('closed', () => this.pins.delete(pinId))
     void this.loadRenderer(pinnedWindow, { window: 'screenshot-pin', pinId }).then(() => {
@@ -508,6 +627,30 @@ export class ScreenshotService {
     return pin
   }
 
+  private toPinView(pin: PinnedScreenshot): PinnedScreenshotView {
+    return {
+      pinId: pin.id,
+      imageDataUrl: pin.dataUrl,
+      opacity: pin.opacity,
+      hideToolbar: pin.hideToolbar,
+      rotation: pin.rotation,
+      flipHorizontal: pin.flipHorizontal,
+      flipVertical: pin.flipVertical,
+      clickThrough: pin.clickThrough,
+    }
+  }
+
+  private swapPinWindowAxes(window: BrowserWindow) {
+    if (window.isDestroyed()) return
+    const bounds = window.getBounds()
+    window.setBounds({
+      x: Math.round(bounds.x + (bounds.width - bounds.height) / 2),
+      y: Math.round(bounds.y + (bounds.height - bounds.width) / 2),
+      width: bounds.height,
+      height: bounds.width,
+    })
+  }
+
   private completeSession(playSound: boolean) {
     if (playSound) shell.beep()
     const sessionId = this.session?.id
@@ -531,6 +674,7 @@ export class ScreenshotService {
     session.frames.clear()
     session.overlayWindows.clear()
     session.windowDisplayIds.clear()
+    session.recognitionTargets.clear()
     this.session = undefined
     this.isClosingSession = false
   }
@@ -560,6 +704,104 @@ export class ScreenshotService {
       width: Math.max(1, Math.min(imageSize.width - x, Math.round(selection.width * scaleX))),
       height: Math.max(1, Math.min(imageSize.height - y, Math.round(selection.height * scaleY))),
     }
+  }
+
+  private createRecognitionTargets(
+    displays: Display[],
+    windowsRecognitionBounds: WindowsRecognitionBounds[],
+  ) {
+    const targetsByDisplay = new Map<string, ScreenshotRecognitionTarget[]>()
+    for (const display of displays) {
+      const targets: ScreenshotRecognitionTarget[] = []
+      const displayRight = display.bounds.x + display.bounds.width
+      const displayBottom = display.bounds.y + display.bounds.height
+      const taskbarBounds = windowsRecognitionBounds
+        .flatMap((target, zOrderIndex) => {
+          if (target.kind !== 'taskbar') return []
+          const left = Math.max(display.bounds.x, target.bounds.x)
+          const top = Math.max(display.bounds.y, target.bounds.y)
+          const right = Math.min(displayRight, target.bounds.x + target.bounds.width)
+          const bottom = Math.min(displayBottom, target.bounds.y + target.bounds.height)
+          if (right - left < 8 || bottom - top < 8) return []
+          return [
+            {
+              bounds: { x: left, y: top, width: right - left, height: bottom - top },
+              zOrderIndex,
+            },
+          ]
+        })
+
+      windowsRecognitionBounds.forEach((target, index) => {
+        let left = Math.max(display.bounds.x, target.bounds.x)
+        let top = Math.max(display.bounds.y, target.bounds.y)
+        let right = Math.min(displayRight, target.bounds.x + target.bounds.width)
+        let bottom = Math.min(displayBottom, target.bounds.y + target.bounds.height)
+        const visibleTaskbars = taskbarBounds.filter(
+          (taskbar) => taskbar.zOrderIndex < index,
+        )
+
+        if (target.kind === 'window' && visibleTaskbars.length > 0) {
+          // 最大化窗口的系统边界可能越过可见工作区，先按 Electron 工作区消除任务栏像素。
+          left = Math.max(left, display.workArea.x)
+          top = Math.max(top, display.workArea.y)
+          right = Math.min(right, display.workArea.x + display.workArea.width)
+          bottom = Math.min(bottom, display.workArea.y + display.workArea.height)
+
+          // 再以实际任务栏边界兜底，避免混合缩放时工作区换算产生一像素取整误差。
+          for (const { bounds: taskbar } of visibleTaskbars) {
+            if (taskbar.width >= taskbar.height) {
+              const topDistance = Math.abs(taskbar.y - display.bounds.y)
+              const bottomDistance = Math.abs(displayBottom - taskbar.y - taskbar.height)
+              if (Math.min(topDistance, bottomDistance) > 4) continue
+              if (topDistance <= bottomDistance) top = Math.max(top, taskbar.y + taskbar.height)
+              else bottom = Math.min(bottom, taskbar.y)
+              continue
+            }
+
+            const leftDistance = Math.abs(taskbar.x - display.bounds.x)
+            const rightDistance = Math.abs(displayRight - taskbar.x - taskbar.width)
+            if (Math.min(leftDistance, rightDistance) > 4) continue
+            if (leftDistance <= rightDistance) left = Math.max(left, taskbar.x + taskbar.width)
+            else right = Math.min(right, taskbar.x)
+          }
+        }
+
+        if (right - left < 8 || bottom - top < 8) return
+        const bounds = {
+          x: left - display.bounds.x,
+          y: top - display.bounds.y,
+          width: right - left,
+          height: bottom - top,
+        }
+        const isDuplicate = targets.some(
+          (existing) =>
+            existing.kind === target.kind &&
+            existing.bounds.x === bounds.x &&
+            existing.bounds.y === bounds.y &&
+            existing.bounds.width === bounds.width &&
+            existing.bounds.height === bounds.height,
+        )
+        if (isDuplicate) return
+        targets.push({ id: `${target.kind}-${index}`, kind: target.kind, bounds })
+      })
+      // 任务栏在视觉上属于独立系统区域，应优先于可能覆盖其坐标的最大化窗口命中。
+      targets.sort((left, right) => {
+        if (left.kind === right.kind) return 0
+        return left.kind === 'taskbar' ? -1 : 1
+      })
+      targets.push({
+        id: `screen-${display.id}`,
+        kind: 'screen',
+        bounds: {
+          x: 0,
+          y: 0,
+          width: display.bounds.width,
+          height: display.bounds.height,
+        },
+      })
+      targetsByDisplay.set(String(display.id), targets)
+    }
+    return targetsByDisplay
   }
 
   private executeFixedCommand(command: string, args: string[]) {

@@ -4,6 +4,15 @@ export type ScreenshotSaveFormat = 'png' | 'jpeg'
 export type ScreenshotLongCaptureMode = 'automatic-first' | 'manual'
 export type ScreenshotLongCaptureSpeed = 'slow' | 'standard' | 'fast'
 export type ScreenshotOutputAction = 'copy' | 'save' | 'pin'
+export type ScreenshotRecognitionTargetKind = 'screen' | 'window' | 'taskbar'
+export type PinnedScreenshotZoomDirection = 'in' | 'out'
+export type PinnedScreenshotRotation = 0 | 90 | 180 | 270
+export type PinnedScreenshotTransformAction =
+  | 'rotate-clockwise'
+  | 'rotate-counterclockwise'
+  | 'flip-horizontal'
+  | 'flip-vertical'
+  | 'reset'
 export type ScreenshotAnnotationTool =
   | 'select'
   | 'rectangle'
@@ -69,12 +78,19 @@ export interface ScreenshotImageSize {
   height: number
 }
 
+export interface ScreenshotRecognitionTarget {
+  id: string
+  kind: ScreenshotRecognitionTargetKind
+  bounds: ScreenshotRectangle
+}
+
 export interface ScreenshotSessionView {
   sessionId: string
   displayId: string
   displayBounds: ScreenshotRectangle
   imageDataUrl: string
   imageSize: ScreenshotImageSize
+  recognitionTargets: ScreenshotRecognitionTarget[]
   preferences: ScreenshotPreferences
 }
 
@@ -117,4 +133,8 @@ export interface PinnedScreenshotView {
   imageDataUrl: string
   opacity: number
   hideToolbar: boolean
+  rotation: PinnedScreenshotRotation
+  flipHorizontal: boolean
+  flipVertical: boolean
+  clickThrough: boolean
 }

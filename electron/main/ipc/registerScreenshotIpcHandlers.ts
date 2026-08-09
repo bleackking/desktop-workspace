@@ -28,7 +28,16 @@ const screenshotOutputMetadataSchema = z
     format: z.enum(['png', 'jpeg']),
   })
   .strict()
-const pinOpacitySchema = z.number().finite().min(0.4).max(1)
+const pinOpacitySchema = z.number().finite().min(0.1).max(1)
+const pixelColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/)
+const pinZoomDirectionSchema = z.enum(['in', 'out'])
+const pinTransformActionSchema = z.enum([
+  'rotate-clockwise',
+  'rotate-counterclockwise',
+  'flip-horizontal',
+  'flip-vertical',
+  'reset',
+])
 
 export function registerScreenshotIpcHandlers(screenshotService: ScreenshotService) {
   ipcMain.handle(IPC_CHANNELS.screenshotStart, () => screenshotService.start())
@@ -67,11 +76,23 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
   ipcMain.handle(IPC_CHANNELS.screenshotLongRestore, (event, sessionId: unknown) =>
     screenshotService.restoreLongCapture(event.sender.id, idSchema.parse(sessionId)),
   )
+  ipcMain.handle(
+    IPC_CHANNELS.screenshotColorCopy,
+    (event, sessionId: unknown, color: unknown) =>
+      screenshotService.copyPixelColor(
+        event.sender.id,
+        idSchema.parse(sessionId),
+        pixelColorSchema.parse(color),
+      ),
+  )
   ipcMain.handle(IPC_CHANNELS.screenshotPinGet, (event, pinId: unknown) =>
     screenshotService.getPinView(event.sender.id, idSchema.parse(pinId)),
   )
   ipcMain.handle(IPC_CHANNELS.screenshotPinClose, (event, pinId: unknown) =>
     screenshotService.closePin(event.sender.id, idSchema.parse(pinId)),
+  )
+  ipcMain.handle(IPC_CHANNELS.screenshotPinHide, (event, pinId: unknown) =>
+    screenshotService.hidePin(event.sender.id, idSchema.parse(pinId)),
   )
   ipcMain.handle(
     IPC_CHANNELS.screenshotPinOpacity,
@@ -80,6 +101,33 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
         event.sender.id,
         idSchema.parse(pinId),
         pinOpacitySchema.parse(opacity),
+      ),
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.screenshotPinZoom,
+    (event, pinId: unknown, direction: unknown) =>
+      screenshotService.zoomPin(
+        event.sender.id,
+        idSchema.parse(pinId),
+        pinZoomDirectionSchema.parse(direction),
+      ),
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.screenshotPinTransform,
+    (event, pinId: unknown, action: unknown) =>
+      screenshotService.transformPin(
+        event.sender.id,
+        idSchema.parse(pinId),
+        pinTransformActionSchema.parse(action),
+      ),
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.screenshotPinClickThrough,
+    (event, pinId: unknown, enabled: unknown) =>
+      screenshotService.setPinClickThrough(
+        event.sender.id,
+        idSchema.parse(pinId),
+        z.boolean().parse(enabled),
       ),
   )
 }

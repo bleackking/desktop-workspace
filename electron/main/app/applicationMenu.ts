@@ -10,6 +10,7 @@ import type { WindowManager } from '../windows/windowManager'
 export function configureMacOSApplicationMenus(
   windowManager: WindowManager,
   startScreenshot: () => void,
+  restorePinnedScreenshots: () => void,
 ) {
   if (process.platform !== 'darwin') return
 
@@ -51,6 +52,7 @@ export function configureMacOSApplicationMenus(
           click: () => dispatch('show-today'),
         },
         { label: '截图', click: startScreenshot },
+        { label: '恢复全部贴图', click: restorePinnedScreenshots },
         { type: 'separator' },
         { role: 'close', label: '关闭窗口' },
       ],
@@ -72,6 +74,7 @@ export function configureMacOSApplicationMenus(
       { label: '新建笔记', click: () => dispatch('create-item') },
       { label: '快速记录', click: () => windowManager.openQuickCapture() },
       { label: '截图', click: startScreenshot },
+      { label: '恢复全部贴图', click: restorePinnedScreenshots },
       { type: 'separator' },
       { label: '设置…', click: () => dispatch('show-settings') },
     ]),

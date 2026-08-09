@@ -43,6 +43,8 @@ import type {
   LongScreenshotInput,
   LongScreenshotStepResult,
   PinnedScreenshotView,
+  PinnedScreenshotTransformAction,
+  PinnedScreenshotZoomDirection,
   ScreenshotOutputInput,
   ScreenshotOutputResult,
   ScreenshotSessionView,
@@ -102,9 +104,14 @@ export const IPC_CHANNELS = {
   screenshotLongFrame: 'screenshot:long:frame',
   screenshotLongScroll: 'screenshot:long:scroll',
   screenshotLongRestore: 'screenshot:long:restore',
+  screenshotColorCopy: 'screenshot:color:copy',
   screenshotPinGet: 'screenshot:pin:get',
   screenshotPinClose: 'screenshot:pin:close',
+  screenshotPinHide: 'screenshot:pin:hide',
   screenshotPinOpacity: 'screenshot:pin:opacity',
+  screenshotPinZoom: 'screenshot:pin:zoom',
+  screenshotPinTransform: 'screenshot:pin:transform',
+  screenshotPinClickThrough: 'screenshot:pin:click-through',
   itemList: 'items:list',
   itemGet: 'items:get',
   itemCreate: 'items:create',
@@ -275,9 +282,20 @@ export interface DesktopWorkspaceApi {
     captureLongFrame: (sessionId: string) => Promise<LongScreenshotFrame>
     scrollLongCapture: (sessionId: string) => Promise<LongScreenshotStepResult>
     restoreLongCapture: (sessionId: string) => Promise<void>
+    copyColor: (sessionId: string, color: string) => Promise<void>
     getPin: (pinId: string) => Promise<PinnedScreenshotView>
     closePin: (pinId: string) => Promise<void>
+    hidePin: (pinId: string) => Promise<void>
     setPinOpacity: (pinId: string, opacity: number) => Promise<void>
+    zoomPin: (
+      pinId: string,
+      direction: PinnedScreenshotZoomDirection,
+    ) => Promise<PinnedScreenshotView>
+    transformPin: (
+      pinId: string,
+      action: PinnedScreenshotTransformAction,
+    ) => Promise<PinnedScreenshotView>
+    setPinClickThrough: (pinId: string, enabled: boolean) => Promise<PinnedScreenshotView>
   }
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>

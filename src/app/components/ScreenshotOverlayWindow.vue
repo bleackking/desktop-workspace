@@ -7,8 +7,17 @@
     @pointermove="handleRootPointerMove"
     @pointerup="handleSelectionPointerUp"
     @pointercancel="handleSelectionPointerUp"
+    @contextmenu.prevent="handleContextMenu"
   >
     <canvas ref="backgroundCanvas" class="background-canvas" />
+
+    <div
+      v-if="hoveredRecognitionTarget && !selection"
+      class="recognition-frame"
+      :style="recognitionStyle"
+    >
+      <span class="recognition-label">{{ recognitionLabel }}</span>
+    </div>
 
     <div v-if="selection" class="selection-frame" :style="selectionStyle">
       <div
@@ -109,6 +118,7 @@ import {
 import type { TPointerEvent } from 'fabric'
 import type {
   ScreenshotOutputAction,
+  ScreenshotRecognitionTarget,
   ScreenshotRectangle,
   ScreenshotSessionView,
 } from '@shared/screenshot'
@@ -128,6 +138,7 @@ interface InteractionState {
   startY: number
   initial: ScreenshotRectangle
   handle?: ResizeHandle
+  recognitionTarget?: ScreenshotRecognitionTarget
 }
 
 type ScreenshotFabricObject = FabricObject & {
@@ -144,6 +155,7 @@ const fabricCanvasElement = ref<HTMLCanvasElement>()
 const session = ref<ScreenshotSessionView>()
 const preferences = computed(() => session.value?.preferences)
 const selection = ref<ScreenshotRectangle>()
+const hoveredRecognitionTarget = ref<ScreenshotRecognitionTarget>()
 const interaction = ref<InteractionState>()
 const pointerPosition = ref({ x: -1, y: -1 })
 const sourceImage = ref<HTMLImageElement>()
@@ -162,6 +174,11 @@ let fabricCanvas: FabricCanvas | undefined
 let activeShape: ScreenshotFabricObject | undefined
 let shapeStart = { x: 0, y: 0 }
 let isRestoringHistory = false
+let statusClearTimer: number | undefined
+
+const pixelSampleCanvas = document.createElement('canvas')
+pixelSampleCanvas.width = 1
+pixelSampleCanvas.height = 1
 
 const selectionStyle = computed<CSSProperties>(() => {
   const value = selection.value
@@ -172,6 +189,24 @@ const selectionStyle = computed<CSSProperties>(() => {
     width: `${value.width}px`,
     height: `${value.height}px`,
   }
+})
+
+const recognitionStyle = computed<CSSProperties>(() => {
+  const value = hoveredRecognitionTarget.value?.bounds
+  if (!value) return {}
+  return {
+    left: `${value.x}px`,
+    top: `${value.y}px`,
+    width: `${value.width}px`,
+    height: `${value.height}px`,
+  }
+})
+
+const recognitionLabel = computed(() => {
+  const kind = hoveredRecognitionTarget.value?.kind
+  if (kind === 'window') return '窗口'
+  if (kind === 'taskbar') return '系统任务栏'
+  return '整个屏幕'
 })
 
 const selectionPixelSize = computed(() => {
@@ -233,6 +268,8 @@ watch(selection, async () => {
   resizeFabricCanvas()
 }, { deep: true })
 
+watch(hoveredRecognitionTarget, drawBackground, { deep: true })
+
 watch(activeTool, (tool) => configureFabricTool(tool))
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -257,12 +294,20 @@ function handleSelectionPointerDown(event: PointerEvent) {
   event.preventDefault()
   rootElement.value?.setPointerCapture(event.pointerId)
   disposeFabricCanvas()
-  selection.value = { x: event.clientX, y: event.clientY, width: 0, height: 0 }
+  if (!hoveredRecognitionTarget.value) {
+    updateRecognitionTarget(event.clientX, event.clientY)
+  }
+  const recognitionTarget = hoveredRecognitionTarget.value
+  selection.value = recognitionTarget
+    ? { ...recognitionTarget.bounds }
+    : { x: event.clientX, y: event.clientY, width: 0, height: 0 }
+  hoveredRecognitionTarget.value = undefined
   interaction.value = {
     type: 'create',
     startX: event.clientX,
     startY: event.clientY,
     initial: { ...selection.value },
+    recognitionTarget,
   }
 }
 
@@ -270,9 +315,20 @@ function handleRootPointerMove(event: PointerEvent) {
   pointerPosition.value = { x: event.clientX, y: event.clientY }
   updateMagnifier(event.clientX, event.clientY)
   const state = interaction.value
-  if (!state || !selection.value) return
+  if (!state) {
+    if (!selection.value) updateRecognitionTarget(event.clientX, event.clientY)
+    return
+  }
+  if (!selection.value) return
 
   if (state.type === 'create') {
+    if (
+      state.recognitionTarget &&
+      Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < 4
+    ) {
+      return
+    }
+    state.recognitionTarget = undefined
     let endX = clamp(event.clientX, 0, window.innerWidth)
     let endY = clamp(event.clientY, 0, window.innerHeight)
     if (event.shiftKey) {
@@ -319,10 +375,21 @@ async function handleSelectionPointerUp(event: PointerEvent) {
   interaction.value = undefined
   if (!selection.value || selection.value.width < 8 || selection.value.height < 8) {
     selection.value = undefined
+    updateRecognitionTarget(event.clientX, event.clientY)
     return
   }
   await nextTick()
   initializeFabricCanvas()
+}
+
+function updateRecognitionTarget(clientX: number, clientY: number) {
+  const targets = session.value?.recognitionTargets ?? []
+  hoveredRecognitionTarget.value = targets.find(({ bounds }) =>
+    clientX >= bounds.x &&
+    clientY >= bounds.y &&
+    clientX < bounds.x + bounds.width &&
+    clientY < bounds.y + bounds.height,
+  )
 }
 
 function startMoveSelection(event: PointerEvent) {
@@ -425,7 +492,7 @@ function drawBackground() {
   context.fillStyle = 'rgba(8, 18, 38, 0.46)'
   context.fillRect(0, 0, window.innerWidth, window.innerHeight)
 
-  const value = selection.value
+  const value = selection.value ?? hoveredRecognitionTarget.value?.bounds
   if (!value) return
   if (longScreenshotCanvas.value) {
     context.drawImage(
@@ -471,8 +538,10 @@ function updateMagnifier(clientX: number, clientY: number) {
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, width, height)
 
-  const sourceX = (clientX / window.innerWidth) * image.naturalWidth
-  const sourceY = (clientY / window.innerHeight) * image.naturalHeight
+  const sampledPixel = sampleSourcePixel(clientX, clientY)
+  if (!sampledPixel) return
+  const sourceX = sampledPixel.x
+  const sourceY = sampledPixel.y
   const sampleSize = 15
   context.drawImage(
     image,
@@ -494,22 +563,33 @@ function updateMagnifier(clientX: number, clientY: number) {
   context.lineTo(128, 68)
   context.stroke()
 
-  const pixelCanvas = document.createElement('canvas')
-  pixelCanvas.width = 1
-  pixelCanvas.height = 1
-  const pixelContext = pixelCanvas.getContext('2d', { willReadFrequently: true })
-  pixelContext?.drawImage(image, sourceX, sourceY, 1, 1, 0, 0, 1, 1)
-  const pixel = pixelContext?.getImageData(0, 0, 1, 1).data
-  const color = pixel
-    ? `#${[pixel[0], pixel[1], pixel[2]].map((value) => value.toString(16).padStart(2, '0')).join('')}`
-    : '#000000'
   context.fillStyle = '#334155'
   context.font = '12px Consolas, monospace'
   context.fillText(
-    `${Math.round(sourceX)}, ${Math.round(sourceY)}  ${color.toUpperCase()}`,
+    `${sourceX}, ${sourceY}  ${sampledPixel.color}`,
     8,
     147,
   )
+}
+
+function sampleSourcePixel(clientX: number, clientY: number) {
+  const image = sourceImage.value
+  if (!image || !image.naturalWidth || !image.naturalHeight) return undefined
+  const x = Math.floor(
+    clamp((clientX / window.innerWidth) * image.naturalWidth, 0, image.naturalWidth - 1),
+  )
+  const y = Math.floor(
+    clamp((clientY / window.innerHeight) * image.naturalHeight, 0, image.naturalHeight - 1),
+  )
+  const context = pixelSampleCanvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return undefined
+  context.clearRect(0, 0, 1, 1)
+  context.drawImage(image, x, y, 1, 1, 0, 0, 1, 1)
+  const pixel = context.getImageData(0, 0, 1, 1).data
+  const color = `#${[pixel[0], pixel[1], pixel[2]]
+    .map((value) => value.toString(16).padStart(2, '0'))
+    .join('')}`.toUpperCase()
+  return { x, y, color }
 }
 
 function initializeFabricCanvas() {
@@ -971,17 +1051,182 @@ async function cancelScreenshot() {
   await window.desktopWorkspace.screenshot.cancel(sessionId).catch(() => undefined)
 }
 
-function handleKeyboard(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    void cancelScreenshot()
+function showTemporaryStatus(message: string) {
+  if (statusClearTimer !== undefined) window.clearTimeout(statusClearTimer)
+  statusMessage.value = message
+  statusClearTimer = window.setTimeout(() => {
+    if (!isBusy.value) statusMessage.value = ''
+    statusClearTimer = undefined
+  }, 1_600)
+}
+
+async function selectFullScreen() {
+  if (isBusy.value || !sourceImage.value) return
+  interaction.value = undefined
+  hoveredRecognitionTarget.value = undefined
+  longScreenshotCanvas.value = undefined
+  disposeFabricCanvas()
+  selection.value = {
+    x: 0,
+    y: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }
+  await nextTick()
+  initializeFabricCanvas()
+  drawBackground()
+}
+
+async function copyHoveredPixelColor() {
+  if (pointerPosition.value.x < 0 || pointerPosition.value.y < 0) return
+  const sampledPixel = sampleSourcePixel(
+    pointerPosition.value.x,
+    pointerPosition.value.y,
+  )
+  if (!sampledPixel || !sessionId) return
+  try {
+    await window.desktopWorkspace.screenshot.copyColor(sessionId, sampledPixel.color)
+    showTemporaryStatus(`已复制颜色 ${sampledPixel.color}`)
+  } catch {
+    showTemporaryStatus('颜色复制失败，请重新移动光标后再试。')
+  }
+}
+
+function getFabricPixelStep(multiplier: number) {
+  const value = selection.value
+  const view = session.value
+  if (!value || !view) return { x: 0, y: 0 }
+  if (longScreenshotCanvas.value) {
+    return {
+      x: (value.width / longScreenshotCanvas.value.width) * multiplier,
+      y: (value.height / longScreenshotCanvas.value.height) * multiplier,
+    }
+  }
+  return {
+    x: (window.innerWidth / view.imageSize.width) * multiplier,
+    y: (window.innerHeight / view.imageSize.height) * multiplier,
+  }
+}
+
+function moveWithKeyboard(event: KeyboardEvent, activeObject?: FabricObject) {
+  if (!selection.value || event.ctrlKey || event.metaKey || event.altKey) return false
+  const keyboardDirections: Partial<Record<string, { x: number; y: number }>> = {
+    ArrowLeft: { x: -1, y: 0 },
+    ArrowRight: { x: 1, y: 0 },
+    ArrowUp: { x: 0, y: -1 },
+    ArrowDown: { x: 0, y: 1 },
+  }
+  const direction = keyboardDirections[event.key]
+  if (!direction) return false
+  const multiplier = event.shiftKey ? 10 : 1
+  const step = getFabricPixelStep(multiplier)
+  event.preventDefault()
+
+  if (activeObject) {
+    activeObject.set({
+      left: (activeObject.left ?? 0) + direction.x * step.x,
+      top: (activeObject.top ?? 0) + direction.y * step.y,
+    })
+    activeObject.setCoords()
+    fabricCanvas?.requestRenderAll()
+    recordHistory()
+    return true
+  }
+
+  const view = session.value
+  if (!view) return true
+  const screenStepX = (window.innerWidth / view.imageSize.width) * multiplier
+  const screenStepY = (window.innerHeight / view.imageSize.height) * multiplier
+  selection.value = {
+    ...selection.value,
+    x: clamp(
+      selection.value.x + direction.x * screenStepX,
+      0,
+      window.innerWidth - selection.value.width,
+    ),
+    y: clamp(
+      selection.value.y + direction.y * screenStepY,
+      0,
+      window.innerHeight - selection.value.height,
+    ),
+  }
+  return true
+}
+
+function finishTextEditing(activeObject: IText) {
+  activeObject.exitEditing()
+  fabricCanvas?.discardActiveObject()
+  fabricCanvas?.requestRenderAll()
+  recordHistory()
+}
+
+function handleContextMenu(event: MouseEvent) {
+  if (isBusy.value) return
+  event.preventDefault()
+  if (interaction.value) {
+    const wasCreating = interaction.value.type === 'create'
+    interaction.value = undefined
+    if (wasCreating) selection.value = undefined
     return
   }
+
   const activeObject = fabricCanvas?.getActiveObject()
-  const isEditingText = activeObject instanceof IText && activeObject.isEditing
+  if (activeObject instanceof IText && activeObject.isEditing) {
+    finishTextEditing(activeObject)
+    return
+  }
+  if (activeShape && fabricCanvas) {
+    fabricCanvas.remove(activeShape)
+    activeShape = undefined
+    isDrawingShape.value = false
+    fabricCanvas.requestRenderAll()
+    return
+  }
+  if (activeObject) {
+    fabricCanvas?.discardActiveObject()
+    fabricCanvas?.requestRenderAll()
+    return
+  }
+  if (activeTool.value !== 'select') {
+    selectTool('select')
+    return
+  }
+  void cancelScreenshot()
+}
+
+function handleKeyboard(event: KeyboardEvent) {
+  const activeObject = fabricCanvas?.getActiveObject()
+  const editingText =
+    activeObject instanceof IText && activeObject.isEditing ? activeObject : undefined
+  const isEditingText = Boolean(editingText)
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    if (editingText) finishTextEditing(editingText)
+    else void cancelScreenshot()
+    return
+  }
+  if (
+    event.key === 'Enter' &&
+    isEditingText &&
+    (event.ctrlKey || event.metaKey)
+  ) {
+    event.preventDefault()
+    if (editingText) finishTextEditing(editingText)
+    return
+  }
   if (event.key === 'Enter' && !isEditingText) {
     event.preventDefault()
     void outputScreenshot('copy')
+    return
+  }
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'a' &&
+    !isEditingText
+  ) {
+    event.preventDefault()
+    void selectFullScreen()
     return
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -990,6 +1235,18 @@ function handleKeyboard(event: KeyboardEvent) {
     else undo()
     return
   }
+  if (
+    event.key.toLowerCase() === 'c' &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !isEditingText
+  ) {
+    event.preventDefault()
+    void copyHoveredPixelColor()
+    return
+  }
+  if (!isEditingText && moveWithKeyboard(event, activeObject)) return
   if ((event.key === 'Delete' || event.key === 'Backspace') && activeObject && !isEditingText) {
     fabricCanvas?.remove(activeObject)
     fabricCanvas?.discardActiveObject()
@@ -1029,6 +1286,7 @@ onBeforeUnmount(() => {
   disposeFabricCanvas()
   longScreenshotCanvas.value = undefined
   sourceImage.value = undefined
+  if (statusClearTimer !== undefined) window.clearTimeout(statusClearTimer)
 })
 </script>
 
@@ -1052,6 +1310,32 @@ onBeforeUnmount(() => {
   z-index: 0;
   inset: 0;
   pointer-events: none;
+}
+
+.recognition-frame {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 2px solid #2f7df4;
+  background: rgb(47 125 244 / 5%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 78%),
+    inset 0 0 0 1px rgb(255 255 255 / 40%);
+  pointer-events: none;
+}
+
+.recognition-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  color: #fff;
+  background: #2f7df4;
+  box-shadow: 0 5px 16px rgb(37 99 235 / 30%);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .selection-frame {

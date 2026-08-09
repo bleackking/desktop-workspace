@@ -137,7 +137,11 @@ export function startDesktopApplication() {
       },
       prepareForShutdown,
     )
-    configureMacOSApplicationMenus(windowManager, requestScreenshot)
+    configureMacOSApplicationMenus(
+      windowManager,
+      requestScreenshot,
+      () => screenshotService?.restoreAllPins(),
+    )
     settingsService.initializeShortcuts()
     settingsService.initializeLaunchAtLogin()
 
@@ -245,7 +249,12 @@ export function startDesktopApplication() {
       },
     })
     reminderScheduler.start()
-    tray = createTray(windowManager, requestScreenshot, () => app.quit())
+    tray = createTray(
+      windowManager,
+      requestScreenshot,
+      () => screenshotService?.restoreAllPins(),
+      () => app.quit(),
+    )
     automaticBackupScheduler.start()
     trashPurgeScheduler.start()
     windowManager.createMainWindow()

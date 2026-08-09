@@ -163,10 +163,19 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       ipcRenderer.invoke(IPC_CHANNELS.screenshotLongScroll, sessionId),
     restoreLongCapture: (sessionId) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotLongRestore, sessionId),
+    copyColor: (sessionId, color) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotColorCopy, sessionId, color),
     getPin: (pinId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotPinGet, pinId),
     closePin: (pinId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotPinClose, pinId),
+    hidePin: (pinId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotPinHide, pinId),
     setPinOpacity: (pinId, opacity) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotPinOpacity, pinId, opacity),
+    zoomPin: (pinId, direction) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotPinZoom, pinId, direction),
+    transformPin: (pinId, action) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotPinTransform, pinId, action),
+    setPinClickThrough: (pinId, enabled) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotPinClickThrough, pinId, enabled),
   },
   windows: {
     control: (action: WindowControlAction) =>
