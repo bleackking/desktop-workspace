@@ -894,6 +894,17 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
   return object
 }
 
+function resolveShapeOrigin(width: number, height: number): {
+  originX: 'left' | 'right'
+  originY: 'top' | 'bottom'
+} {
+  return {
+    // 以首次按下的位置作为固定锚点，反向拖动时仅切换图形延伸方向。
+    originX: width < 0 ? 'right' : 'left',
+    originY: height < 0 ? 'bottom' : 'top',
+  }
+}
+
 function handleFabricMouseMove(options: { e: TPointerEvent }) {
   const runtime = fabricRuntime
   if (!fabricCanvas || !runtime || !activeShape || !isDrawingShape.value) return
@@ -909,15 +920,17 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
 
   if (activeShape instanceof runtime.Rect) {
     activeShape.set({
-      left: Math.min(shapeStart.x, shapeStart.x + width),
-      top: Math.min(shapeStart.y, shapeStart.y + height),
+      ...resolveShapeOrigin(width, height),
+      left: shapeStart.x,
+      top: shapeStart.y,
       width: Math.abs(width),
       height: Math.abs(height),
     })
   } else if (activeShape instanceof runtime.Ellipse) {
     activeShape.set({
-      left: Math.min(shapeStart.x, shapeStart.x + width),
-      top: Math.min(shapeStart.y, shapeStart.y + height),
+      ...resolveShapeOrigin(width, height),
+      left: shapeStart.x,
+      top: shapeStart.y,
       rx: Math.abs(width) / 2,
       ry: Math.abs(height) / 2,
     })
