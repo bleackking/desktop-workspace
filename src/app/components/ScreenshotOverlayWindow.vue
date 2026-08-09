@@ -29,7 +29,7 @@
         class="selection-size"
         :class="{ below: selection.y < 48 }"
       >
-        {{ selectionPixelSize.width }} × {{ selectionPixelSize.height }}
+        {{ selectionPixelSize.width }} × {{ selectionPixelSize.height }} px
       </span>
       <button
         v-for="handle in resizeHandles"
@@ -167,6 +167,9 @@ const historyIndex = ref(-1)
 const toolbarSize = ref({ width: 650, height: 46 })
 const viewportSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const resizeHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+const MAGNIFIER_WIDTH = 184
+const MAGNIFIER_HEIGHT = 218
+const MAGNIFIER_PREVIEW_HEIGHT = 126
 
 let fabricCanvas: FabricCanvas | undefined
 let fabricRuntime: FabricRuntime | undefined
@@ -296,13 +299,15 @@ const toolbarStyle = computed(() => toolbarLayout.value.style)
 const opensColorPanelBelow = computed(() => toolbarLayout.value.opensColorPanelBelow)
 
 const magnifierStyle = computed<CSSProperties>(() => {
-  const width = 136
-  const height = 158
-  const preferredLeft = pointerPosition.value.x + 24
-  const preferredTop = pointerPosition.value.y + 24
+  const preferredLeft = pointerPosition.value.x + 18
+  const preferredTop = pointerPosition.value.y + 18
   return {
-    left: `${preferredLeft + width > window.innerWidth ? pointerPosition.value.x - width - 24 : preferredLeft}px`,
-    top: `${preferredTop + height > window.innerHeight ? pointerPosition.value.y - height - 24 : preferredTop}px`,
+    left: `${preferredLeft + MAGNIFIER_WIDTH > window.innerWidth
+      ? pointerPosition.value.x - MAGNIFIER_WIDTH - 18
+      : preferredLeft}px`,
+    top: `${preferredTop + MAGNIFIER_HEIGHT > window.innerHeight
+      ? pointerPosition.value.y - MAGNIFIER_HEIGHT - 18
+      : preferredTop}px`,
   }
 })
 
@@ -604,8 +609,9 @@ function updateMagnifier(clientX: number, clientY: number) {
   const image = sourceImage.value
   if (!canvas || !image || !preferences.value?.magnifierEnabled || longScreenshotCanvas.value) return
   const pixelRatio = window.devicePixelRatio || 1
-  const width = 136
-  const height = 158
+  const width = MAGNIFIER_WIDTH
+  const height = MAGNIFIER_HEIGHT
+  const previewHeight = MAGNIFIER_PREVIEW_HEIGHT
   canvas.width = Math.round(width * pixelRatio)
   canvas.height = Math.round(height * pixelRatio)
   const context = canvas.getContext('2d', { willReadFrequently: true })
@@ -613,41 +619,62 @@ function updateMagnifier(clientX: number, clientY: number) {
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
   context.imageSmoothingEnabled = false
   context.clearRect(0, 0, width, height)
-  context.fillStyle = '#ffffff'
+  context.fillStyle = '#202020'
   context.fillRect(0, 0, width, height)
 
   const sampledPixel = sampleSourcePixel(clientX, clientY)
   if (!sampledPixel) return
   const sourceX = sampledPixel.x
   const sourceY = sampledPixel.y
-  const sampleSize = 15
+  const sampleColumns = 13
+  const sampleRows = 9
   context.drawImage(
     image,
-    sourceX - sampleSize / 2,
-    sourceY - sampleSize / 2,
-    sampleSize,
-    sampleSize,
-    8,
-    8,
-    120,
-    120,
+    sourceX - Math.floor(sampleColumns / 2),
+    sourceY - Math.floor(sampleRows / 2),
+    sampleColumns,
+    sampleRows,
+    0,
+    0,
+    width,
+    previewHeight,
   )
-  context.strokeStyle = '#ef4444'
+  const cellWidth = width / sampleColumns
+  const cellHeight = previewHeight / sampleRows
+  const selectedLeft = Math.floor(sampleColumns / 2) * cellWidth
+  const selectedTop = Math.floor(sampleRows / 2) * cellHeight
+  context.strokeStyle = 'rgba(0, 0, 0, 0.86)'
+  context.lineWidth = 3
+  context.strokeRect(selectedLeft, selectedTop, cellWidth, cellHeight)
+  context.strokeStyle = '#ffffff'
   context.lineWidth = 1
-  context.beginPath()
-  context.moveTo(68, 8)
-  context.lineTo(68, 128)
-  context.moveTo(8, 68)
-  context.lineTo(128, 68)
-  context.stroke()
+  context.strokeRect(selectedLeft + 1, selectedTop + 1, cellWidth - 2, cellHeight - 2)
 
-  context.fillStyle = '#334155'
-  context.font = '12px Consolas, monospace'
-  context.fillText(
-    `${sourceX}, ${sourceY}  ${sampledPixel.color}`,
-    8,
-    147,
-  )
+  const red = Number.parseInt(sampledPixel.color.slice(1, 3), 16)
+  const green = Number.parseInt(sampledPixel.color.slice(3, 5), 16)
+  const blue = Number.parseInt(sampledPixel.color.slice(5, 7), 16)
+  context.imageSmoothingEnabled = true
+  context.fillStyle = 'rgba(28, 28, 28, 0.97)'
+  context.fillRect(0, previewHeight, width, height - previewHeight)
+  context.fillStyle = '#ffffff'
+  context.textAlign = 'center'
+  context.font = '14px Consolas, monospace'
+  context.fillText(`(${sourceX}, ${sourceY})`, width / 2, previewHeight + 17)
+
+  const rgbText = `${red}, ${green}, ${blue}`
+  const swatchSize = 14
+  const rgbRowWidth = swatchSize + 8 + context.measureText(rgbText).width
+  const rgbRowLeft = (width - rgbRowWidth) / 2
+  context.fillStyle = sampledPixel.color
+  context.fillRect(rgbRowLeft, previewHeight + 25, swatchSize, swatchSize)
+  context.strokeStyle = 'rgba(255, 255, 255, 0.8)'
+  context.strokeRect(rgbRowLeft + 0.5, previewHeight + 25.5, swatchSize - 1, swatchSize - 1)
+  context.fillStyle = '#ffffff'
+  context.textAlign = 'left'
+  context.fillText(rgbText, rgbRowLeft + swatchSize + 8, previewHeight + 37)
+  context.textAlign = 'center'
+  context.fillText(sampledPixel.color, width / 2, previewHeight + 57)
+  context.fillText('按 C 复制颜色值', width / 2, previewHeight + 78)
 }
 
 function sampleSourcePixel(clientX: number, clientY: number) {
@@ -1476,12 +1503,13 @@ onBeforeUnmount(() => {
   position: absolute;
   bottom: calc(100% + 8px);
   left: -2px;
-  padding: 7px 11px;
-  border-radius: 7px;
+  padding: 5px 8px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 2px;
   color: #fff;
-  background: #2f7df4;
-  box-shadow: 0 6px 18px rgb(37 99 235 / 32%);
-  font: 600 14px/1.2 Consolas, monospace;
+  background: rgb(24 24 24 / 90%);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 24%);
+  font: 500 15px/1.1 Consolas, monospace;
   white-space: nowrap;
 }
 
@@ -1537,13 +1565,13 @@ onBeforeUnmount(() => {
 
 .magnifier-canvas {
   position: absolute;
-  z-index: 8;
-  width: 136px;
-  height: 158px;
-  border: 1px solid rgb(255 255 255 / 80%);
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 10px 30px rgb(15 23 42 / 32%);
+  z-index: 11;
+  width: 184px;
+  height: 218px;
+  border: 1px solid rgb(255 255 255 / 88%);
+  border-radius: 0;
+  background: #202020;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 38%);
   pointer-events: none;
 }
 
