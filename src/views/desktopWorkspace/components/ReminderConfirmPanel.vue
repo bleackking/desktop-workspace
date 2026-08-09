@@ -61,6 +61,22 @@
         placeholder="请选择提醒时间"
         @change="selectManualTime"
       />
+      <div class="manual-presets" aria-label="快捷选择提醒时间">
+        <Button
+          v-if="isTodayLaterAvailable"
+          type="text"
+          size="small"
+          @click="selectReminderPreset('todayLater')"
+        >
+          今天稍晚
+        </Button>
+        <Button type="text" size="small" @click="selectReminderPreset('tomorrowMorning')">
+          明天 9:00
+        </Button>
+        <Button type="text" size="small" @click="selectReminderPreset('sundayEvening')">
+          本周日 18:00
+        </Button>
+      </div>
     </div>
     <section v-if="recurringRules.length" class="recurring-rules">
       <div class="recurring-heading">
@@ -119,7 +135,7 @@
  * 提醒确认面板：自然语言解析结果只作为候选，必须由用户明确选择后才创建提醒。
  */
 import { BellOutlined, CalendarOutlined, ThunderboltOutlined } from '@antdv-next/icons'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button, DatePicker, Input } from 'antdv-next'
 import type { RecurringReminderAction, ReminderParseResult, ReminderRule } from '@shared/reminders'
 
@@ -136,8 +152,16 @@ const isSaving = ref(false)
 const errorMessage = ref('')
 const recurringRules = ref<ReminderRule[]>([])
 const activeRuleId = ref('')
+const currentTimestamp = ref(Date.now())
 const isRecurringCandidate = computed(() => Boolean(parseResult.value?.recurrence))
 const hasCandidate = computed(() => Boolean(selectedAt.value))
+const isTodayLaterAvailable = computed(() =>
+  Boolean(createTodayLaterDate(new Date(currentTimestamp.value))),
+)
+
+type ReminderPreset = 'todayLater' | 'tomorrowMorning' | 'sundayEvening'
+
+let presetClockTimer: ReturnType<typeof setInterval> | undefined
 
 function toLocalDateTime(value: string) {
   const date = new Date(value)
@@ -148,6 +172,53 @@ function toLocalDateTime(value: string) {
 function selectManualTime() {
   if (!manualAt.value) return
   selectedAt.value = new Date(manualAt.value).toISOString()
+}
+
+/** 今天稍晚固定顺延两小时，跨过当天时不再提供该预设。 */
+function createTodayLaterDate(referenceDate: Date) {
+  const targetDate = new Date(referenceDate.getTime() + 2 * 60 * 60 * 1000)
+  const isSameDay =
+    targetDate.getFullYear() === referenceDate.getFullYear() &&
+    targetDate.getMonth() === referenceDate.getMonth() &&
+    targetDate.getDate() === referenceDate.getDate()
+  if (!isSameDay) return undefined
+
+  targetDate.setSeconds(0, 0)
+  return targetDate
+}
+
+function createTomorrowMorningDate(referenceDate: Date) {
+  const targetDate = new Date(referenceDate)
+  targetDate.setDate(targetDate.getDate() + 1)
+  targetDate.setHours(9, 0, 0, 0)
+  return targetDate
+}
+
+/** 当周周日已经超过 18:00 时，自动选择下一周周日。 */
+function createSundayEveningDate(referenceDate: Date) {
+  const targetDate = new Date(referenceDate)
+  const daysUntilSunday = (7 - referenceDate.getDay()) % 7
+  targetDate.setDate(targetDate.getDate() + daysUntilSunday)
+  targetDate.setHours(18, 0, 0, 0)
+  if (targetDate.getTime() <= referenceDate.getTime()) {
+    targetDate.setDate(targetDate.getDate() + 7)
+  }
+  return targetDate
+}
+
+function selectReminderPreset(preset: ReminderPreset) {
+  const referenceDate = new Date()
+  const presetDate =
+    preset === 'todayLater'
+      ? createTodayLaterDate(referenceDate)
+      : preset === 'tomorrowMorning'
+        ? createTomorrowMorningDate(referenceDate)
+        : createSundayEveningDate(referenceDate)
+  if (!presetDate) return
+
+  manualAt.value = toLocalDateTime(presetDate.toISOString())
+  selectedAt.value = presetDate.toISOString()
+  errorMessage.value = ''
 }
 
 async function parseReminder() {
@@ -275,6 +346,18 @@ function cancelRecurringRule(ruleId: string) {
   }
   void updateRecurringRule(ruleId, 'cancel')
 }
+
+onMounted(() => {
+  // 定时刷新“今天稍晚”的可用状态，避免应用长时间打开后显示过期选项。
+  presetClockTimer = setInterval(() => {
+    currentTimestamp.value = Date.now()
+  }, 60_000)
+})
+
+onBeforeUnmount(() => {
+  if (presetClockTimer) clearInterval(presetClockTimer)
+})
+
 watch(
   () => props.itemId,
   () => {
@@ -487,6 +570,29 @@ watch(
 
 .manual-row :deep(.ant-picker) {
   width: 100%;
+}
+
+.manual-presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.manual-presets :deep(.ant-btn) {
+  height: 24px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  color: var(--dw-color-primary);
+  background: var(--dw-color-primary-soft);
+  font-size: 11px;
+}
+
+.manual-presets :deep(.ant-btn:hover),
+.manual-presets :deep(.ant-btn:active),
+.manual-presets :deep(.ant-btn:focus-visible) {
+  color: var(--dw-color-primary-strong);
+  background: color-mix(in srgb, var(--dw-color-primary) 16%, transparent);
 }
 
 .reminder-footer {

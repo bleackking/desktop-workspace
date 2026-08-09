@@ -29,6 +29,16 @@ describe('parseChineseReminder', () => {
     expect(result.alternatives.map((item) => item.label)).toEqual(['上午 3:00', '下午 3:00'])
   })
 
+  it('未指定时段的候选时间继承相对日期', () => {
+    const result = parseChineseReminder('明天3点提醒我开会', FIXED_NOW, TIMEZONE)
+
+    expect(result.scheduledAt).toBeUndefined()
+    expect(result.alternatives).toEqual([
+      { label: '上午 3:00', scheduledAt: '2026-07-21T19:00:00.000Z' },
+      { label: '下午 3:00', scheduledAt: '2026-07-22T07:00:00.000Z' },
+    ])
+  })
+
   it('解析相对分钟并清理提醒意图词', () => {
     const result = parseChineseReminder('30分钟后提醒我喝水', FIXED_NOW, TIMEZONE)
 

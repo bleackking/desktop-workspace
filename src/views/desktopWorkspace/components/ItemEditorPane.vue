@@ -112,35 +112,59 @@
         </div>
         <section class="properties">
           <header class="properties-heading">
-            <div>
+            <span class="properties-heading-icon" aria-hidden="true">
+              <FileTextOutlined />
+            </span>
+            <div class="properties-heading-copy">
               <h2>整理信息</h2>
               <p>通过分类与标签，让记录更容易查找和归档。</p>
             </div>
-            <TagsOutlined aria-hidden="true" />
           </header>
           <div class="properties-grid">
             <div class="property">
               <label>分类</label>
-              <Select
-                :value="item.categoryId ?? undefined"
-                allow-clear
-                placeholder="未分类"
-                :options="
-                  categories.map((category) => ({
-                    value: category.id,
-                    label: category.name,
-                  }))
-                "
-                @change="emit('update', { categoryId: ($event ?? null) as string | null })"
-              />
+              <div class="category-content">
+                <div class="category-select-field">
+                  <Select
+                    class="category-select"
+                    :value="item.categoryId ?? undefined"
+                    allow-clear
+                    placeholder="未分类"
+                    :options="
+                      categories.map((category) => ({
+                        value: category.id,
+                        label: category.name,
+                      }))
+                    "
+                    @change="emit('update', { categoryId: ($event ?? null) as string | null })"
+                  >
+                    <template #prefix>
+                      <i
+                        v-if="selectedCategory"
+                        class="category-prefix-dot"
+                        :style="{ background: selectedCategory.color }"
+                        aria-hidden="true"
+                      />
+                    </template>
+                  </Select>
+                </div>
+                <button
+                  class="category-manage-button"
+                  type="button"
+                  @click="emit('manageCategories')"
+                >
+                  管理分类
+                </button>
+              </div>
             </div>
             <div class="property">
               <label>标签</label>
               <Select
+                class="tag-select"
                 mode="multiple"
                 :value="draftTagIds"
                 :options="tags.map((tag) => ({ value: tag.id, label: tag.name }))"
-                placeholder="添加标签"
+                placeholder="选择需要的标签"
                 @change="handleTagsChange($event as string[])"
                 @blur="commitTagDraft"
                 @deselect="handleTagDeselect"
@@ -152,12 +176,19 @@
               <div class="new-tag-editor">
                 <Input
                   v-model:value="newTagName"
-                  placeholder="输入标签名称"
+                  class="new-tag-input"
+                  placeholder="输入标签名称（最多 20 字）"
                   :maxlength="MAX_TAG_NAME_LENGTH"
                   show-count
                   @press-enter="handleCreateTag"
                 />
-                <Button :disabled="!newTagName.trim()" @click="handleCreateTag">添加</Button>
+                <Button
+                  type="primary"
+                  :disabled="!newTagName.trim()"
+                  @click="handleCreateTag"
+                >
+                  添加
+                </Button>
               </div>
             </div>
             <div v-if="item.type === 'todo'" class="property">
@@ -209,11 +240,11 @@
 /** 条目编辑器：编辑标题、正文与基础属性，并可将当前条目打开为桌面便签。 */
 import {
   DownloadOutlined,
+  FileTextOutlined,
   MoreOutlined,
   PushpinOutlined,
   StarFilled,
   StarOutlined,
-  TagsOutlined,
 } from '@antdv-next/icons'
 import type { Dayjs } from 'dayjs'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -237,6 +268,7 @@ const emit = defineEmits<{
   purge: []
   openSticky: []
   createTag: [name: string]
+  manageCategories: []
   reminderCreated: []
 }>()
 type DatePickerValue = string | Dayjs | Dayjs[] | null
@@ -245,6 +277,9 @@ const editorMode = ref<'edit' | 'preview'>('edit')
 const exportMessage = ref('')
 const renderedContent = computed(() => renderMarkdown(props.item?.content ?? ''))
 const isDeletedItem = computed(() => props.item?.status === 'deleted')
+const selectedCategory = computed(() =>
+  props.categories.find((category) => category.id === props.item?.categoryId),
+)
 const MAX_TAG_NAME_LENGTH = 20
 // 编辑器次级操作统一放入更多菜单，避免危险操作与高频操作并列。
 const editorActionItems = computed(() => [
@@ -630,20 +665,34 @@ function handleDueAt(value: DatePickerValue) {
 
 .properties {
   display: grid;
-  gap: 14px;
+  gap: 18px;
   padding: 16px;
   border: 1px solid var(--dw-color-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--dw-color-surface);
 }
 
 .properties-heading {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--dw-color-border);
+}
+
+.properties-heading-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--dw-color-primary);
+  background: var(--dw-color-primary-soft);
+  font-size: 16px;
+}
+
+.properties-heading-copy {
+  min-width: 0;
+  flex: 1;
 }
 
 .properties-heading h2,
@@ -663,18 +712,54 @@ function handleDueAt(value: DatePickerValue) {
   line-height: 1.5;
 }
 
-.properties-heading > :deep(.anticon) {
-  color: var(--dw-color-primary);
-  font-size: 18px;
-}
-
 .properties-grid {
   display: grid;
-  gap: 12px;
+  gap: 14px;
 }
 
 .property {
-  min-height: 36px;
+  min-height: 40px;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.category-content {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.category-select-field {
+  min-width: 160px;
+  flex: 1 1 220px;
+}
+
+.category-prefix-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+
+.category-manage-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  color: var(--dw-color-primary);
+  background: transparent;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.category-manage-button:hover {
+  color: var(--dw-color-primary-strong);
 }
 
 .new-tag-editor {
@@ -682,11 +767,6 @@ function handleDueAt(value: DatePickerValue) {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-}
-
-.new-tag {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
 }
 
 .new-tag-editor :deep(.ant-input),
@@ -697,6 +777,20 @@ function handleDueAt(value: DatePickerValue) {
 .property :deep(.ant-picker),
 .property :deep(.ant-select) {
   width: 100%;
+}
+
+.property :deep(.ant-select-selector),
+.new-tag-editor :deep(.ant-input-affix-wrapper),
+.new-tag-editor :deep(.ant-btn) {
+  min-height: 40px;
+  border-radius: 8px;
+}
+
+.tag-select :deep(.ant-select-selection-item) {
+  border: 0;
+  border-radius: 999px;
+  color: var(--dw-color-text-secondary);
+  background: var(--dw-color-surface-disabled);
 }
 
 .complete-button {
@@ -791,7 +885,7 @@ function handleDueAt(value: DatePickerValue) {
 
   .type-row,
   .property {
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     gap: 8px;
   }
 

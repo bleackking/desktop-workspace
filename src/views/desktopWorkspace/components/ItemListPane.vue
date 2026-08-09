@@ -905,15 +905,16 @@ onMounted(async () => {
 
 .type-badge {
   flex: 0 0 auto;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
   line-height: 1.4;
 }
 
 .type-badge.note {
-  color: #3b6fd9;
-  background: rgb(59 111 217 / 10%);
+  color: var(--dw-color-text-tertiary);
+  background: var(--dw-color-surface-disabled);
 }
 
 .type-badge.todo {

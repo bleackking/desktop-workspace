@@ -55,6 +55,7 @@
           @purge="handlePurge"
           @open-sticky="handleOpenSticky"
           @create-tag="handleCreateTag"
+          @manage-categories="handleOpenCategoryManager"
           @reminder-created="refreshTodayReminders"
         />
       </template>

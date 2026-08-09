@@ -63,7 +63,10 @@ export function parseChineseReminder(
   const intentMatched = /(提醒我|提醒一下|记得|别忘了|到时候叫我)/.test(normalized)
   const recurrence = parseRecurrence(normalized, localNow, timezone)
   const dateResult = relative ? undefined : parseDate(normalized, localNow, timezone, warnings)
-  const timeResult = relative ? undefined : parseTime(normalized, localNow, timezone, alternatives)
+  const candidateDate = dateResult?.date ?? localNow
+  const timeResult = relative
+    ? undefined
+    : parseTime(normalized, candidateDate, timezone, alternatives)
 
   if (relative) {
     matchedText.push(relative.matched)
@@ -97,7 +100,12 @@ export function parseChineseReminder(
   if (dateResult?.invalid) warnings.push('日期无效，请修改后再创建提醒。')
 
   let scheduledAt: string | undefined
-  if (dateResult?.date && timeResult?.time && !dateResult.invalid) {
+  if (
+    dateResult?.date &&
+    timeResult?.time &&
+    !timeResult.ambiguous &&
+    !dateResult.invalid
+  ) {
     scheduledAt = toUtc(dateResult.date, timeResult.time.hour, timeResult.time.minute, timezone)
     if (new Date(scheduledAt).getTime() <= now.getTime())
       warnings.push('解析结果已在过去，请确认日期和时间。')
@@ -210,7 +218,7 @@ function parseDate(text: string, now: Date, timezone: string, warnings: string[]
 
 function parseTime(
   text: string,
-  now: Date,
+  candidateDate: Date,
   timezone: string,
   alternatives: ReminderParseAlternative[],
 ) {
@@ -231,14 +239,18 @@ function parseTime(
   if (hour > 23 || minute > 59)
     return { matched: match[0], time: { hour, minute }, ambiguous: false }
   if (!period && hour <= 12) {
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const targetDate = new Date(
+      candidateDate.getFullYear(),
+      candidateDate.getMonth(),
+      candidateDate.getDate(),
+    )
     alternatives.push({
       label: `上午 ${hour}:${String(minute).padStart(2, '0')}`,
-      scheduledAt: toUtc(today, hour % 12, minute, timezone),
+      scheduledAt: toUtc(targetDate, hour % 12, minute, timezone),
     })
     alternatives.push({
       label: `下午 ${hour}:${String(minute).padStart(2, '0')}`,
-      scheduledAt: toUtc(today, hour === 12 ? 12 : hour + 12, minute, timezone),
+      scheduledAt: toUtc(targetDate, hour === 12 ? 12 : hour + 12, minute, timezone),
     })
     return { matched: match[0], time: { hour, minute }, ambiguous: true }
   }
