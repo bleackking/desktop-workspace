@@ -59,12 +59,12 @@
           :class="{ active: activeCategoryId === category.id }"
           type="text"
           :auto-insert-space="false"
-          :title="isCategoryNameTruncated(category.name) ? category.name : undefined"
+          :title="category.name"
           @click="emit('changeCategory', category.id)"
         >
           <span class="category-content">
             <i :style="{ background: category.color }"></i>
-            <span class="category-name">{{ getCategoryDisplayName(category.name) }}</span>
+            <span class="category-name">{{ category.name }}</span>
             <span class="category-count">{{ category.itemCount }}</span>
           </span>
         </Button>
@@ -127,8 +127,6 @@ const emit = defineEmits<{
   create: []
 }>()
 
-/** 分类名称以统一显示宽度截断：中文占两格，英文占一格。 */
-const CATEGORY_NAME_MAX_DISPLAY_WIDTH = 10
 const navigationRef = ref<HTMLElement | null>(null)
 const navigationItemRefs = new Map<string, HTMLElement>()
 const indicatorOffset = ref(0)
@@ -143,29 +141,6 @@ const indicatorStyle = computed(() => ({
   transform: `translateY(${indicatorOffset.value}px)`,
   height: `${indicatorHeight.value}px`,
 }))
-
-function getCategoryNameDisplayWidth(character: string): number {
-  return /[\u3400-\u9fff\uf900-\ufaff]/u.test(character) ? 2 : 1
-}
-
-function isCategoryNameTruncated(name: string): boolean {
-  return (
-    Array.from(name).reduce(
-      (displayWidth, character) => displayWidth + getCategoryNameDisplayWidth(character),
-      0,
-    ) > CATEGORY_NAME_MAX_DISPLAY_WIDTH
-  )
-}
-
-function getCategoryDisplayName(name: string): string {
-  let displayWidth = 0
-  const visibleCharacters = Array.from(name).filter((character) => {
-    displayWidth += getCategoryNameDisplayWidth(character)
-    return displayWidth <= CATEGORY_NAME_MAX_DISPLAY_WIDTH
-  })
-
-  return isCategoryNameTruncated(name) ? `${visibleCharacters.join('')}…` : name
-}
 
 function isNavigationActive(view: Exclude<WorkspaceView, 'settings'>) {
   return props.activeView === view && !props.activeCategoryId
@@ -479,6 +454,7 @@ onBeforeUnmount(() => {
 }
 
 .category-name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -498,6 +474,7 @@ onBeforeUnmount(() => {
 .category-item i {
   width: 9px;
   height: 9px;
+  flex: 0 0 9px;
   border-radius: 50%;
 }
 

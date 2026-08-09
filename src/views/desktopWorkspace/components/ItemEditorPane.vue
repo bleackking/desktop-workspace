@@ -578,12 +578,25 @@ function handleDueAt(value: DatePickerValue) {
   line-height: 1.75;
 }
 
+.editor-textarea,
+.editor-textarea :deep(textarea) {
+  overflow-y: hidden !important;
+  scrollbar-width: none;
+  resize: none;
+}
+
 .editor-textarea :deep(textarea) {
   min-height: 280px;
   padding: 14px 4px 6px;
-  overflow-y: hidden !important;
   background: transparent;
-  resize: vertical;
+}
+
+/* 面板连续变宽或变窄时，阻止自动高度测量阶段闪现 Windows 原生滚动条。 */
+.editor-textarea::-webkit-scrollbar,
+.editor-textarea :deep(textarea::-webkit-scrollbar) {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .content-toolbar {
