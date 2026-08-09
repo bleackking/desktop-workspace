@@ -168,29 +168,32 @@ function handleCustomColor(event: Event) {
 <style scoped lang="scss">
 .screenshot-toolbar {
   display: flex;
+  width: max-content;
+  min-width: max-content;
   align-items: center;
-  gap: 3px;
-  padding: 9px 12px;
+  gap: 2px;
+  padding: 6px 8px;
   border: 1px solid rgb(255 255 255 / 68%);
-  border-radius: 15px;
+  border-radius: 11px;
   background: rgb(255 255 255 / 94%);
-  box-shadow: 0 14px 40px rgb(15 23 42 / 28%);
-  backdrop-filter: blur(18px);
+  box-shadow: 0 10px 28px rgb(15 23 42 / 26%);
+  backdrop-filter: blur(14px);
   user-select: none;
 }
 
 .tool-button {
   display: grid;
-  width: 38px;
-  height: 38px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   color: #111827;
   background: transparent;
   cursor: pointer;
-  font: 600 21px/1 system-ui, sans-serif;
+  font: 600 17px/1 system-ui, sans-serif;
 }
 
 .tool-button:hover,
@@ -215,19 +218,21 @@ function handleCustomColor(event: Event) {
 }
 
 .toolbar-divider {
+  flex: 0 0 1px;
   width: 1px;
-  height: 24px;
-  margin: 0 4px;
+  height: 20px;
+  margin: 0 3px;
   background: #dbe2ec;
 }
 
 .color-control {
   position: relative;
+  flex: 0 0 auto;
 }
 
 .color-swatch {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   border: 2px solid #fff;
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgb(15 23 42 / 25%);

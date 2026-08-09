@@ -63,8 +63,9 @@
 
     <div
       v-if="selection"
+      ref="toolbarPositioner"
       class="toolbar-positioner"
-      :class="{ above: isToolbarAbove }"
+      :class="{ 'panel-below': opensColorPanelBelow }"
       :style="toolbarStyle"
       @pointerdown.stop
     >
@@ -137,6 +138,7 @@ type ScreenshotFabricObject = FabricObject & {
 }
 
 type FabricRuntime = typeof import('fabric')
+type ToolbarPlacement = 'below' | 'above' | 'right' | 'left' | 'fullscreen'
 
 const sessionId = new URLSearchParams(window.location.search).get('sessionId') ?? ''
 const rootElement = ref<HTMLElement>()
@@ -144,6 +146,7 @@ const backgroundCanvas = ref<HTMLCanvasElement>()
 const magnifierCanvas = ref<HTMLCanvasElement>()
 const fabricHost = ref<HTMLElement>()
 const fabricCanvasElement = ref<HTMLCanvasElement>()
+const toolbarPositioner = ref<HTMLElement>()
 const session = ref<ScreenshotSessionView>()
 const preferences = computed(() => session.value?.preferences)
 const selection = ref<ScreenshotRectangle>()
@@ -160,6 +163,8 @@ const isDrawingShape = ref(false)
 const serialNumber = ref(1)
 const history = ref<string[]>([])
 const historyIndex = ref(-1)
+const toolbarSize = ref({ width: 650, height: 46 })
+const viewportSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const resizeHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
 let fabricCanvas: FabricCanvas | undefined
@@ -170,6 +175,7 @@ let shapeStart = { x: 0, y: 0 }
 let isRestoringHistory = false
 let statusClearTimer: number | undefined
 let removeRecognitionTargetsListener: (() => void) | undefined
+let toolbarResizeObserver: ResizeObserver | undefined
 
 const pixelSampleCanvas = document.createElement('canvas')
 pixelSampleCanvas.width = 1
@@ -213,23 +219,80 @@ const selectionPixelSize = computed(() => {
   }
 })
 
-const toolbarStyle = computed<CSSProperties>(() => {
+const toolbarLayout = computed<{
+  placement: ToolbarPlacement
+  opensColorPanelBelow: boolean
+  style: CSSProperties
+}>(() => {
   const value = selection.value
-  if (!value) return {}
-  const estimatedWidth = Math.min(820, window.innerWidth - 24)
-  const left = Math.max(
-    12,
-    Math.min(window.innerWidth - estimatedWidth - 12, value.x + value.width / 2 - estimatedWidth / 2),
+  if (!value) {
+    return { placement: 'below', opensColorPanelBelow: false, style: {} }
+  }
+  const viewportWidth = viewportSize.value.width
+  const viewportHeight = viewportSize.value.height
+  const screenMargin = 0
+  const selectionGap = 2
+  const width = Math.min(toolbarSize.value.width, viewportWidth - screenMargin * 2)
+  const height = toolbarSize.value.height
+  // 默认与选区右边缘对齐，空间不足时限制在当前屏幕可见范围内。
+  const left = clamp(
+    value.x + value.width - width,
+    screenMargin,
+    viewportWidth - width - screenMargin,
   )
-  const belowTop = value.y + value.height + 14
-  const top = belowTop + 64 <= window.innerHeight ? belowTop : Math.max(12, value.y - 66)
-  return { left: `${left}px`, top: `${top}px`, maxWidth: `${estimatedWidth}px` }
+  const selectionBottom = value.y + value.height
+  const selectionRight = value.x + value.width
+  const belowTop = selectionBottom + selectionGap
+  const aboveTop = value.y - height - selectionGap
+  let placement: ToolbarPlacement = 'below'
+  let top = belowTop
+  let resolvedLeft = left
+
+  if (belowTop + height > viewportHeight - screenMargin) {
+    if (aboveTop >= screenMargin) {
+      placement = 'above'
+      top = aboveTop
+    } else if (selectionRight + selectionGap + width <= viewportWidth - screenMargin) {
+      placement = 'right'
+      resolvedLeft = selectionRight + selectionGap
+      top = clamp(
+        selectionBottom - height,
+        screenMargin,
+        viewportHeight - height - screenMargin,
+      )
+    } else if (value.x - selectionGap - width >= screenMargin) {
+      placement = 'left'
+      resolvedLeft = value.x - width - selectionGap
+      top = clamp(
+        selectionBottom - height,
+        screenMargin,
+        viewportHeight - height - screenMargin,
+      )
+    } else {
+      // 四周都无法完整容纳时保持原始尺寸，固定到屏幕右下角，禁止缩放工具栏。
+      const viewportMargin = 8
+      placement = 'fullscreen'
+      resolvedLeft = Math.max(0, viewportWidth - width - viewportMargin)
+      top = Math.max(0, viewportHeight - height - viewportMargin)
+    }
+  }
+
+  return {
+    placement,
+    opensColorPanelBelow:
+      placement === 'above' ||
+      ((placement === 'left' || placement === 'right') && top < 220),
+    style: {
+      left: `${resolvedLeft}px`,
+      top: `${top}px`,
+      maxWidth: `${viewportWidth - screenMargin * 2}px`,
+    },
+  }
 })
 
-const isToolbarAbove = computed(() => {
-  const value = selection.value
-  return Boolean(value && value.y + value.height + 78 > window.innerHeight)
-})
+const toolbarStyle = computed(() => toolbarLayout.value.style)
+
+const opensColorPanelBelow = computed(() => toolbarLayout.value.opensColorPanelBelow)
 
 const magnifierStyle = computed<CSSProperties>(() => {
   const width = 136
@@ -259,6 +322,31 @@ watch(selection, async () => {
 watch(hoveredRecognitionTarget, drawBackground, { deep: true })
 
 watch(activeTool, (tool) => configureFabricTool(tool))
+
+watch(
+  () => Boolean(selection.value),
+  async (visible) => {
+    toolbarResizeObserver?.disconnect()
+    if (!visible) return
+    await nextTick()
+    const element = toolbarPositioner.value
+    if (!element) return
+    const updateToolbarSize = () => {
+      const width = element.offsetWidth
+      const height = element.offsetHeight
+      if (
+        toolbarSize.value.width === width &&
+        toolbarSize.value.height === height
+      ) {
+        return
+      }
+      toolbarSize.value = { width, height }
+    }
+    updateToolbarSize()
+    toolbarResizeObserver = new ResizeObserver(updateToolbarSize)
+    toolbarResizeObserver.observe(element)
+  },
+)
 
 function clamp(value: number, minimum: number, maximum: number) {
   return Math.min(Math.max(value, minimum), maximum)
@@ -1301,9 +1389,14 @@ async function initialize() {
   }
 }
 
+function handleViewportResize() {
+  viewportSize.value = { width: window.innerWidth, height: window.innerHeight }
+  drawBackground()
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeyboard, true)
-  window.addEventListener('resize', drawBackground)
+  window.addEventListener('resize', handleViewportResize)
   removeRecognitionTargetsListener =
     window.desktopWorkspace.screenshot.onRecognitionTargetsChanged((payload) => {
       const view = session.value
@@ -1324,8 +1417,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyboard, true)
-  window.removeEventListener('resize', drawBackground)
+  window.removeEventListener('resize', handleViewportResize)
   removeRecognitionTargetsListener?.()
+  toolbarResizeObserver?.disconnect()
   disposeFabricCanvas()
   longScreenshotCanvas.value = undefined
   sourceImage.value = undefined
@@ -1464,7 +1558,7 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-.toolbar-positioner.above :deep(.color-panel) {
+.toolbar-positioner.panel-below :deep(.color-panel) {
   top: calc(100% + 14px);
   bottom: auto;
 }
