@@ -62,7 +62,7 @@
     />
 
     <div
-      v-if="selection"
+      v-if="isToolbarVisible"
       ref="toolbarPositioner"
       class="toolbar-positioner"
       :class="{ 'panel-below': opensColorPanelBelow }"
@@ -152,6 +152,7 @@ const preferences = computed(() => session.value?.preferences)
 const selection = ref<ScreenshotRectangle>()
 const hoveredRecognitionTarget = ref<ScreenshotRecognitionTarget>()
 const interaction = ref<InteractionState>()
+const isToolbarVisible = computed(() => Boolean(selection.value && !interaction.value))
 const pointerPosition = ref({ x: -1, y: -1 })
 const sourceImage = ref<HTMLImageElement>()
 const longScreenshotCanvas = ref<HTMLCanvasElement>()
@@ -324,7 +325,7 @@ watch(hoveredRecognitionTarget, drawBackground, { deep: true })
 watch(activeTool, (tool) => configureFabricTool(tool))
 
 watch(
-  () => Boolean(selection.value),
+  () => isToolbarVisible.value,
   async (visible) => {
     toolbarResizeObserver?.disconnect()
     if (!visible) return
