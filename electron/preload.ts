@@ -153,6 +153,15 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     start: () => ipcRenderer.invoke(IPC_CHANNELS.screenshotStart),
     getSession: (sessionId) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotSessionGet, sessionId),
+    onRecognitionTargetsChanged: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        payload: Parameters<typeof listener>[0],
+      ) => listener(payload)
+      ipcRenderer.on(IPC_CHANNELS.screenshotRecognitionTargetsChanged, handler)
+      return () =>
+        ipcRenderer.removeListener(IPC_CHANNELS.screenshotRecognitionTargetsChanged, handler)
+    },
     finish: (input) => ipcRenderer.invoke(IPC_CHANNELS.screenshotFinish, input),
     cancel: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotCancel, sessionId),
     beginLongCapture: (input) =>

@@ -47,6 +47,7 @@ import type {
   PinnedScreenshotZoomDirection,
   ScreenshotOutputInput,
   ScreenshotOutputResult,
+  ScreenshotRecognitionTargetsChangedPayload,
   ScreenshotSessionView,
   ScreenshotStartResult,
 } from '@shared/screenshot'
@@ -98,6 +99,7 @@ export const IPC_CHANNELS = {
   stickyStateUpdate: 'sticky:state:update',
   screenshotStart: 'screenshot:start',
   screenshotSessionGet: 'screenshot:session:get',
+  screenshotRecognitionTargetsChanged: 'screenshot:recognition-targets:changed',
   screenshotFinish: 'screenshot:finish',
   screenshotCancel: 'screenshot:cancel',
   screenshotLongBegin: 'screenshot:long:begin',
@@ -276,6 +278,9 @@ export interface DesktopWorkspaceApi {
   screenshot: {
     start: () => Promise<ScreenshotStartResult>
     getSession: (sessionId: string) => Promise<ScreenshotSessionView>
+    onRecognitionTargetsChanged: (
+      listener: (payload: ScreenshotRecognitionTargetsChangedPayload) => void,
+    ) => () => void
     finish: (input: ScreenshotOutputInput) => Promise<ScreenshotOutputResult>
     cancel: (sessionId: string) => Promise<void>
     beginLongCapture: (input: LongScreenshotInput) => Promise<LongScreenshotStepResult>

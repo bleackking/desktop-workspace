@@ -15,9 +15,7 @@
       v-if="hoveredRecognitionTarget && !selection"
       class="recognition-frame"
       :style="recognitionStyle"
-    >
-      <span class="recognition-label">{{ recognitionLabel }}</span>
-    </div>
+    />
 
     <div v-if="selection" class="selection-frame" :style="selectionStyle">
       <div
@@ -102,20 +100,12 @@ import {
   watch,
   type CSSProperties,
 } from 'vue'
-import {
+import type {
   Canvas as FabricCanvas,
-  Circle,
-  Ellipse,
   FabricObject,
-  FabricText,
-  Group,
   IText,
-  Line,
-  PencilBrush,
-  Rect,
-  Triangle,
+  TPointerEvent,
 } from 'fabric'
-import type { TPointerEvent } from 'fabric'
 import type {
   ScreenshotOutputAction,
   ScreenshotRecognitionTarget,
@@ -146,6 +136,8 @@ type ScreenshotFabricObject = FabricObject & {
   serialNumber?: number
 }
 
+type FabricRuntime = typeof import('fabric')
+
 const sessionId = new URLSearchParams(window.location.search).get('sessionId') ?? ''
 const rootElement = ref<HTMLElement>()
 const backgroundCanvas = ref<HTMLCanvasElement>()
@@ -171,10 +163,13 @@ const historyIndex = ref(-1)
 const resizeHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
 let fabricCanvas: FabricCanvas | undefined
+let fabricRuntime: FabricRuntime | undefined
+let fabricRuntimePromise: Promise<FabricRuntime> | undefined
 let activeShape: ScreenshotFabricObject | undefined
 let shapeStart = { x: 0, y: 0 }
 let isRestoringHistory = false
 let statusClearTimer: number | undefined
+let removeRecognitionTargetsListener: (() => void) | undefined
 
 const pixelSampleCanvas = document.createElement('canvas')
 pixelSampleCanvas.width = 1
@@ -200,13 +195,6 @@ const recognitionStyle = computed<CSSProperties>(() => {
     width: `${value.width}px`,
     height: `${value.height}px`,
   }
-})
-
-const recognitionLabel = computed(() => {
-  const kind = hoveredRecognitionTarget.value?.kind
-  if (kind === 'window') return '窗口'
-  if (kind === 'taskbar') return '系统任务栏'
-  return '整个屏幕'
 })
 
 const selectionPixelSize = computed(() => {
@@ -379,7 +367,7 @@ async function handleSelectionPointerUp(event: PointerEvent) {
     return
   }
   await nextTick()
-  initializeFabricCanvas()
+  await initializeFabricCanvas()
 }
 
 function updateRecognitionTarget(clientX: number, clientY: number) {
@@ -489,7 +477,8 @@ function drawBackground() {
   if (!context) return
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
   context.drawImage(image, 0, 0, window.innerWidth, window.innerHeight)
-  context.fillStyle = 'rgba(8, 18, 38, 0.46)'
+  // 使用中性深色遮罩突出候选区域，避免蓝色偏色干扰截图内容判断。
+  context.fillStyle = 'rgba(0, 0, 0, 0.52)'
   context.fillRect(0, 0, window.innerWidth, window.innerHeight)
 
   const value = selection.value ?? hoveredRecognitionTarget.value?.bounds
@@ -592,13 +581,32 @@ function sampleSourcePixel(clientX: number, clientY: number) {
   return { x, y, color }
 }
 
-function initializeFabricCanvas() {
+async function loadFabricRuntime() {
+  if (!fabricRuntimePromise) {
+    fabricRuntimePromise = import('fabric').then((runtime) => {
+      fabricRuntime = runtime
+      return runtime
+    })
+  }
+  return fabricRuntimePromise
+}
+
+async function initializeFabricCanvas() {
   if (!selection.value || !fabricCanvasElement.value || fabricCanvas) return
-  fabricCanvas = new FabricCanvas(fabricCanvasElement.value, {
-    selection: true,
-    preserveObjectStacking: true,
-    backgroundColor: 'transparent',
-  })
+  try {
+    const runtime = await loadFabricRuntime()
+    if (!selection.value || !fabricCanvasElement.value || fabricCanvas) return
+    fabricCanvas = new runtime.Canvas(fabricCanvasElement.value, {
+      selection: true,
+      preserveObjectStacking: true,
+      backgroundColor: 'transparent',
+    })
+  } catch {
+    fabricRuntime = undefined
+    fabricRuntimePromise = undefined
+    showTemporaryStatus('标注工具加载失败，请重新选择区域后重试。')
+    return
+  }
   resizeFabricCanvas()
   fabricCanvas.on('mouse:down', handleFabricMouseDown)
   fabricCanvas.on('mouse:move', handleFabricMouseMove)
@@ -659,7 +667,8 @@ async function saveLastAnnotationTool(tool: ScreenshotAnnotationTool) {
 }
 
 function configureFabricTool(tool: ScreenshotAnnotationTool) {
-  if (!fabricCanvas) return
+  const runtime = fabricRuntime
+  if (!fabricCanvas || !runtime) return
   fabricCanvas.isDrawingMode = tool === 'pen'
   fabricCanvas.selection = tool === 'select'
   fabricCanvas.forEachObject((object) => {
@@ -667,7 +676,7 @@ function configureFabricTool(tool: ScreenshotAnnotationTool) {
     object.evented = tool === 'select'
   })
   if (tool === 'pen') {
-    const brush = new PencilBrush(fabricCanvas)
+    const brush = new runtime.PencilBrush(fabricCanvas)
     brush.color = annotationColor.value
     brush.width = preferences.value?.annotationStrokeWidth ?? 3
     fabricCanvas.freeDrawingBrush = brush
@@ -677,12 +686,20 @@ function configureFabricTool(tool: ScreenshotAnnotationTool) {
 }
 
 function handleFabricMouseDown(options: { e: TPointerEvent }) {
-  if (!fabricCanvas || activeTool.value === 'select' || activeTool.value === 'pen') return
+  const runtime = fabricRuntime
+  if (
+    !fabricCanvas ||
+    !runtime ||
+    activeTool.value === 'select' ||
+    activeTool.value === 'pen'
+  ) {
+    return
+  }
   const pointer = fabricCanvas.getScenePoint(options.e)
   shapeStart = { x: pointer.x, y: pointer.y }
 
   if (activeTool.value === 'text') {
-    const text = new IText('输入文字', {
+    const text = new runtime.IText('输入文字', {
       left: pointer.x,
       top: pointer.y,
       fill: annotationColor.value,
@@ -709,6 +726,8 @@ function handleFabricMouseDown(options: { e: TPointerEvent }) {
 }
 
 function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
+  const runtime = fabricRuntime
+  if (!runtime) return undefined
   const common = {
     left: x,
     top: y,
@@ -720,7 +739,7 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
   }
   let object: ScreenshotFabricObject | undefined
   if (tool === 'rectangle' || tool === 'mosaic') {
-    object = new Rect({
+    object = new runtime.Rect({
       ...common,
       width: 1,
       height: 1,
@@ -728,16 +747,17 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
       strokeDashArray: tool === 'mosaic' ? [5, 4] : undefined,
     }) as ScreenshotFabricObject
   } else if (tool === 'circle') {
-    object = new Ellipse({ ...common, rx: 1, ry: 1 }) as ScreenshotFabricObject
+    object = new runtime.Ellipse({ ...common, rx: 1, ry: 1 }) as ScreenshotFabricObject
   } else if (tool === 'line' || tool === 'arrow') {
-    object = new Line([x, y, x, y], common) as ScreenshotFabricObject
+    object = new runtime.Line([x, y, x, y], common) as ScreenshotFabricObject
   }
   if (object) object.screenshotTool = tool
   return object
 }
 
 function handleFabricMouseMove(options: { e: TPointerEvent }) {
-  if (!fabricCanvas || !activeShape || !isDrawingShape.value) return
+  const runtime = fabricRuntime
+  if (!fabricCanvas || !runtime || !activeShape || !isDrawingShape.value) return
   const pointer = fabricCanvas.getScenePoint(options.e)
   const event = options.e as MouseEvent
   let width = pointer.x - shapeStart.x
@@ -748,21 +768,21 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
     height = Math.sign(height || 1) * size
   }
 
-  if (activeShape instanceof Rect) {
+  if (activeShape instanceof runtime.Rect) {
     activeShape.set({
       left: Math.min(shapeStart.x, shapeStart.x + width),
       top: Math.min(shapeStart.y, shapeStart.y + height),
       width: Math.abs(width),
       height: Math.abs(height),
     })
-  } else if (activeShape instanceof Ellipse) {
+  } else if (activeShape instanceof runtime.Ellipse) {
     activeShape.set({
       left: Math.min(shapeStart.x, shapeStart.x + width),
       top: Math.min(shapeStart.y, shapeStart.y + height),
       rx: Math.abs(width) / 2,
       ry: Math.abs(height) / 2,
     })
-  } else if (activeShape instanceof Line) {
+  } else if (activeShape instanceof runtime.Line) {
     let endX = pointer.x
     let endY = pointer.y
     if (event.shiftKey) {
@@ -779,16 +799,17 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
 }
 
 function handleFabricMouseUp() {
-  if (!fabricCanvas || !activeShape || !isDrawingShape.value) return
+  const runtime = fabricRuntime
+  if (!fabricCanvas || !runtime || !activeShape || !isDrawingShape.value) return
   const completedShape = activeShape
   isDrawingShape.value = false
   activeShape = undefined
 
-  if (activeTool.value === 'arrow' && completedShape instanceof Line) {
+  if (activeTool.value === 'arrow' && completedShape instanceof runtime.Line) {
     const x2 = completedShape.x2 ?? shapeStart.x
     const y2 = completedShape.y2 ?? shapeStart.y
     const angle = (Math.atan2(y2 - shapeStart.y, x2 - shapeStart.x) * 180) / Math.PI + 90
-    const head = new Triangle({
+    const head = new runtime.Triangle({
       left: x2,
       top: y2,
       width: 14,
@@ -799,7 +820,7 @@ function handleFabricMouseUp() {
       fill: annotationColor.value,
     })
     fabricCanvas.remove(completedShape)
-    const group = new Group([completedShape, head], {
+    const group = new runtime.Group([completedShape, head], {
       selectable: false,
       evented: false,
     }) as ScreenshotFabricObject
@@ -814,22 +835,23 @@ function handleFabricMouseUp() {
 }
 
 function addSerialMarker(x: number, y: number) {
-  if (!fabricCanvas) return
+  const runtime = fabricRuntime
+  if (!fabricCanvas || !runtime) return
   const value = serialNumber.value
-  const circle = new Circle({
+  const circle = new runtime.Circle({
     radius: 15,
     originX: 'center',
     originY: 'center',
     fill: annotationColor.value,
   })
-  const text = new FabricText(String(value), {
+  const text = new runtime.FabricText(String(value), {
     originX: 'center',
     originY: 'center',
     fill: '#ffffff',
     fontSize: 16,
     fontWeight: '700',
   })
-  const group = new Group([circle, text], {
+  const group = new runtime.Group([circle, text], {
     left: x,
     top: y,
     originX: 'center',
@@ -848,16 +870,17 @@ function updateAnnotationColor(color: string) {
   annotationColor.value = color
   if (fabricCanvas?.freeDrawingBrush) fabricCanvas.freeDrawingBrush.color = color
   const activeObject = fabricCanvas?.getActiveObject() as ScreenshotFabricObject | undefined
-  if (!activeObject) return
-  if (activeObject instanceof Group) {
+  const runtime = fabricRuntime
+  if (!activeObject || !runtime) return
+  if (activeObject instanceof runtime.Group) {
     activeObject.getObjects().forEach((object) => {
-      if (object instanceof FabricText) return
+      if (object instanceof runtime.FabricText) return
       object.set({ stroke: color, fill: object.fill === 'transparent' ? 'transparent' : color })
     })
   } else {
     activeObject.set({
       stroke: color,
-      fill: activeObject instanceof FabricText ? color : activeObject.fill,
+      fill: activeObject instanceof runtime.FabricText ? color : activeObject.fill,
     })
   }
   fabricCanvas?.requestRenderAll()
@@ -1035,7 +1058,7 @@ async function startLongCapture() {
     await window.desktopWorkspace.screenshot.restoreLongCapture(sessionId)
     disposeFabricCanvas()
     await nextTick()
-    initializeFabricCanvas()
+    await initializeFabricCanvas()
     drawBackground()
     statusMessage.value = `长截图已拼接 ${stitched.usedFrameCount} 帧，可继续标注或输出。`
   } catch (error) {
@@ -1073,7 +1096,7 @@ async function selectFullScreen() {
     height: window.innerHeight,
   }
   await nextTick()
-  initializeFabricCanvas()
+  await initializeFabricCanvas()
   drawBackground()
 }
 
@@ -1171,7 +1194,8 @@ function handleContextMenu(event: MouseEvent) {
   }
 
   const activeObject = fabricCanvas?.getActiveObject()
-  if (activeObject instanceof IText && activeObject.isEditing) {
+  const runtime = fabricRuntime
+  if (runtime && activeObject instanceof runtime.IText && activeObject.isEditing) {
     finishTextEditing(activeObject)
     return
   }
@@ -1196,8 +1220,11 @@ function handleContextMenu(event: MouseEvent) {
 
 function handleKeyboard(event: KeyboardEvent) {
   const activeObject = fabricCanvas?.getActiveObject()
+  const runtime = fabricRuntime
   const editingText =
-    activeObject instanceof IText && activeObject.isEditing ? activeObject : undefined
+    runtime && activeObject instanceof runtime.IText && activeObject.isEditing
+      ? activeObject
+      : undefined
   const isEditingText = Boolean(editingText)
   if (event.key === 'Escape') {
     event.preventDefault()
@@ -1277,12 +1304,28 @@ async function initialize() {
 onMounted(() => {
   window.addEventListener('keydown', handleKeyboard, true)
   window.addEventListener('resize', drawBackground)
+  removeRecognitionTargetsListener =
+    window.desktopWorkspace.screenshot.onRecognitionTargetsChanged((payload) => {
+      const view = session.value
+      if (
+        !view ||
+        payload.sessionId !== view.sessionId ||
+        payload.displayId !== view.displayId
+      ) {
+        return
+      }
+      session.value = { ...view, recognitionTargets: payload.recognitionTargets }
+      if (!selection.value && pointerPosition.value.x >= 0) {
+        updateRecognitionTarget(pointerPosition.value.x, pointerPosition.value.y)
+      }
+    })
   void initialize()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyboard, true)
   window.removeEventListener('resize', drawBackground)
+  removeRecognitionTargetsListener?.()
   disposeFabricCanvas()
   longScreenshotCanvas.value = undefined
   sourceImage.value = undefined
@@ -1316,33 +1359,21 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  border: 2px solid #2f7df4;
-  background: rgb(47 125 244 / 5%);
+  border: 1px solid #3d9bff;
+  background: transparent;
   box-shadow:
-    0 0 0 1px rgb(255 255 255 / 78%),
-    inset 0 0 0 1px rgb(255 255 255 / 40%);
+    0 0 0 1px rgb(255 255 255 / 58%),
+    0 0 0 2px rgb(18 92 184 / 24%);
   pointer-events: none;
-}
-
-.recognition-label {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: #fff;
-  background: #2f7df4;
-  box-shadow: 0 5px 16px rgb(37 99 235 / 30%);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .selection-frame {
   position: absolute;
   z-index: 3;
-  border: 2px dashed #2f7df4;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 60%);
+  border: 1px solid #3d9bff;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 68%),
+    0 0 0 2px rgb(18 92 184 / 26%);
   pointer-events: none;
 }
 

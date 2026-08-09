@@ -20,6 +20,7 @@ import {
   type Display,
   type NativeImage,
 } from 'electron'
+import { IPC_CHANNELS } from '@shared/ipc'
 import type {
   LongScreenshotFrame,
   LongScreenshotInput,
@@ -44,14 +45,14 @@ import {
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-const rendererEntry = path.join(__dirname, '../dist/index.html')
+const screenshotRendererEntry = path.join(__dirname, '../dist/screenshot.html')
 const MAX_OUTPUT_BYTES = 200 * 1024 * 1024
 const MAX_PIN_COUNT = 12
 
 interface CapturedDisplay {
   display: Display
   image: NativeImage
-  dataUrl: string
+  dataUrl?: string
 }
 
 interface ScreenshotSession {
@@ -99,10 +100,9 @@ export class ScreenshotService {
 
     try {
       const displays = screen.getAllDisplays()
-      const [frames, windowsRecognitionBounds] = await Promise.all([
-        this.captureDisplays(displays),
-        detectWindowsTopLevelWindowBounds(),
-      ])
+      // 窗口边界探测需要冷启动系统能力，不应阻塞截图画面采集和遮罩窗口加载。
+      const recognitionBoundsPromise = detectWindowsTopLevelWindowBounds()
+      const frames = await this.captureDisplays(displays)
       if (!frames.size) {
         return { status: 'error', message: '暂时无法读取屏幕画面，请稍后重试。' }
       }
@@ -116,35 +116,41 @@ export class ScreenshotService {
         frames,
         overlayWindows: new Map(),
         windowDisplayIds: new Map(),
-        recognitionTargets: this.createRecognitionTargets(
-          displays,
-          windowsRecognitionBounds,
-        ),
+        recognitionTargets: this.createRecognitionTargets(displays, []),
         activeDisplayId,
       }
       this.session = session
 
-      await Promise.all(
-        [...frames.values()].map(async (frame) => {
-          const displayId = String(frame.display.id)
-          const overlayWindow = this.createOverlayWindow(session.id, frame.display)
-          session.overlayWindows.set(displayId, overlayWindow)
-          session.windowDisplayIds.set(overlayWindow.webContents.id, displayId)
-          await this.loadRenderer(overlayWindow, {
-            window: 'screenshot',
-            sessionId: session.id,
-            displayId,
-          })
-        }),
-      )
+      void recognitionBoundsPromise.then((windowsRecognitionBounds) => {
+        this.updateRecognitionTargets(session, displays, windowsRecognitionBounds)
+      })
 
-      for (const [displayId, overlayWindow] of session.overlayWindows) {
-        if (displayId === activeDisplayId) continue
-        overlayWindow.showInactive()
-      }
-      const activeWindow = session.overlayWindows.get(activeDisplayId)
-      activeWindow?.show()
-      activeWindow?.focus()
+      await Promise.all(
+        [...frames.values()]
+          .sort((left, right) => {
+            const leftPriority = String(left.display.id) === activeDisplayId ? 0 : 1
+            const rightPriority = String(right.display.id) === activeDisplayId ? 0 : 1
+            return leftPriority - rightPriority
+          })
+          .map(async (frame) => {
+            const displayId = String(frame.display.id)
+            const overlayWindow = this.createOverlayWindow(session.id, frame.display)
+            session.overlayWindows.set(displayId, overlayWindow)
+            session.windowDisplayIds.set(overlayWindow.webContents.id, displayId)
+            await this.loadRenderer(overlayWindow, {
+              window: 'screenshot',
+              sessionId: session.id,
+              displayId,
+            })
+            if (overlayWindow.isDestroyed() || this.session?.id !== session.id) return
+            if (displayId === activeDisplayId) {
+              overlayWindow.show()
+              overlayWindow.focus()
+            } else {
+              overlayWindow.showInactive()
+            }
+          }),
+      )
       return { status: 'success', sessionId: session.id }
     } catch {
       this.closeSessionWindows()
@@ -159,6 +165,7 @@ export class ScreenshotService {
     const frame = session.frames.get(displayId)
     if (!frame) throw new Error('截图画面不存在。')
     const imageSize = frame.image.getSize()
+    frame.dataUrl ??= frame.image.toDataURL()
     return {
       sessionId,
       displayId,
@@ -440,21 +447,26 @@ export class ScreenshotService {
   private async captureDisplays(displays: Display[]) {
     const frames = new Map<string, CapturedDisplay>()
     const systemDisplays = screen.getAllDisplays()
-    const captureResults = await Promise.all(
-      displays.map(async (display) => {
-        const thumbnailSize = {
-          width: Math.max(1, Math.round(display.bounds.width * display.scaleFactor)),
-          height: Math.max(1, Math.round(display.bounds.height * display.scaleFactor)),
-        }
-        const sources = await desktopCapturer.getSources({
-          types: ['screen'],
-          thumbnailSize,
-        })
-        return { display, sources }
+    const thumbnailSize = displays.reduce(
+      (size, display) => ({
+        width: Math.max(
+          size.width,
+          Math.round(display.bounds.width * display.scaleFactor),
+        ),
+        height: Math.max(
+          size.height,
+          Math.round(display.bounds.height * display.scaleFactor),
+        ),
       }),
+      { width: 1, height: 1 },
     )
+    // 一次调用会返回全部屏幕来源，避免多显示器场景重复采集所有屏幕。
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize,
+    })
 
-    captureResults.forEach(({ display, sources }) => {
+    displays.forEach((display) => {
       const sourceByDisplayId = sources.find(
         (candidate) => candidate.display_id === String(display.id),
       )
@@ -471,10 +483,29 @@ export class ScreenshotService {
       frames.set(String(display.id), {
         display,
         image: source.thumbnail,
-        dataUrl: source.thumbnail.toDataURL(),
       })
     })
     return frames
+  }
+
+  private updateRecognitionTargets(
+    session: ScreenshotSession,
+    displays: Display[],
+    windowsRecognitionBounds: WindowsRecognitionBounds[],
+  ) {
+    if (this.session?.id !== session.id) return
+    session.recognitionTargets = this.createRecognitionTargets(
+      displays,
+      windowsRecognitionBounds,
+    )
+    for (const [displayId, overlayWindow] of session.overlayWindows) {
+      if (overlayWindow.isDestroyed()) continue
+      overlayWindow.webContents.send(IPC_CHANNELS.screenshotRecognitionTargetsChanged, {
+        sessionId: session.id,
+        displayId,
+        recognitionTargets: session.recognitionTargets.get(displayId) ?? [],
+      })
+    }
   }
 
   private async captureDisplay(displayId: string): Promise<CapturedDisplay> {
@@ -591,11 +622,11 @@ export class ScreenshotService {
   private loadRenderer(window: BrowserWindow, query: Record<string, string>) {
     const devServerUrl = process.env.VITE_DEV_SERVER_URL
     if (devServerUrl) {
-      const url = new URL(devServerUrl)
+      const url = new URL('screenshot.html', devServerUrl)
       Object.entries(query).forEach(([key, value]) => url.searchParams.set(key, value))
       return window.loadURL(url.toString())
     }
-    return window.loadFile(rendererEntry, { query })
+    return window.loadFile(screenshotRendererEntry, { query })
   }
 
   private requireSession(sessionId: string) {

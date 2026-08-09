@@ -10,9 +10,18 @@ const sharedDirectory = fileURLToPath(new URL('./shared', import.meta.url))
 const electronAliases = {
   '@shared': sharedDirectory,
 }
+const rendererEntries = {
+  main: fileURLToPath(new URL('./index.html', import.meta.url)),
+  screenshot: fileURLToPath(new URL('./screenshot.html', import.meta.url)),
+}
 
 export default defineConfig({
   base: './',
+  build: {
+    rollupOptions: {
+      input: rendererEntries,
+    },
+  },
   resolve: {
     alias: {
       '@': sourceDirectory,

@@ -1,0 +1,9 @@
+@import './styles/tokens.css';
+
+/* 截图遮罩与贴图均自行绘制外观，根节点必须保持透明。 */
+html,
+body,
+#app {
+  overflow: hidden;
+  background: transparent;
+}

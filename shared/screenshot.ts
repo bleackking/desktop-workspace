@@ -94,6 +94,12 @@ export interface ScreenshotSessionView {
   preferences: ScreenshotPreferences
 }
 
+export interface ScreenshotRecognitionTargetsChangedPayload {
+  sessionId: string
+  displayId: string
+  recognitionTargets: ScreenshotRecognitionTarget[]
+}
+
 export type ScreenshotStartResult =
   | { status: 'success'; sessionId: string }
   | { status: 'busy'; message: string }
