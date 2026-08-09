@@ -17,25 +17,6 @@
           <SearchOutlined class="search-prefix-icon" />
         </template>
       </Input>
-      <Button
-        class="toolbar-icon-button"
-        type="text"
-        :auto-insert-space="false"
-        aria-label="筛选"
-        title="筛选"
-        @click="focusTypeFilters"
-      >
-        <FilterOutlined />
-      </Button>
-      <Button
-        class="toolbar-icon-button"
-        type="text"
-        :auto-insert-space="false"
-        aria-label="列表视图"
-        title="列表视图"
-      >
-        <UnorderedListOutlined />
-      </Button>
     </div>
 
     <div
@@ -216,10 +197,8 @@ import {
   CaretDownOutlined,
   CaretUpOutlined,
   FileTextOutlined,
-  FilterOutlined,
   SearchOutlined,
   StarFilled,
-  UnorderedListOutlined,
 } from '@antdv-next/icons'
 import { Button, Input } from 'antdv-next'
 import type { Category, ItemSummary } from '@shared/items'
@@ -345,10 +324,6 @@ function handleGlobalSearchShortcut(event: KeyboardEvent) {
 function setTypeFilter(filter: ListTypeFilter) {
   if (filter === props.typeFilter) return
   emit('changeTypeFilter', filter)
-}
-
-function focusTypeFilters() {
-  typeFilterRef.value?.querySelector<HTMLButtonElement>('.type-filter-chip')?.focus()
 }
 
 /** 测量当前选中标签，驱动蓝色胶囊横向滑动切换。 */
@@ -564,20 +539,6 @@ onMounted(async () => {
 .search-prefix-icon {
   color: var(--dw-color-text-disabled);
   font-size: 14px;
-}
-
-.toolbar-icon-button {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  place-items: center;
-  color: var(--dw-color-text-secondary);
-}
-
-.toolbar-icon-button:hover {
-  color: var(--dw-color-primary);
-  background: var(--dw-color-hover);
 }
 
 .type-filters {

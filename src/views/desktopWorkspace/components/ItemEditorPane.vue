@@ -71,7 +71,6 @@
         <div class="content-toolbar">
           <Segmented
             v-model:value="editorMode"
-            size="small"
             :disabled="isDeletedItem"
             :options="[
               { label: '编辑', value: 'edit' },
@@ -82,6 +81,7 @@
         </div>
         <Input.TextArea
           v-if="editorMode === 'edit' && !isDeletedItem"
+          :key="item.id"
           class="editor-textarea"
           :value="item.content"
           variant="borderless"
@@ -99,17 +99,6 @@
         ></article>
       </section>
       <div v-if="!isDeletedItem" class="editor-side-column">
-        <div class="type-row">
-          <label>类型</label>
-          <Select
-            :value="item.type"
-            :options="[
-              { value: 'note', label: '笔记' },
-              { value: 'todo', label: '待办' },
-            ]"
-            @change="emit('update', { type: $event as ItemDetail['type'] })"
-          />
-        </div>
         <section class="properties">
           <header class="properties-heading">
             <span class="properties-heading-icon" aria-hidden="true">
@@ -121,6 +110,17 @@
             </div>
           </header>
           <div class="properties-grid">
+            <div class="property">
+              <label>类型</label>
+              <Select
+                :value="item.type"
+                :options="[
+                  { value: 'note', label: '笔记' },
+                  { value: 'todo', label: '待办' },
+                ]"
+                @change="emit('update', { type: $event as ItemDetail['type'] })"
+              />
+            </div>
             <div class="property">
               <label>分类</label>
               <div class="category-content">
@@ -174,15 +174,20 @@
             <div class="property new-tag">
               <label>新建标签</label>
               <div class="new-tag-editor">
-                <Input
-                  v-model:value="newTagName"
-                  class="new-tag-input"
-                  placeholder="输入标签名称（最多 20 字）"
-                  :maxlength="MAX_TAG_NAME_LENGTH"
-                  show-count
-                  @press-enter="handleCreateTag"
-                />
+                <div class="new-tag-input-field">
+                  <Input
+                    v-model:value="newTagName"
+                    class="new-tag-input"
+                    placeholder="输入标签名称（最多 20 字）"
+                    :maxlength="MAX_TAG_NAME_LENGTH"
+                    @press-enter="handleCreateTag"
+                  />
+                  <span class="new-tag-count" aria-hidden="true">
+                    {{ newTagName.length }} / {{ MAX_TAG_NAME_LENGTH }}
+                  </span>
+                </div>
                 <Button
+                  class="new-tag-create-button"
                   type="primary"
                   :disabled="!newTagName.trim()"
                   @click="handleCreateTag"
@@ -542,7 +547,6 @@ function handleDueAt(value: DatePickerValue) {
   font-weight: 700;
 }
 
-.type-row,
 .property {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr);
@@ -550,14 +554,6 @@ function handleDueAt(value: DatePickerValue) {
   gap: 10px;
 }
 
-.type-row {
-  padding: 14px;
-  border: 1px solid var(--dw-color-border);
-  border-radius: 8px;
-  background: var(--dw-color-surface);
-}
-
-.type-row label,
 .property label {
   color: var(--dw-color-text-secondary);
   font-size: 13px;
@@ -585,6 +581,7 @@ function handleDueAt(value: DatePickerValue) {
 .editor-textarea :deep(textarea) {
   min-height: 280px;
   padding: 14px 4px 6px;
+  overflow-y: hidden !important;
   background: transparent;
   resize: vertical;
 }
@@ -597,6 +594,12 @@ function handleDueAt(value: DatePickerValue) {
   gap: 12px;
   padding: 0 2px 10px;
   border-bottom: 1px solid var(--dw-color-border);
+}
+
+.content-toolbar :deep(.ant-segmented-item-label) {
+  min-width: 64px;
+  padding-inline: 16px;
+  text-align: center;
 }
 
 .export-message {
@@ -766,6 +769,7 @@ function handleDueAt(value: DatePickerValue) {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
 }
 
@@ -774,16 +778,41 @@ function handleDueAt(value: DatePickerValue) {
   min-width: 0;
 }
 
+.new-tag-input-field {
+  position: relative;
+  min-width: 0;
+}
+
+.new-tag-input-field :deep(.ant-input) {
+  height: 32px;
+  padding-right: 68px;
+  border-radius: 8px;
+}
+
+.new-tag-count {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  color: var(--dw-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
 .property :deep(.ant-picker),
 .property :deep(.ant-select) {
   width: 100%;
 }
 
 .property :deep(.ant-select-selector),
-.new-tag-editor :deep(.ant-input-affix-wrapper),
-.new-tag-editor :deep(.ant-btn) {
-  min-height: 40px;
+.new-tag-create-button {
+  min-height: 32px;
   border-radius: 8px;
+}
+
+.new-tag-create-button {
+  height: 32px;
 }
 
 .tag-select :deep(.ant-select-selection-item) {
@@ -821,9 +850,7 @@ function handleDueAt(value: DatePickerValue) {
   grid-column: 1;
   grid-row: 6;
   justify-content: space-between;
-  margin: 18px 0 4px;
-  padding-top: 16px;
-  border-top: 1px solid var(--dw-color-border);
+  margin: 8px 0 4px;
   color: var(--dw-color-text-secondary);
   font-size: 12px;
 }
@@ -858,12 +885,12 @@ function handleDueAt(value: DatePickerValue) {
   }
 
   .editor-side-column {
-    order: 2;
+    order: 3;
     align-self: stretch;
   }
 
   .editor-footer {
-    order: 3;
+    order: 2;
   }
 }
 
@@ -883,7 +910,6 @@ function handleDueAt(value: DatePickerValue) {
     font-size: 24px;
   }
 
-  .type-row,
   .property {
     grid-template-columns: 64px minmax(0, 1fr);
     gap: 8px;
