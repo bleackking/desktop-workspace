@@ -6,7 +6,11 @@ import { Menu, Tray, nativeImage } from 'electron'
 import type { WindowManager } from '../windows/windowManager'
 import { resolveTrayIconPath } from './icon'
 
-export function createTray(windowManager: WindowManager, quitApplication: () => void) {
+export function createTray(
+  windowManager: WindowManager,
+  startScreenshot: () => void,
+  quitApplication: () => void,
+) {
   const trayIcon = nativeImage.createFromPath(resolveTrayIconPath())
 
   const tray = new Tray(trayIcon)
@@ -15,6 +19,7 @@ export function createTray(windowManager: WindowManager, quitApplication: () => 
     Menu.buildFromTemplate([
       { label: '工作台', click: () => windowManager.showMainWindow() },
       { label: '快速记录', click: () => windowManager.openQuickCapture() },
+      { label: '截图', click: startScreenshot },
       {
         label: '今日事项',
         click: () => windowManager.dispatchApplicationMenuAction('show-today'),

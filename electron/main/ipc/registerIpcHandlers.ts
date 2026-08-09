@@ -127,6 +127,37 @@ const snoozeReminderSchema = z
   .int()
   .min(1)
   .max(24 * 60)
+const screenshotPreferencesSchema = z
+  .object({
+    shortcutEnabled: z.boolean(),
+    shortcut: z.string().trim().min(3).max(100),
+    autoCopy: z.boolean(),
+    playSound: z.boolean(),
+    showSelectionSize: z.boolean(),
+    magnifierEnabled: z.boolean(),
+    saveFormat: z.enum(['png', 'jpeg']),
+    jpegQuality: z.number().int().min(50).max(100),
+    annotationColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    annotationStrokeWidth: z.number().min(1).max(16),
+    annotationFontSize: z.number().min(12).max(72),
+    rememberLastTool: z.boolean(),
+    lastAnnotationTool: z.enum([
+      'select',
+      'rectangle',
+      'circle',
+      'arrow',
+      'line',
+      'pen',
+      'text',
+      'mosaic',
+      'serial',
+    ]),
+    longCaptureMode: z.enum(['automatic-first', 'manual']),
+    longCaptureSpeed: z.enum(['slow', 'standard', 'fast']),
+    hidePinToolbar: z.boolean(),
+    pinOpacity: z.number().min(0.4).max(1),
+  })
+  .strict()
 const applicationSettingsSchema = z
   .object({
     themePreferences: themePreferencesSchema.optional(),
@@ -141,6 +172,7 @@ const applicationSettingsSchema = z
     automaticBackupEnabled: z.boolean().optional(),
     automaticBackupFrequency: z.enum(['daily', 'weekly', 'monthly']).nullable().optional(),
     automaticBackupRetention: z.number().int().min(1).max(100).nullable().optional(),
+    screenshotPreferences: screenshotPreferencesSchema.optional(),
   })
   .strict()
 const quickCaptureDraftSchema = z
@@ -179,6 +211,8 @@ export function registerIpcHandlers(options: {
       databasePath: databaseHealth.path,
       schemaVersion: databaseHealth.schemaVersion,
       shortcutRegistered: options.settingsService.getShortcutStatus().registered,
+      screenshotShortcutRegistered:
+        options.settingsService.getScreenshotShortcutStatus().registered,
     }
   })
   ipcMain.handle(IPC_CHANNELS.applicationSettingsGet, () => options.getSettingsSnapshot())

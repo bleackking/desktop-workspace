@@ -3,6 +3,7 @@
  * 用户可见设置统一通过 SettingService 读写，渲染进程不直接接触设置键名。
  */
 import type { ThemeAppearanceMode, ThemePreferences } from './theme'
+import type { ScreenshotPreferences } from './screenshot'
 
 export type ApplicationTheme = ThemeAppearanceMode
 export type MainWindowCloseBehavior = 'tray' | 'quit'
@@ -23,6 +24,7 @@ export interface ApplicationSettings {
   automaticBackupEnabled: boolean
   automaticBackupFrequency: AutomaticBackupFrequency | null
   automaticBackupRetention: number | null
+  screenshotPreferences: ScreenshotPreferences
 }
 
 export type UpdateApplicationSettingsInput = Partial<ApplicationSettings>
@@ -36,6 +38,7 @@ export interface ShortcutRegistrationStatus {
 export interface ApplicationSettingsSnapshot {
   settings: ApplicationSettings
   shortcut: ShortcutRegistrationStatus
+  screenshotShortcut: ShortcutRegistrationStatus
   notificationAvailable: boolean
   applicationVersion: string
   databasePath: string

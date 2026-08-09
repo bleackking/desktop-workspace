@@ -3,12 +3,14 @@
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
 import { app, dialog, type Tray } from 'electron'
+import { createDefaultScreenshotPreferences } from '@shared/screenshot'
 import { createDefaultThemePreferences } from '@shared/theme'
 import { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import { DataSafetyService } from '../backups/dataSafetyService'
 import { SqliteDatabase } from '../database/sqliteDatabase'
 import { registerDataSafetyIpcHandlers } from '../ipc/registerDataSafetyIpcHandlers'
 import { registerIpcHandlers } from '../ipc/registerIpcHandlers'
+import { registerScreenshotIpcHandlers } from '../ipc/registerScreenshotIpcHandlers'
 import { registerThemeIpcHandlers } from '../ipc/registerThemeIpcHandlers'
 import { LocalLogger } from '../logging/localLogger'
 import { createReminderNotifier } from '../notifications/reminderNotifier'
@@ -17,6 +19,7 @@ import { ReminderRepository } from '../repositories/reminderRepository'
 import { SettingRepository } from '../repositories/settingRepository'
 import { StickyWindowRepository } from '../repositories/stickyWindowRepository'
 import { ReminderScheduler } from '../reminders/reminderScheduler'
+import { ScreenshotService } from '../screenshots/screenshotService'
 import { ApplicationSettingsService } from '../services/applicationSettingsService'
 import { DataDirectoryService, resolveDataDirectory } from '../services/dataDirectoryService'
 import { ItemService } from '../services/itemService'
@@ -31,6 +34,8 @@ import { createTray } from './tray'
 
 const DEFAULT_QUICK_CAPTURE_SHORTCUT =
   process.platform === 'darwin' ? 'Command+Option+Space' : 'Control+Alt+Space'
+const DEFAULT_SCREENSHOT_SHORTCUT =
+  process.platform === 'darwin' ? 'Command+Shift+X' : 'Control+Shift+X'
 
 /** 保持托盘实例的强引用，避免被垃圾回收后从系统通知区域消失。 */
 let tray: Tray | undefined
@@ -56,9 +61,21 @@ export function startDesktopApplication() {
   let reminderScheduler: ReminderScheduler | undefined
   let trashPurgeScheduler: TrashPurgeScheduler | undefined
   let settingsService: ApplicationSettingsService | undefined
+  let screenshotService: ScreenshotService | undefined
   let updateService: ApplicationUpdateService | undefined
   let windowManager: WindowManager | undefined
   let isQuitting = false
+
+  const requestScreenshot = () => {
+    void screenshotService?.start().then((result) => {
+      if (result.status === 'success') return
+      void dialog.showMessageBox({
+        type: result.status === 'busy' ? 'info' : 'warning',
+        title: '无法开始截图',
+        message: result.message,
+      })
+    })
+  }
 
   const handleUncaughtException = (error: Error) => {
     logger.error('application.uncaught-exception', error)
@@ -104,11 +121,14 @@ export function startDesktopApplication() {
     settingsService = new ApplicationSettingsService(
       new SettingRepository(connection),
       DEFAULT_QUICK_CAPTURE_SHORTCUT,
+      DEFAULT_SCREENSHOT_SHORTCUT,
       () => windowManager?.toggleQuickCapture(),
+      requestScreenshot,
       logger,
       process.platform !== 'darwin',
     )
     windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit())
+    screenshotService = new ScreenshotService(settingsService)
     windowManager.registerDisplayListeners()
     updateService = new ApplicationUpdateService(
       logger,
@@ -117,8 +137,8 @@ export function startDesktopApplication() {
       },
       prepareForShutdown,
     )
-    configureMacOSApplicationMenus(windowManager)
-    settingsService.initializeShortcut()
+    configureMacOSApplicationMenus(windowManager, requestScreenshot)
+    settingsService.initializeShortcuts()
     settingsService.initializeLaunchAtLogin()
 
     const notify = createReminderNotifier(windowManager, settingsService)
@@ -142,9 +162,15 @@ export function startDesktopApplication() {
         automaticBackupEnabled: false,
         automaticBackupFrequency: null,
         automaticBackupRetention: null,
+        screenshotPreferences: createDefaultScreenshotPreferences(DEFAULT_SCREENSHOT_SHORTCUT),
       },
       shortcut: settingsService?.getShortcutStatus() ?? {
         accelerator: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+        registered: false,
+        errorMessage: '全局快捷键尚未初始化。',
+      },
+      screenshotShortcut: settingsService?.getScreenshotShortcutStatus() ?? {
+        accelerator: DEFAULT_SCREENSHOT_SHORTCUT,
         registered: false,
         errorMessage: '全局快捷键尚未初始化。',
       },
@@ -187,6 +213,7 @@ export function startDesktopApplication() {
       windowManager,
       getSettingsSnapshot,
     })
+    registerScreenshotIpcHandlers(screenshotService)
     registerThemeIpcHandlers({ settingsService, windowManager, getSettingsSnapshot })
     registerDataSafetyIpcHandlers({
       dataSafetyService,
@@ -197,7 +224,7 @@ export function startDesktopApplication() {
       onRestored: () => {
         if (!reminderScheduler || !windowManager) return
         reminderScheduler.stop()
-        settingsService?.initializeShortcut()
+        settingsService?.initializeShortcuts()
         windowManager.synchronizeAfterDataRestore(getSettingsSnapshot())
         reminderScheduler.start()
         automaticBackupScheduler?.refresh()
@@ -218,7 +245,7 @@ export function startDesktopApplication() {
       },
     })
     reminderScheduler.start()
-    tray = createTray(windowManager, () => app.quit())
+    tray = createTray(windowManager, requestScreenshot, () => app.quit())
     automaticBackupScheduler.start()
     trashPurgeScheduler.start()
     windowManager.createMainWindow()
@@ -234,6 +261,7 @@ export function startDesktopApplication() {
     tray?.destroy()
     tray = undefined
     settingsService?.dispose()
+    screenshotService?.dispose()
     updateService?.dispose()
     windowManager?.dispose()
     database.close()

@@ -4,12 +4,22 @@
     <QuickCaptureWindow v-else-if="windowMode === 'quick-capture'" />
     <StickyNoteWindow v-else-if="windowMode === 'sticky'" />
     <CategoryManagerWindow v-else-if="windowMode === 'category-manager'" />
+    <ScreenshotOverlayWindow v-else-if="windowMode === 'screenshot'" />
+    <PinnedScreenshotWindow v-else-if="windowMode === 'screenshot-pin'" />
     <DesktopWorkspace v-else />
   </ConfigProvider>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import { ConfigProvider } from 'antdv-next'
 import zhCN from 'antdv-next/locale/zh_CN'
 import dayjs from 'dayjs'
@@ -24,6 +34,14 @@ import { applyThemeCssVariables, createAntdvThemeConfig, createThemeCssVariables
 import { installGlobalButtonBurstEffect } from './utils/buttonBurstEffect'
 import DesktopWorkspace from './views/desktopWorkspace/index.vue'
 
+// 截图标注引擎体积较大，仅在截图或贴图窗口中按需加载。
+const ScreenshotOverlayWindow = defineAsyncComponent(
+  () => import('./app/components/ScreenshotOverlayWindow.vue'),
+)
+const PinnedScreenshotWindow = defineAsyncComponent(
+  () => import('./app/components/PinnedScreenshotWindow.vue'),
+)
+
 const applicationStore = useApplicationStore()
 const desktopPlatform = window.desktopWorkspace.app.platform
 const interfaceFontFamily = desktopPlatform === 'macos'
@@ -31,11 +49,15 @@ const interfaceFontFamily = desktopPlatform === 'macos'
   : "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif"
 const windowMode = new URLSearchParams(window.location.search).get('window')
 const isStickyWindow = windowMode === 'sticky'
+const isScreenshotUtilityWindow =
+  windowMode === 'screenshot' || windowMode === 'screenshot-pin'
 const systemPrefersDark = ref(window.matchMedia('(prefers-color-scheme: dark)').matches)
 const preferences = computed(() => applicationStore.settingsSnapshot?.settings.themePreferences ?? createDefaultThemePreferences())
 const isDark = computed(() => !isStickyWindow && (preferences.value.appearanceMode === 'dark' || (preferences.value.appearanceMode === 'system' && systemPrefersDark.value)))
 const themeBackgroundUrl = computed(() => applicationStore.themeBackgroundUrl)
-const hasThemeBackground = computed(() => !isStickyWindow && Boolean(themeBackgroundUrl.value))
+const hasThemeBackground = computed(
+  () => !isStickyWindow && !isScreenshotUtilityWindow && Boolean(themeBackgroundUrl.value),
+)
 const themeConfig = computed(() => createAntdvThemeConfig(
   preferences.value,
   isDark.value,
@@ -59,7 +81,7 @@ function clearBackground() {
 /** 将全局状态中已加载的图片应用到主工作台。 */
 function applyBackground(dataUrl: string | null) {
   clearBackground()
-  if (!dataUrl || isStickyWindow) return
+  if (!dataUrl || isStickyWindow || isScreenshotUtilityWindow) return
 
   const root = document.documentElement
   root.style.setProperty('--dw-app-background-image', `url("${dataUrl}")`)
@@ -86,6 +108,7 @@ watch(isTranslucentSidebar, (enabled) => { document.documentElement.dataset.tran
 async function notifyAppearanceReady() { await nextTick(); await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); await window.desktopWorkspace.windows.appearanceReady() }
 dayjs.locale('zh-cn')
 onMounted(async () => {
+  if (isScreenshotUtilityWindow) return
   removeButtonBurstEffect = installGlobalButtonBurstEffect({
     isEnabled: () =>
       applicationStore.settingsSnapshot?.settings.happyWorkEffectsEnabled === true,

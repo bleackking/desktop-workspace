@@ -1,0 +1,120 @@
+/** 截图功能在主进程、预加载和渲染进程之间共享的受限模型。 */
+
+export type ScreenshotSaveFormat = 'png' | 'jpeg'
+export type ScreenshotLongCaptureMode = 'automatic-first' | 'manual'
+export type ScreenshotLongCaptureSpeed = 'slow' | 'standard' | 'fast'
+export type ScreenshotOutputAction = 'copy' | 'save' | 'pin'
+export type ScreenshotAnnotationTool =
+  | 'select'
+  | 'rectangle'
+  | 'circle'
+  | 'arrow'
+  | 'line'
+  | 'pen'
+  | 'text'
+  | 'mosaic'
+  | 'serial'
+
+export interface ScreenshotPreferences {
+  shortcutEnabled: boolean
+  shortcut: string
+  autoCopy: boolean
+  playSound: boolean
+  showSelectionSize: boolean
+  magnifierEnabled: boolean
+  saveFormat: ScreenshotSaveFormat
+  jpegQuality: number
+  annotationColor: string
+  annotationStrokeWidth: number
+  annotationFontSize: number
+  rememberLastTool: boolean
+  lastAnnotationTool: ScreenshotAnnotationTool
+  longCaptureMode: ScreenshotLongCaptureMode
+  longCaptureSpeed: ScreenshotLongCaptureSpeed
+  hidePinToolbar: boolean
+  pinOpacity: number
+}
+
+export function createDefaultScreenshotPreferences(shortcut: string): ScreenshotPreferences {
+  return {
+    shortcutEnabled: true,
+    shortcut,
+    autoCopy: true,
+    playSound: true,
+    showSelectionSize: true,
+    magnifierEnabled: true,
+    saveFormat: 'png',
+    jpegQuality: 90,
+    annotationColor: '#ef4444',
+    annotationStrokeWidth: 3,
+    annotationFontSize: 24,
+    rememberLastTool: false,
+    lastAnnotationTool: 'select',
+    longCaptureMode: 'automatic-first',
+    longCaptureSpeed: 'standard',
+    hidePinToolbar: false,
+    pinOpacity: 1,
+  }
+}
+
+export interface ScreenshotRectangle {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface ScreenshotImageSize {
+  width: number
+  height: number
+}
+
+export interface ScreenshotSessionView {
+  sessionId: string
+  displayId: string
+  displayBounds: ScreenshotRectangle
+  imageDataUrl: string
+  imageSize: ScreenshotImageSize
+  preferences: ScreenshotPreferences
+}
+
+export type ScreenshotStartResult =
+  | { status: 'success'; sessionId: string }
+  | { status: 'busy'; message: string }
+  | { status: 'permission-denied'; message: string }
+  | { status: 'error'; message: string }
+
+export interface ScreenshotOutputInput {
+  sessionId: string
+  action: ScreenshotOutputAction
+  format: ScreenshotSaveFormat
+  bytes: Uint8Array
+}
+
+export type ScreenshotOutputResult =
+  | { status: 'success'; message: string; pinId?: string }
+  | { status: 'cancelled'; message: string }
+  | { status: 'error'; message: string }
+
+export interface LongScreenshotInput {
+  sessionId: string
+  displayId: string
+  selection: ScreenshotRectangle
+}
+
+export interface LongScreenshotFrame {
+  dataUrl: string
+  size: ScreenshotImageSize
+}
+
+export type LongScreenshotStepResult =
+  | { status: 'success'; message?: string }
+  | { status: 'unsupported'; message: string }
+  | { status: 'error'; message: string }
+
+export interface PinnedScreenshotView {
+  pinId: string
+  imageDataUrl: string
+  opacity: number
+  hideToolbar: boolean
+}

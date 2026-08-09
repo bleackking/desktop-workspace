@@ -7,7 +7,10 @@ import type { ApplicationMenuAction } from '@shared/ipc'
 import { APPLICATION_NAME } from './applicationIdentity'
 import type { WindowManager } from '../windows/windowManager'
 
-export function configureMacOSApplicationMenus(windowManager: WindowManager) {
+export function configureMacOSApplicationMenus(
+  windowManager: WindowManager,
+  startScreenshot: () => void,
+) {
   if (process.platform !== 'darwin') return
 
   const dispatch = (action: ApplicationMenuAction) => {
@@ -47,6 +50,7 @@ export function configureMacOSApplicationMenus(windowManager: WindowManager) {
           accelerator: 'Command+1',
           click: () => dispatch('show-today'),
         },
+        { label: '截图', click: startScreenshot },
         { type: 'separator' },
         { role: 'close', label: '关闭窗口' },
       ],
@@ -67,6 +71,7 @@ export function configureMacOSApplicationMenus(windowManager: WindowManager) {
       { label: '显示工作台', click: () => dispatch('show-today') },
       { label: '新建笔记', click: () => dispatch('create-item') },
       { label: '快速记录', click: () => windowManager.openQuickCapture() },
+      { label: '截图', click: startScreenshot },
       { type: 'separator' },
       { label: '设置…', click: () => dispatch('show-settings') },
     ]),

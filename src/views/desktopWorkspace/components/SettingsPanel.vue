@@ -20,6 +20,14 @@
       </Button>
       <Button
         type="text"
+        :class="{ active: activeGroup === 'screenshot' }"
+        @click="handleGroupChange('screenshot')"
+      >
+        <ScissorOutlined />
+        截图
+      </Button>
+      <Button
+        type="text"
         :class="{ active: activeGroup === 'notifications' }"
         @click="handleGroupChange('notifications')"
       >
@@ -158,6 +166,15 @@
         />
       </template>
 
+      <template v-else-if="activeGroup === 'screenshot'">
+        <header>
+          <h1>截图</h1>
+          <p>管理截图快捷键、选区辅助、标注样式、长截图和桌面贴图。</p>
+        </header>
+
+        <ScreenshotSettings />
+      </template>
+
       <template v-else-if="activeGroup === 'notifications'">
         <header>
           <h1>通知与提醒</h1>
@@ -229,6 +246,18 @@
             <strong>{{ snapshot?.shortcut.registered ? '正常' : '需要处理' }}</strong>
           </div>
           <div>
+            <span>截图快捷键</span>
+            <strong>
+              {{
+                snapshot?.settings.screenshotPreferences.shortcutEnabled
+                  ? snapshot?.screenshotShortcut.registered
+                    ? '正常'
+                    : '需要处理'
+                  : '已关闭'
+              }}
+            </strong>
+          </div>
+          <div>
             <span>提醒浮窗</span>
             <strong>{{ snapshot?.notificationAvailable ? '可用' : '不可用' }}</strong>
           </div>
@@ -271,6 +300,7 @@ import {
   BellOutlined,
   InfoCircleOutlined,
   SafetyCertificateOutlined,
+  ScissorOutlined,
   SettingOutlined,
   SkinOutlined,
 } from '@antdv-next/icons'
@@ -281,10 +311,18 @@ import type {
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
 import { useApplicationStore } from '@/stores/application'
+import { formatElectronShortcut, shortcutModifierCodes } from '@/utils/electronShortcut'
 import DataSafetySettings from './DataSafetySettings.vue'
+import ScreenshotSettings from './ScreenshotSettings.vue'
 import ThemeSettings from './theme/ThemeSettings.vue'
 
-type SettingsGroup = 'general' | 'appearance' | 'notifications' | 'data' | 'about'
+type SettingsGroup =
+  | 'general'
+  | 'appearance'
+  | 'screenshot'
+  | 'notifications'
+  | 'data'
+  | 'about'
 
 const applicationStore = useApplicationStore()
 const isMacOS = window.desktopWorkspace.app.platform === 'macos'
@@ -355,58 +393,6 @@ async function handleCheckForUpdates() {
   }
 }
 
-const shortcutModifierCodes = new Set([
-  'ControlLeft',
-  'ControlRight',
-  'AltLeft',
-  'AltRight',
-  'ShiftLeft',
-  'ShiftRight',
-  'MetaLeft',
-  'MetaRight',
-])
-
-const shortcutSpecialKeys: Record<string, string> = {
-  Space: 'Space',
-  Enter: 'Enter',
-  Tab: 'Tab',
-  Backspace: 'Backspace',
-  Delete: 'Delete',
-  Insert: 'Insert',
-  Home: 'Home',
-  End: 'End',
-  PageUp: 'PageUp',
-  PageDown: 'PageDown',
-  ArrowUp: 'Up',
-  ArrowDown: 'Down',
-  ArrowLeft: 'Left',
-  ArrowRight: 'Right',
-}
-
-/** 将键盘事件转换为 Electron 可识别的快捷键按键名称。 */
-function getShortcutKey(event: KeyboardEvent) {
-  if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3)
-  if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5)
-  if (/^F(?:[1-9]|1\d|2[0-4])$/.test(event.code)) return event.code
-  return shortcutSpecialKeys[event.code] ?? ''
-}
-
-/** 组合修饰键与主按键，普通字符必须搭配至少一个修饰键。 */
-function formatShortcut(event: KeyboardEvent) {
-  const key = getShortcutKey(event)
-  if (!key) return ''
-
-  const modifiers: string[] = []
-  if (isMacOS && event.metaKey) modifiers.push('Command')
-  if (event.ctrlKey) modifiers.push('Control')
-  if (event.altKey) modifiers.push(isMacOS ? 'Option' : 'Alt')
-  if (event.shiftKey) modifiers.push('Shift')
-
-  const isFunctionKey = /^F(?:[1-9]|1\d|2[0-4])$/.test(key)
-  if (!modifiers.length && !isFunctionKey) return ''
-  return [...modifiers, key].join('+')
-}
-
 async function handleShortcutSave(acceleratorInput = shortcutInput.value) {
   const accelerator = acceleratorInput.trim()
   if (!accelerator) return
@@ -451,7 +437,7 @@ async function handleShortcutKeydown(event: KeyboardEvent) {
     return
   }
 
-  const accelerator = formatShortcut(event)
+  const accelerator = formatElectronShortcut(event, isMacOS)
   if (!accelerator) {
     shortcutCaptureFailed.value = true
     shortcutCaptureMessage.value = '请搭配 Control、Alt、Shift 或 Command，功能键可直接使用。'

@@ -1,0 +1,1189 @@
+<template>
+  <main
+    ref="rootElement"
+    class="screenshot-overlay"
+    :class="{ busy: isBusy }"
+    @pointerdown="handleSelectionPointerDown"
+    @pointermove="handleRootPointerMove"
+    @pointerup="handleSelectionPointerUp"
+    @pointercancel="handleSelectionPointerUp"
+  >
+    <canvas ref="backgroundCanvas" class="background-canvas" />
+
+    <div v-if="selection" class="selection-frame" :style="selectionStyle">
+      <div
+        v-if="!longScreenshotCanvas"
+        class="selection-move-strip"
+        title="拖动选区"
+        @pointerdown.stop="startMoveSelection"
+      />
+      <span
+        v-if="preferences?.showSelectionSize"
+        class="selection-size"
+        :class="{ below: selection.y < 48 }"
+      >
+        {{ selectionPixelSize.width }} × {{ selectionPixelSize.height }}
+      </span>
+      <button
+        v-for="handle in resizeHandles"
+        v-show="!longScreenshotCanvas"
+        :key="handle"
+        type="button"
+        class="selection-handle"
+        :class="`handle-${handle}`"
+        :aria-label="`调整选区 ${handle}`"
+        @pointerdown.stop="startResizeSelection(handle, $event)"
+      />
+    </div>
+
+    <div
+      v-show="selection"
+      ref="fabricHost"
+      class="fabric-host"
+      :style="selectionStyle"
+      @pointerdown.stop
+    >
+      <canvas ref="fabricCanvasElement" />
+    </div>
+
+    <canvas
+      v-show="isMagnifierVisible"
+      ref="magnifierCanvas"
+      class="magnifier-canvas"
+      :style="magnifierStyle"
+      aria-hidden="true"
+    />
+
+    <div
+      v-if="selection"
+      class="toolbar-positioner"
+      :class="{ above: isToolbarAbove }"
+      :style="toolbarStyle"
+      @pointerdown.stop
+    >
+      <ScreenshotToolbar
+        :tool="activeTool"
+        :color="annotationColor"
+        :busy="isBusy"
+        @select-tool="selectTool"
+        @update-color="updateAnnotationColor"
+        @undo="undo"
+        @redo="redo"
+        @long-capture="startLongCapture"
+        @output="outputScreenshot"
+        @cancel="cancelScreenshot"
+      />
+    </div>
+
+    <div v-if="statusMessage" class="status-message" role="status">
+      <span v-if="isBusy" class="status-spinner" />
+      {{ statusMessage }}
+    </div>
+  </main>
+</template>
+
+<script setup lang="ts">
+/** 全屏截图遮罩：负责选区、Canvas 底图、Fabric 标注、长截图拼接和输出。 */
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  type CSSProperties,
+} from 'vue'
+import {
+  Canvas as FabricCanvas,
+  Circle,
+  Ellipse,
+  FabricObject,
+  FabricText,
+  Group,
+  IText,
+  Line,
+  PencilBrush,
+  Rect,
+  Triangle,
+} from 'fabric'
+import type { TPointerEvent } from 'fabric'
+import type {
+  ScreenshotOutputAction,
+  ScreenshotRectangle,
+  ScreenshotSessionView,
+} from '@shared/screenshot'
+import {
+  loadScreenshotImage,
+  stitchLongScreenshotFrames,
+} from '@/utils/screenshotLongStitch'
+import ScreenshotToolbar from './screenshot/ScreenshotToolbar.vue'
+import type { ScreenshotAnnotationTool } from './screenshot/types'
+
+type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+type SelectionInteraction = 'create' | 'move' | 'resize'
+
+interface InteractionState {
+  type: SelectionInteraction
+  startX: number
+  startY: number
+  initial: ScreenshotRectangle
+  handle?: ResizeHandle
+}
+
+type ScreenshotFabricObject = FabricObject & {
+  screenshotTool?: ScreenshotAnnotationTool
+  serialNumber?: number
+}
+
+const sessionId = new URLSearchParams(window.location.search).get('sessionId') ?? ''
+const rootElement = ref<HTMLElement>()
+const backgroundCanvas = ref<HTMLCanvasElement>()
+const magnifierCanvas = ref<HTMLCanvasElement>()
+const fabricHost = ref<HTMLElement>()
+const fabricCanvasElement = ref<HTMLCanvasElement>()
+const session = ref<ScreenshotSessionView>()
+const preferences = computed(() => session.value?.preferences)
+const selection = ref<ScreenshotRectangle>()
+const interaction = ref<InteractionState>()
+const pointerPosition = ref({ x: -1, y: -1 })
+const sourceImage = ref<HTMLImageElement>()
+const longScreenshotCanvas = ref<HTMLCanvasElement>()
+const activeTool = ref<ScreenshotAnnotationTool>('select')
+const annotationColor = ref('#ef4444')
+const isBusy = ref(false)
+const statusMessage = ref('')
+const isDrawingShape = ref(false)
+const serialNumber = ref(1)
+const history = ref<string[]>([])
+const historyIndex = ref(-1)
+const resizeHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+
+let fabricCanvas: FabricCanvas | undefined
+let activeShape: ScreenshotFabricObject | undefined
+let shapeStart = { x: 0, y: 0 }
+let isRestoringHistory = false
+
+const selectionStyle = computed<CSSProperties>(() => {
+  const value = selection.value
+  if (!value) return {}
+  return {
+    left: `${value.x}px`,
+    top: `${value.y}px`,
+    width: `${value.width}px`,
+    height: `${value.height}px`,
+  }
+})
+
+const selectionPixelSize = computed(() => {
+  if (longScreenshotCanvas.value) {
+    return {
+      width: longScreenshotCanvas.value.width,
+      height: longScreenshotCanvas.value.height,
+    }
+  }
+  const value = selection.value
+  const view = session.value
+  if (!value || !view) return { width: 0, height: 0 }
+  return {
+    width: Math.round((value.width / window.innerWidth) * view.imageSize.width),
+    height: Math.round((value.height / window.innerHeight) * view.imageSize.height),
+  }
+})
+
+const toolbarStyle = computed<CSSProperties>(() => {
+  const value = selection.value
+  if (!value) return {}
+  const estimatedWidth = Math.min(820, window.innerWidth - 24)
+  const left = Math.max(
+    12,
+    Math.min(window.innerWidth - estimatedWidth - 12, value.x + value.width / 2 - estimatedWidth / 2),
+  )
+  const belowTop = value.y + value.height + 14
+  const top = belowTop + 64 <= window.innerHeight ? belowTop : Math.max(12, value.y - 66)
+  return { left: `${left}px`, top: `${top}px`, maxWidth: `${estimatedWidth}px` }
+})
+
+const isToolbarAbove = computed(() => {
+  const value = selection.value
+  return Boolean(value && value.y + value.height + 78 > window.innerHeight)
+})
+
+const magnifierStyle = computed<CSSProperties>(() => {
+  const width = 136
+  const height = 158
+  const preferredLeft = pointerPosition.value.x + 24
+  const preferredTop = pointerPosition.value.y + 24
+  return {
+    left: `${preferredLeft + width > window.innerWidth ? pointerPosition.value.x - width - 24 : preferredLeft}px`,
+    top: `${preferredTop + height > window.innerHeight ? pointerPosition.value.y - height - 24 : preferredTop}px`,
+  }
+})
+
+const isMagnifierVisible = computed(
+  () =>
+    Boolean(preferences.value?.magnifierEnabled) &&
+    !isBusy.value &&
+    !longScreenshotCanvas.value &&
+    pointerPosition.value.x >= 0,
+)
+
+watch(selection, async () => {
+  drawBackground()
+  await nextTick()
+  resizeFabricCanvas()
+}, { deep: true })
+
+watch(activeTool, (tool) => configureFabricTool(tool))
+
+function clamp(value: number, minimum: number, maximum: number) {
+  return Math.min(Math.max(value, minimum), maximum)
+}
+
+function normalizeRectangle(startX: number, startY: number, endX: number, endY: number) {
+  return {
+    x: Math.min(startX, endX),
+    y: Math.min(startY, endY),
+    width: Math.abs(endX - startX),
+    height: Math.abs(endY - startY),
+  }
+}
+
+function handleSelectionPointerDown(event: PointerEvent) {
+  if (isBusy.value || longScreenshotCanvas.value) return
+  const target = event.target as HTMLElement
+  if (target.closest('.screenshot-toolbar, .fabric-host, .selection-handle, .selection-move-strip')) {
+    return
+  }
+  event.preventDefault()
+  rootElement.value?.setPointerCapture(event.pointerId)
+  disposeFabricCanvas()
+  selection.value = { x: event.clientX, y: event.clientY, width: 0, height: 0 }
+  interaction.value = {
+    type: 'create',
+    startX: event.clientX,
+    startY: event.clientY,
+    initial: { ...selection.value },
+  }
+}
+
+function handleRootPointerMove(event: PointerEvent) {
+  pointerPosition.value = { x: event.clientX, y: event.clientY }
+  updateMagnifier(event.clientX, event.clientY)
+  const state = interaction.value
+  if (!state || !selection.value) return
+
+  if (state.type === 'create') {
+    let endX = clamp(event.clientX, 0, window.innerWidth)
+    let endY = clamp(event.clientY, 0, window.innerHeight)
+    if (event.shiftKey) {
+      const directionX = Math.sign(endX - state.startX || 1)
+      const directionY = Math.sign(endY - state.startY || 1)
+      const availableWidth = directionX > 0 ? window.innerWidth - state.startX : state.startX
+      const availableHeight = directionY > 0 ? window.innerHeight - state.startY : state.startY
+      const requestedSize = Math.max(
+        Math.abs(endX - state.startX),
+        Math.abs(endY - state.startY),
+      )
+      const size = Math.min(requestedSize, availableWidth, availableHeight)
+      endX = state.startX + directionX * size
+      endY = state.startY + directionY * size
+    }
+    selection.value = normalizeRectangle(state.startX, state.startY, endX, endY)
+    constrainSelection()
+    return
+  }
+
+  if (state.type === 'move') {
+    selection.value = {
+      ...state.initial,
+      x: clamp(
+        state.initial.x + event.clientX - state.startX,
+        0,
+        window.innerWidth - state.initial.width,
+      ),
+      y: clamp(
+        state.initial.y + event.clientY - state.startY,
+        0,
+        window.innerHeight - state.initial.height,
+      ),
+    }
+    return
+  }
+
+  resizeSelection(event, state)
+}
+
+async function handleSelectionPointerUp(event: PointerEvent) {
+  if (!interaction.value) return
+  rootElement.value?.releasePointerCapture(event.pointerId)
+  interaction.value = undefined
+  if (!selection.value || selection.value.width < 8 || selection.value.height < 8) {
+    selection.value = undefined
+    return
+  }
+  await nextTick()
+  initializeFabricCanvas()
+}
+
+function startMoveSelection(event: PointerEvent) {
+  if (!selection.value) return
+  rootElement.value?.setPointerCapture(event.pointerId)
+  interaction.value = {
+    type: 'move',
+    startX: event.clientX,
+    startY: event.clientY,
+    initial: { ...selection.value },
+  }
+}
+
+function startResizeSelection(handle: ResizeHandle, event: PointerEvent) {
+  if (!selection.value) return
+  rootElement.value?.setPointerCapture(event.pointerId)
+  interaction.value = {
+    type: 'resize',
+    startX: event.clientX,
+    startY: event.clientY,
+    initial: { ...selection.value },
+    handle,
+  }
+}
+
+function resizeSelection(event: PointerEvent, state: InteractionState) {
+  if (!state.handle) return
+  const initial = state.initial
+  const deltaX = event.clientX - state.startX
+  const deltaY = event.clientY - state.startY
+  let left = initial.x
+  let top = initial.y
+  let right = initial.x + initial.width
+  let bottom = initial.y + initial.height
+
+  if (state.handle.includes('w')) left += deltaX
+  if (state.handle.includes('e')) right += deltaX
+  if (state.handle.includes('n')) top += deltaY
+  if (state.handle.includes('s')) bottom += deltaY
+
+  if (event.shiftKey && state.handle.length === 2) {
+    const ratio = initial.width / initial.height
+    const anchorX = state.handle.includes('w') ? initial.x + initial.width : initial.x
+    const anchorY = state.handle.includes('n') ? initial.y + initial.height : initial.y
+    const directionX = state.handle.includes('w') ? -1 : 1
+    const directionY = state.handle.includes('n') ? -1 : 1
+    let width = Math.abs(clamp(event.clientX, 0, window.innerWidth) - anchorX)
+    let height = Math.abs(clamp(event.clientY, 0, window.innerHeight) - anchorY)
+    if (width / Math.max(height, 1) > ratio) {
+      height = width / ratio
+    } else {
+      width = height * ratio
+    }
+    const maximumWidth = directionX > 0 ? window.innerWidth - anchorX : anchorX
+    const maximumHeight = directionY > 0 ? window.innerHeight - anchorY : anchorY
+    const scale = Math.min(
+      1,
+      maximumWidth / Math.max(width, 1),
+      maximumHeight / Math.max(height, 1),
+    )
+    width *= scale
+    height *= scale
+    left = directionX > 0 ? anchorX : anchorX - width
+    right = directionX > 0 ? anchorX + width : anchorX
+    top = directionY > 0 ? anchorY : anchorY - height
+    bottom = directionY > 0 ? anchorY + height : anchorY
+  }
+
+  selection.value = normalizeRectangle(
+    clamp(left, 0, window.innerWidth),
+    clamp(top, 0, window.innerHeight),
+    clamp(right, 0, window.innerWidth),
+    clamp(bottom, 0, window.innerHeight),
+  )
+  constrainSelection()
+}
+
+function constrainSelection() {
+  if (!selection.value) return
+  const value = selection.value
+  value.x = clamp(value.x, 0, window.innerWidth)
+  value.y = clamp(value.y, 0, window.innerHeight)
+  value.width = Math.min(value.width, window.innerWidth - value.x)
+  value.height = Math.min(value.height, window.innerHeight - value.y)
+}
+
+function drawBackground() {
+  const canvas = backgroundCanvas.value
+  const image = sourceImage.value
+  if (!canvas || !image) return
+  const pixelRatio = window.devicePixelRatio || 1
+  canvas.width = Math.round(window.innerWidth * pixelRatio)
+  canvas.height = Math.round(window.innerHeight * pixelRatio)
+  canvas.style.width = `${window.innerWidth}px`
+  canvas.style.height = `${window.innerHeight}px`
+  const context = canvas.getContext('2d')
+  if (!context) return
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+  context.drawImage(image, 0, 0, window.innerWidth, window.innerHeight)
+  context.fillStyle = 'rgba(8, 18, 38, 0.46)'
+  context.fillRect(0, 0, window.innerWidth, window.innerHeight)
+
+  const value = selection.value
+  if (!value) return
+  if (longScreenshotCanvas.value) {
+    context.drawImage(
+      longScreenshotCanvas.value,
+      value.x,
+      value.y,
+      value.width,
+      value.height,
+    )
+    return
+  }
+  const sourceX = (value.x / window.innerWidth) * image.naturalWidth
+  const sourceY = (value.y / window.innerHeight) * image.naturalHeight
+  const sourceWidth = (value.width / window.innerWidth) * image.naturalWidth
+  const sourceHeight = (value.height / window.innerHeight) * image.naturalHeight
+  context.drawImage(
+    image,
+    sourceX,
+    sourceY,
+    sourceWidth,
+    sourceHeight,
+    value.x,
+    value.y,
+    value.width,
+    value.height,
+  )
+}
+
+function updateMagnifier(clientX: number, clientY: number) {
+  const canvas = magnifierCanvas.value
+  const image = sourceImage.value
+  if (!canvas || !image || !preferences.value?.magnifierEnabled || longScreenshotCanvas.value) return
+  const pixelRatio = window.devicePixelRatio || 1
+  const width = 136
+  const height = 158
+  canvas.width = Math.round(width * pixelRatio)
+  canvas.height = Math.round(height * pixelRatio)
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+  context.imageSmoothingEnabled = false
+  context.clearRect(0, 0, width, height)
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, width, height)
+
+  const sourceX = (clientX / window.innerWidth) * image.naturalWidth
+  const sourceY = (clientY / window.innerHeight) * image.naturalHeight
+  const sampleSize = 15
+  context.drawImage(
+    image,
+    sourceX - sampleSize / 2,
+    sourceY - sampleSize / 2,
+    sampleSize,
+    sampleSize,
+    8,
+    8,
+    120,
+    120,
+  )
+  context.strokeStyle = '#ef4444'
+  context.lineWidth = 1
+  context.beginPath()
+  context.moveTo(68, 8)
+  context.lineTo(68, 128)
+  context.moveTo(8, 68)
+  context.lineTo(128, 68)
+  context.stroke()
+
+  const pixelCanvas = document.createElement('canvas')
+  pixelCanvas.width = 1
+  pixelCanvas.height = 1
+  const pixelContext = pixelCanvas.getContext('2d', { willReadFrequently: true })
+  pixelContext?.drawImage(image, sourceX, sourceY, 1, 1, 0, 0, 1, 1)
+  const pixel = pixelContext?.getImageData(0, 0, 1, 1).data
+  const color = pixel
+    ? `#${[pixel[0], pixel[1], pixel[2]].map((value) => value.toString(16).padStart(2, '0')).join('')}`
+    : '#000000'
+  context.fillStyle = '#334155'
+  context.font = '12px Consolas, monospace'
+  context.fillText(
+    `${Math.round(sourceX)}, ${Math.round(sourceY)}  ${color.toUpperCase()}`,
+    8,
+    147,
+  )
+}
+
+function initializeFabricCanvas() {
+  if (!selection.value || !fabricCanvasElement.value || fabricCanvas) return
+  fabricCanvas = new FabricCanvas(fabricCanvasElement.value, {
+    selection: true,
+    preserveObjectStacking: true,
+    backgroundColor: 'transparent',
+  })
+  resizeFabricCanvas()
+  fabricCanvas.on('mouse:down', handleFabricMouseDown)
+  fabricCanvas.on('mouse:move', handleFabricMouseMove)
+  fabricCanvas.on('mouse:up', handleFabricMouseUp)
+  fabricCanvas.on('path:created', () => recordHistory())
+  fabricCanvas.on('object:modified', () => recordHistory())
+  history.value = []
+  historyIndex.value = -1
+  recordHistory()
+  configureFabricTool(activeTool.value)
+}
+
+function resizeFabricCanvas() {
+  if (!fabricCanvas || !selection.value) return
+  fabricCanvas.setDimensions({
+    width: Math.max(1, Math.round(selection.value.width)),
+    height: Math.max(1, Math.round(selection.value.height)),
+  })
+  fabricCanvas.calcOffset()
+  fabricCanvas.requestRenderAll()
+}
+
+function disposeFabricCanvas() {
+  if (fabricCanvas) void fabricCanvas.dispose()
+  fabricCanvas = undefined
+  activeShape = undefined
+  history.value = []
+  historyIndex.value = -1
+}
+
+function selectTool(tool: ScreenshotAnnotationTool) {
+  activeTool.value = tool
+  if (
+    preferences.value?.rememberLastTool &&
+    preferences.value.lastAnnotationTool !== tool
+  ) {
+    void saveLastAnnotationTool(tool)
+  }
+}
+
+async function saveLastAnnotationTool(tool: ScreenshotAnnotationTool) {
+  const view = session.value
+  if (!view) return
+  try {
+    const snapshot = await window.desktopWorkspace.app.updateSettings({
+      screenshotPreferences: {
+        ...view.preferences,
+        lastAnnotationTool: tool,
+      },
+    })
+    session.value = {
+      ...view,
+      preferences: snapshot.settings.screenshotPreferences,
+    }
+  } catch {
+    // 工具选择本身继续生效，记忆失败不会中断当前截图。
+  }
+}
+
+function configureFabricTool(tool: ScreenshotAnnotationTool) {
+  if (!fabricCanvas) return
+  fabricCanvas.isDrawingMode = tool === 'pen'
+  fabricCanvas.selection = tool === 'select'
+  fabricCanvas.forEachObject((object) => {
+    object.selectable = tool === 'select'
+    object.evented = tool === 'select'
+  })
+  if (tool === 'pen') {
+    const brush = new PencilBrush(fabricCanvas)
+    brush.color = annotationColor.value
+    brush.width = preferences.value?.annotationStrokeWidth ?? 3
+    fabricCanvas.freeDrawingBrush = brush
+  }
+  fabricCanvas.discardActiveObject()
+  fabricCanvas.requestRenderAll()
+}
+
+function handleFabricMouseDown(options: { e: TPointerEvent }) {
+  if (!fabricCanvas || activeTool.value === 'select' || activeTool.value === 'pen') return
+  const pointer = fabricCanvas.getScenePoint(options.e)
+  shapeStart = { x: pointer.x, y: pointer.y }
+
+  if (activeTool.value === 'text') {
+    const text = new IText('输入文字', {
+      left: pointer.x,
+      top: pointer.y,
+      fill: annotationColor.value,
+      fontSize: preferences.value?.annotationFontSize ?? 24,
+      fontFamily: "'Microsoft YaHei UI', 'PingFang SC', sans-serif",
+    }) as ScreenshotFabricObject
+    text.screenshotTool = 'text'
+    fabricCanvas.add(text)
+    fabricCanvas.setActiveObject(text)
+    text.enterEditing()
+    text.selectAll()
+    recordHistory()
+    return
+  }
+
+  if (activeTool.value === 'serial') {
+    addSerialMarker(pointer.x, pointer.y)
+    return
+  }
+
+  isDrawingShape.value = true
+  activeShape = createShape(activeTool.value, pointer.x, pointer.y)
+  if (activeShape) fabricCanvas.add(activeShape)
+}
+
+function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
+  const common = {
+    left: x,
+    top: y,
+    stroke: annotationColor.value,
+    strokeWidth: preferences.value?.annotationStrokeWidth ?? 3,
+    fill: 'transparent',
+    selectable: false,
+    evented: false,
+  }
+  let object: ScreenshotFabricObject | undefined
+  if (tool === 'rectangle' || tool === 'mosaic') {
+    object = new Rect({
+      ...common,
+      width: 1,
+      height: 1,
+      fill: tool === 'mosaic' ? 'rgba(71, 85, 105, 0.78)' : 'transparent',
+      strokeDashArray: tool === 'mosaic' ? [5, 4] : undefined,
+    }) as ScreenshotFabricObject
+  } else if (tool === 'circle') {
+    object = new Ellipse({ ...common, rx: 1, ry: 1 }) as ScreenshotFabricObject
+  } else if (tool === 'line' || tool === 'arrow') {
+    object = new Line([x, y, x, y], common) as ScreenshotFabricObject
+  }
+  if (object) object.screenshotTool = tool
+  return object
+}
+
+function handleFabricMouseMove(options: { e: TPointerEvent }) {
+  if (!fabricCanvas || !activeShape || !isDrawingShape.value) return
+  const pointer = fabricCanvas.getScenePoint(options.e)
+  const event = options.e as MouseEvent
+  let width = pointer.x - shapeStart.x
+  let height = pointer.y - shapeStart.y
+  if (event.shiftKey && activeTool.value === 'circle') {
+    const size = Math.max(Math.abs(width), Math.abs(height))
+    width = Math.sign(width || 1) * size
+    height = Math.sign(height || 1) * size
+  }
+
+  if (activeShape instanceof Rect) {
+    activeShape.set({
+      left: Math.min(shapeStart.x, shapeStart.x + width),
+      top: Math.min(shapeStart.y, shapeStart.y + height),
+      width: Math.abs(width),
+      height: Math.abs(height),
+    })
+  } else if (activeShape instanceof Ellipse) {
+    activeShape.set({
+      left: Math.min(shapeStart.x, shapeStart.x + width),
+      top: Math.min(shapeStart.y, shapeStart.y + height),
+      rx: Math.abs(width) / 2,
+      ry: Math.abs(height) / 2,
+    })
+  } else if (activeShape instanceof Line) {
+    let endX = pointer.x
+    let endY = pointer.y
+    if (event.shiftKey) {
+      const angle = Math.atan2(pointer.y - shapeStart.y, pointer.x - shapeStart.x)
+      const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4)
+      const distance = Math.hypot(pointer.x - shapeStart.x, pointer.y - shapeStart.y)
+      endX = shapeStart.x + Math.cos(snappedAngle) * distance
+      endY = shapeStart.y + Math.sin(snappedAngle) * distance
+    }
+    activeShape.set({ x2: endX, y2: endY })
+  }
+  activeShape.setCoords()
+  fabricCanvas.requestRenderAll()
+}
+
+function handleFabricMouseUp() {
+  if (!fabricCanvas || !activeShape || !isDrawingShape.value) return
+  const completedShape = activeShape
+  isDrawingShape.value = false
+  activeShape = undefined
+
+  if (activeTool.value === 'arrow' && completedShape instanceof Line) {
+    const x2 = completedShape.x2 ?? shapeStart.x
+    const y2 = completedShape.y2 ?? shapeStart.y
+    const angle = (Math.atan2(y2 - shapeStart.y, x2 - shapeStart.x) * 180) / Math.PI + 90
+    const head = new Triangle({
+      left: x2,
+      top: y2,
+      width: 14,
+      height: 18,
+      originX: 'center',
+      originY: 'center',
+      angle,
+      fill: annotationColor.value,
+    })
+    fabricCanvas.remove(completedShape)
+    const group = new Group([completedShape, head], {
+      selectable: false,
+      evented: false,
+    }) as ScreenshotFabricObject
+    group.screenshotTool = 'arrow'
+    fabricCanvas.add(group)
+  } else {
+    completedShape.selectable = false
+    completedShape.evented = false
+  }
+  recordHistory()
+  fabricCanvas.requestRenderAll()
+}
+
+function addSerialMarker(x: number, y: number) {
+  if (!fabricCanvas) return
+  const value = serialNumber.value
+  const circle = new Circle({
+    radius: 15,
+    originX: 'center',
+    originY: 'center',
+    fill: annotationColor.value,
+  })
+  const text = new FabricText(String(value), {
+    originX: 'center',
+    originY: 'center',
+    fill: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
+  })
+  const group = new Group([circle, text], {
+    left: x,
+    top: y,
+    originX: 'center',
+    originY: 'center',
+    selectable: false,
+    evented: false,
+  }) as ScreenshotFabricObject
+  group.screenshotTool = 'serial'
+  group.serialNumber = value
+  fabricCanvas.add(group)
+  serialNumber.value += 1
+  recordHistory()
+}
+
+function updateAnnotationColor(color: string) {
+  annotationColor.value = color
+  if (fabricCanvas?.freeDrawingBrush) fabricCanvas.freeDrawingBrush.color = color
+  const activeObject = fabricCanvas?.getActiveObject() as ScreenshotFabricObject | undefined
+  if (!activeObject) return
+  if (activeObject instanceof Group) {
+    activeObject.getObjects().forEach((object) => {
+      if (object instanceof FabricText) return
+      object.set({ stroke: color, fill: object.fill === 'transparent' ? 'transparent' : color })
+    })
+  } else {
+    activeObject.set({
+      stroke: color,
+      fill: activeObject instanceof FabricText ? color : activeObject.fill,
+    })
+  }
+  fabricCanvas?.requestRenderAll()
+  recordHistory()
+}
+
+function recordHistory() {
+  if (!fabricCanvas || isRestoringHistory || isDrawingShape.value) return
+  const snapshot = JSON.stringify(fabricCanvas.toJSON())
+  if (history.value[historyIndex.value] === snapshot) return
+  history.value = history.value.slice(0, historyIndex.value + 1)
+  history.value.push(snapshot)
+  if (history.value.length > 40) history.value.shift()
+  historyIndex.value = history.value.length - 1
+}
+
+async function restoreHistory(index: number) {
+  if (!fabricCanvas || !history.value[index]) return
+  isRestoringHistory = true
+  try {
+    await fabricCanvas.loadFromJSON(history.value[index])
+    historyIndex.value = index
+    configureFabricTool(activeTool.value)
+    fabricCanvas.requestRenderAll()
+  } catch {
+    statusMessage.value = '无法恢复标注历史，请继续编辑或重新选择截图区域。'
+  } finally {
+    isRestoringHistory = false
+  }
+}
+
+function undo() {
+  if (historyIndex.value > 0) void restoreHistory(historyIndex.value - 1)
+}
+
+function redo() {
+  if (historyIndex.value + 1 < history.value.length) {
+    void restoreHistory(historyIndex.value + 1)
+  }
+}
+
+async function composeOutputCanvas() {
+  const value = selection.value
+  const image = sourceImage.value
+  const view = session.value
+  if (!value || !image || !view) throw new Error('截图区域尚未准备好。')
+  const output = document.createElement('canvas')
+  if (longScreenshotCanvas.value) {
+    output.width = longScreenshotCanvas.value.width
+    output.height = longScreenshotCanvas.value.height
+    output.getContext('2d')?.drawImage(longScreenshotCanvas.value, 0, 0)
+  } else {
+    const scaleX = image.naturalWidth / window.innerWidth
+    const scaleY = image.naturalHeight / window.innerHeight
+    output.width = Math.max(1, Math.round(value.width * scaleX))
+    output.height = Math.max(1, Math.round(value.height * scaleY))
+    output.getContext('2d')?.drawImage(
+      image,
+      value.x * scaleX,
+      value.y * scaleY,
+      output.width,
+      output.height,
+      0,
+      0,
+      output.width,
+      output.height,
+    )
+  }
+
+  if (fabricCanvas && fabricCanvas.getObjects().length) {
+    const annotationCanvas = fabricCanvas.toCanvasElement(1)
+    output.getContext('2d')?.drawImage(
+      annotationCanvas,
+      0,
+      0,
+      annotationCanvas.width,
+      annotationCanvas.height,
+      0,
+      0,
+      output.width,
+      output.height,
+    )
+  }
+  return output
+}
+
+async function outputScreenshot(action: ScreenshotOutputAction) {
+  if (!selection.value || isBusy.value) return
+  isBusy.value = true
+  statusMessage.value = action === 'save' ? '正在保存截图…' : '正在处理截图…'
+  try {
+    const output = await composeOutputCanvas()
+    const format = preferences.value?.saveFormat ?? 'png'
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      output.toBlob(
+        (value) => (value ? resolve(value) : reject(new Error('截图编码失败。'))),
+        format === 'jpeg' ? 'image/jpeg' : 'image/png',
+        format === 'jpeg' ? (preferences.value?.jpegQuality ?? 90) / 100 : undefined,
+      )
+    })
+    const result = await window.desktopWorkspace.screenshot.finish({
+      sessionId,
+      action,
+      format,
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+    })
+    if (result.status !== 'success') {
+      statusMessage.value = result.message
+      isBusy.value = false
+    }
+  } catch {
+    statusMessage.value = '截图处理失败，请重新选择后再试。'
+    isBusy.value = false
+  }
+}
+
+async function startLongCapture() {
+  const value = selection.value
+  const view = session.value
+  if (!value || !view || isBusy.value) return
+  if (fabricCanvas?.getObjects().length) {
+    statusMessage.value = '长截图会重新生成画布，请先撤销或删除当前标注后再开始。'
+    return
+  }
+  isBusy.value = true
+  statusMessage.value = '正在采集长截图，请保持目标窗口内容稳定…'
+  const frameDataUrls: string[] = []
+  try {
+    const beginResult = await window.desktopWorkspace.screenshot.beginLongCapture({
+      sessionId,
+      displayId: view.displayId,
+      selection: value,
+    })
+    if (beginResult.status !== 'success') throw new Error(beginResult.message)
+
+    const delay =
+      preferences.value?.longCaptureSpeed === 'slow'
+        ? 1_100
+        : preferences.value?.longCaptureSpeed === 'fast'
+          ? 480
+          : 720
+    for (let index = 0; index < 20; index += 1) {
+      const frame = await window.desktopWorkspace.screenshot.captureLongFrame(sessionId)
+      const previousFrame = frameDataUrls[frameDataUrls.length - 1]
+      if (previousFrame === frame.dataUrl) break
+      frameDataUrls.push(frame.dataUrl)
+      const scrollResult = await window.desktopWorkspace.screenshot.scrollLongCapture(sessionId)
+      if (
+        scrollResult.status !== 'success' &&
+        preferences.value?.longCaptureMode !== 'manual'
+      ) {
+        throw new Error(scrollResult.message)
+      }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, scrollResult.status === 'success' ? delay : 1_500),
+      )
+    }
+
+    const stitched = await stitchLongScreenshotFrames(frameDataUrls)
+    longScreenshotCanvas.value = stitched.canvas
+    const availableWidth = window.innerWidth * 0.72
+    const availableHeight = window.innerHeight * 0.68
+    const previewScale = Math.min(
+      availableWidth / stitched.canvas.width,
+      availableHeight / stitched.canvas.height,
+    )
+    const previewWidth = Math.max(1, stitched.canvas.width * previewScale)
+    const previewHeight = Math.max(1, stitched.canvas.height * previewScale)
+    selection.value = {
+      width: previewWidth,
+      height: previewHeight,
+      x: (window.innerWidth - previewWidth) / 2,
+      y: Math.max(28, (window.innerHeight - previewHeight) / 2 - 28),
+    }
+    await window.desktopWorkspace.screenshot.restoreLongCapture(sessionId)
+    disposeFabricCanvas()
+    await nextTick()
+    initializeFabricCanvas()
+    drawBackground()
+    statusMessage.value = `长截图已拼接 ${stitched.usedFrameCount} 帧，可继续标注或输出。`
+  } catch (error) {
+    await window.desktopWorkspace.screenshot.restoreLongCapture(sessionId).catch(() => undefined)
+    statusMessage.value = error instanceof Error ? error.message : '长截图失败，请稍后重试。'
+  } finally {
+    isBusy.value = false
+  }
+}
+
+async function cancelScreenshot() {
+  if (!sessionId) return
+  await window.desktopWorkspace.screenshot.cancel(sessionId).catch(() => undefined)
+}
+
+function handleKeyboard(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    void cancelScreenshot()
+    return
+  }
+  const activeObject = fabricCanvas?.getActiveObject()
+  const isEditingText = activeObject instanceof IText && activeObject.isEditing
+  if (event.key === 'Enter' && !isEditingText) {
+    event.preventDefault()
+    void outputScreenshot('copy')
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    if (event.shiftKey) redo()
+    else undo()
+    return
+  }
+  if ((event.key === 'Delete' || event.key === 'Backspace') && activeObject && !isEditingText) {
+    fabricCanvas?.remove(activeObject)
+    fabricCanvas?.discardActiveObject()
+    fabricCanvas?.requestRenderAll()
+    recordHistory()
+  }
+}
+
+async function initialize() {
+  if (!sessionId) {
+    statusMessage.value = '截图会话无效。'
+    return
+  }
+  try {
+    const view = await window.desktopWorkspace.screenshot.getSession(sessionId)
+    session.value = view
+    annotationColor.value = view.preferences.annotationColor
+    activeTool.value = view.preferences.rememberLastTool
+      ? view.preferences.lastAnnotationTool
+      : 'select'
+    sourceImage.value = await loadScreenshotImage(view.imageDataUrl)
+    drawBackground()
+  } catch {
+    statusMessage.value = '截图画面加载失败，请重新开始。'
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeyboard, true)
+  window.addEventListener('resize', drawBackground)
+  void initialize()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeyboard, true)
+  window.removeEventListener('resize', drawBackground)
+  disposeFabricCanvas()
+  longScreenshotCanvas.value = undefined
+  sourceImage.value = undefined
+})
+</script>
+
+<style scoped lang="scss">
+.screenshot-overlay {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  background: transparent;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.screenshot-overlay.busy {
+  cursor: wait;
+}
+
+.background-canvas {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+}
+
+.selection-frame {
+  position: absolute;
+  z-index: 3;
+  border: 2px dashed #2f7df4;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 60%);
+  pointer-events: none;
+}
+
+.selection-size {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: -2px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  color: #fff;
+  background: #2f7df4;
+  box-shadow: 0 6px 18px rgb(37 99 235 / 32%);
+  font: 600 14px/1.2 Consolas, monospace;
+  white-space: nowrap;
+}
+
+.selection-size.below {
+  top: 8px;
+  bottom: auto;
+}
+
+.selection-move-strip {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  right: 18px;
+  left: 18px;
+  height: 14px;
+  cursor: move;
+  pointer-events: auto;
+}
+
+.selection-handle {
+  position: absolute;
+  z-index: 4;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 2px solid #2f7df4;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 20%);
+  pointer-events: auto;
+}
+
+.handle-nw { top: -7px; left: -7px; cursor: nwse-resize; }
+.handle-n { top: -7px; left: 50%; cursor: ns-resize; transform: translateX(-50%); }
+.handle-ne { top: -7px; right: -7px; cursor: nesw-resize; }
+.handle-e { top: 50%; right: -7px; cursor: ew-resize; transform: translateY(-50%); }
+.handle-se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.handle-s { bottom: -7px; left: 50%; cursor: ns-resize; transform: translateX(-50%); }
+.handle-sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.handle-w { top: 50%; left: -7px; cursor: ew-resize; transform: translateY(-50%); }
+
+.fabric-host {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  cursor: crosshair;
+}
+
+.fabric-host :deep(.canvas-container) {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.magnifier-canvas {
+  position: absolute;
+  z-index: 8;
+  width: 136px;
+  height: 158px;
+  border: 1px solid rgb(255 255 255 / 80%);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgb(15 23 42 / 32%);
+  pointer-events: none;
+}
+
+.toolbar-positioner {
+  position: absolute;
+  z-index: 10;
+  overflow-x: auto;
+  padding: 2px;
+  scrollbar-width: none;
+}
+
+.toolbar-positioner::-webkit-scrollbar {
+  display: none;
+}
+
+.toolbar-positioner.above :deep(.color-panel) {
+  top: calc(100% + 14px);
+  bottom: auto;
+}
+
+.status-message {
+  position: absolute;
+  z-index: 12;
+  top: 20px;
+  left: 50%;
+  display: flex;
+  max-width: min(620px, calc(100vw - 32px));
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px;
+  border: 1px solid rgb(255 255 255 / 52%);
+  border-radius: 999px;
+  color: #fff;
+  background: rgb(15 23 42 / 78%);
+  box-shadow: 0 10px 32px rgb(15 23 42 / 28%);
+  backdrop-filter: blur(14px);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+.status-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgb(255 255 255 / 35%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: screenshot-spin 0.8s linear infinite;
+}
+
+@keyframes screenshot-spin {
+  to { transform: rotate(360deg); }
+}
+</style>

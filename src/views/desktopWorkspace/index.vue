@@ -26,6 +26,7 @@
         @change-view="handleViewChange"
         @change-category="handleCategoryChange"
         @manage-categories="handleOpenCategoryManager"
+        @start-screenshot="handleStartScreenshot"
         @create="handleCreate"
       />
       <SettingsPanel v-if="activeView === 'settings'" ref="settingsPanel" />
@@ -108,6 +109,7 @@ import {
   ref,
   type CSSProperties,
 } from 'vue'
+import { message } from 'antdv-next'
 import type { ApplicationMenuAction } from '@shared/ipc'
 import type { Category, ItemDetail, ItemQuery, ItemSummary, UpdateItemInput } from '@shared/items'
 import type { ReminderAgendaEntry } from '@shared/reminders'
@@ -355,6 +357,11 @@ async function handleApplicationMenuAction(action: ApplicationMenuAction) {
 
 async function handleOpenCategoryManager() {
   await window.desktopWorkspace.windows.openCategoryManager()
+}
+
+async function handleStartScreenshot() {
+  const result = await window.desktopWorkspace.screenshot.start()
+  if (result.status !== 'success') message.error(result.message)
 }
 
 function handleCategoriesChanged(categories: Category[]) {

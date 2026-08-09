@@ -1,0 +1,282 @@
+<template>
+  <div class="screenshot-toolbar" role="toolbar" aria-label="截图标注工具栏">
+    <button
+      v-for="item in tools"
+      :key="item.id"
+      type="button"
+      class="tool-button"
+      :class="{ active: tool === item.id }"
+      :title="item.label"
+      :aria-label="item.label"
+      @click="emit('selectTool', item.id)"
+    >
+      <span aria-hidden="true">{{ item.icon }}</span>
+    </button>
+
+    <span class="toolbar-divider" />
+    <div class="color-control">
+      <button
+        type="button"
+        class="tool-button color-button"
+        title="标注颜色"
+        aria-label="标注颜色"
+        @click="isColorPanelOpen = !isColorPanelOpen"
+      >
+        <span class="color-swatch" :style="{ background: color }" />
+      </button>
+      <div v-if="isColorPanelOpen" class="color-panel" @pointerdown.stop>
+        <button
+          v-for="preset in colorPresets"
+          :key="preset"
+          type="button"
+          class="preset-color"
+          :class="{ active: preset.toLowerCase() === color.toLowerCase() }"
+          :style="{ background: preset }"
+          :aria-label="`选择颜色 ${preset}`"
+          @click="selectColor(preset)"
+        />
+        <label class="custom-color">
+          自定义
+          <input type="color" :value="color" @input="handleCustomColor" />
+        </label>
+      </div>
+    </div>
+
+    <button type="button" class="tool-button" title="撤销" aria-label="撤销" @click="emit('undo')">
+      ↶
+    </button>
+    <button type="button" class="tool-button" title="重做" aria-label="重做" @click="emit('redo')">
+      ↷
+    </button>
+    <button
+      type="button"
+      class="tool-button"
+      title="长截图"
+      aria-label="长截图"
+      :disabled="busy"
+      @click="emit('longCapture')"
+    >
+      ⇣
+    </button>
+    <button
+      type="button"
+      class="tool-button"
+      title="固定在屏幕"
+      aria-label="固定在屏幕"
+      :disabled="busy"
+      @click="emit('output', 'pin')"
+    >
+      ♧
+    </button>
+    <button
+      type="button"
+      class="tool-button"
+      title="复制"
+      aria-label="复制"
+      :disabled="busy"
+      @click="emit('output', 'copy')"
+    >
+      ⧉
+    </button>
+    <button
+      type="button"
+      class="tool-button"
+      title="保存"
+      aria-label="保存"
+      :disabled="busy"
+      @click="emit('output', 'save')"
+    >
+      ▣
+    </button>
+    <button
+      type="button"
+      class="tool-button confirm-button"
+      title="确认截图（Enter）"
+      aria-label="确认截图"
+      :disabled="busy"
+      @click="emit('output', 'copy')"
+    >
+      ✓
+    </button>
+    <button
+      type="button"
+      class="tool-button"
+      title="取消（Esc）"
+      aria-label="取消截图"
+      @click="emit('cancel')"
+    >
+      ×
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+/** 截图悬浮工具栏，只负责工具选择和动作分发。 */
+import { ref } from 'vue'
+import type { ScreenshotOutputAction } from '@shared/screenshot'
+import type { ScreenshotAnnotationTool } from './types'
+
+defineProps<{
+  tool: ScreenshotAnnotationTool
+  color: string
+  busy: boolean
+}>()
+
+const emit = defineEmits<{
+  selectTool: [tool: ScreenshotAnnotationTool]
+  updateColor: [color: string]
+  undo: []
+  redo: []
+  longCapture: []
+  output: [action: ScreenshotOutputAction]
+  cancel: []
+}>()
+
+const isColorPanelOpen = ref(false)
+const colorPresets = [
+  '#ef4444',
+  '#f97316',
+  '#facc15',
+  '#22c55e',
+  '#2563eb',
+  '#9333ea',
+  '#111827',
+  '#ffffff',
+]
+const tools: { id: ScreenshotAnnotationTool; label: string; icon: string }[] = [
+  { id: 'select', label: '选择与移动', icon: '⌖' },
+  { id: 'rectangle', label: '矩形', icon: '□' },
+  { id: 'circle', label: '圆形', icon: '○' },
+  { id: 'arrow', label: '箭头', icon: '↗' },
+  { id: 'line', label: '直线', icon: '╱' },
+  { id: 'pen', label: '画笔', icon: '✎' },
+  { id: 'text', label: '文字', icon: 'T' },
+  { id: 'mosaic', label: '马赛克遮挡', icon: '▦' },
+  { id: 'serial', label: '序号标记', icon: '①' },
+]
+
+function selectColor(color: string) {
+  emit('updateColor', color)
+  isColorPanelOpen.value = false
+}
+
+function handleCustomColor(event: Event) {
+  emit('updateColor', (event.target as HTMLInputElement).value)
+}
+</script>
+
+<style scoped lang="scss">
+.screenshot-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid rgb(255 255 255 / 68%);
+  border-radius: 15px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 14px 40px rgb(15 23 42 / 28%);
+  backdrop-filter: blur(18px);
+  user-select: none;
+}
+
+.tool-button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  color: #111827;
+  background: transparent;
+  cursor: pointer;
+  font: 600 21px/1 system-ui, sans-serif;
+}
+
+.tool-button:hover,
+.tool-button.active {
+  color: #2563eb;
+  background: #e8f1ff;
+}
+
+.tool-button:disabled {
+  cursor: wait;
+  opacity: 0.45;
+}
+
+.confirm-button {
+  color: #fff;
+  background: #2563eb;
+}
+
+.confirm-button:hover {
+  color: #fff;
+  background: #1d4ed8;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: #dbe2ec;
+}
+
+.color-control {
+  position: relative;
+}
+
+.color-swatch {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 25%);
+}
+
+.color-panel {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  display: grid;
+  width: 196px;
+  grid-template-columns: repeat(4, 30px);
+  justify-content: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 13px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
+  transform: translateX(-50%);
+}
+
+.preset-color {
+  width: 28px;
+  height: 28px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 20%);
+  cursor: pointer;
+}
+
+.preset-color.active {
+  box-shadow: 0 0 0 3px #93c5fd;
+}
+
+.custom-color {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  color: #475569;
+  font-size: 13px;
+}
+
+.custom-color input {
+  width: 52px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+</style>

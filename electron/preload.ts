@@ -149,6 +149,25 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     updateState: (itemId, input) =>
       ipcRenderer.invoke(IPC_CHANNELS.stickyStateUpdate, itemId, input),
   },
+  screenshot: {
+    start: () => ipcRenderer.invoke(IPC_CHANNELS.screenshotStart),
+    getSession: (sessionId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotSessionGet, sessionId),
+    finish: (input) => ipcRenderer.invoke(IPC_CHANNELS.screenshotFinish, input),
+    cancel: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotCancel, sessionId),
+    beginLongCapture: (input) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotLongBegin, input),
+    captureLongFrame: (sessionId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotLongFrame, sessionId),
+    scrollLongCapture: (sessionId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotLongScroll, sessionId),
+    restoreLongCapture: (sessionId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotLongRestore, sessionId),
+    getPin: (pinId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotPinGet, pinId),
+    closePin: (pinId) => ipcRenderer.invoke(IPC_CHANNELS.screenshotPinClose, pinId),
+    setPinOpacity: (pinId, opacity) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotPinOpacity, pinId, opacity),
+  },
   windows: {
     control: (action: WindowControlAction) =>
       ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),

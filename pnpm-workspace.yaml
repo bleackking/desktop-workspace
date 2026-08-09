@@ -1,6 +1,8 @@
 allowBuilds:
   '@parcel/watcher': true
   better-sqlite3: true
+  # Fabric.js 仅在渲染进程使用浏览器 Canvas，不执行可选的 Node 原生画布构建。
+  canvas: false
   electron-winstaller: true
 
 overrides:

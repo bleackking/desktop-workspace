@@ -71,6 +71,15 @@
       </div>
     </section>
     <Button
+      class="screenshot-button"
+      type="text"
+      :auto-insert-space="false"
+      @click="emit('startScreenshot')"
+    >
+      <ScissorOutlined />
+      <span>截图</span>
+    </Button>
+    <Button
       class="settings-button"
       :class="{ active: activeView === 'settings' }"
       type="text"
@@ -97,6 +106,7 @@ import {
   DeleteFilled,
   DeleteOutlined,
   PlusOutlined,
+  ScissorOutlined,
   SettingOutlined,
   StarFilled,
   StarOutlined,
@@ -124,6 +134,7 @@ const emit = defineEmits<{
   changeView: [view: WorkspaceView]
   changeCategory: [categoryId: string]
   manageCategories: []
+  startScreenshot: []
   create: []
 }>()
 
@@ -304,6 +315,7 @@ onBeforeUnmount(() => {
 
 .navigation-item,
 .category-item,
+.screenshot-button,
 .settings-button {
   --ant-btn-border-width: 1px;
   --ant-btn-border-color: transparent;
@@ -326,6 +338,9 @@ onBeforeUnmount(() => {
 .category-item:hover,
 .category-item:active,
 .category-item:focus-visible,
+.screenshot-button:hover,
+.screenshot-button:active,
+.screenshot-button:focus-visible,
 .settings-button:hover,
 .settings-button:active,
 .settings-button:focus-visible {
@@ -366,6 +381,7 @@ onBeforeUnmount(() => {
 }
 
 .category-item:hover,
+.screenshot-button:hover,
 .settings-button:hover,
 .category-item.active,
 .settings-button.active {
@@ -478,6 +494,7 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 
+.screenshot-button,
 .settings-button {
   flex: 0 0 44px;
   justify-content: flex-start;
@@ -488,6 +505,10 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.screenshot-button {
+  margin-top: 8px;
 }
 
 .settings-button.active {
@@ -517,6 +538,7 @@ onBeforeUnmount(() => {
     font-size: 14px;
   }
 
+  .screenshot-button,
   .settings-button {
     padding: 0 12px;
     font-size: 14px;

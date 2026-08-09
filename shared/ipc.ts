@@ -38,6 +38,16 @@ import type {
   QuickCaptureDraft,
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
+import type {
+  LongScreenshotFrame,
+  LongScreenshotInput,
+  LongScreenshotStepResult,
+  PinnedScreenshotView,
+  ScreenshotOutputInput,
+  ScreenshotOutputResult,
+  ScreenshotSessionView,
+  ScreenshotStartResult,
+} from '@shared/screenshot'
 import type { StickyWindowState, UpdateStickyWindowInput } from '@shared/stickyWindows'
 import type { ThemeBackgroundData, ThemeBackgroundOperationResult } from '@shared/theme'
 
@@ -84,6 +94,17 @@ export const IPC_CHANNELS = {
   stickyClose: 'window:sticky:close',
   stickyStateGet: 'sticky:state:get',
   stickyStateUpdate: 'sticky:state:update',
+  screenshotStart: 'screenshot:start',
+  screenshotSessionGet: 'screenshot:session:get',
+  screenshotFinish: 'screenshot:finish',
+  screenshotCancel: 'screenshot:cancel',
+  screenshotLongBegin: 'screenshot:long:begin',
+  screenshotLongFrame: 'screenshot:long:frame',
+  screenshotLongScroll: 'screenshot:long:scroll',
+  screenshotLongRestore: 'screenshot:long:restore',
+  screenshotPinGet: 'screenshot:pin:get',
+  screenshotPinClose: 'screenshot:pin:close',
+  screenshotPinOpacity: 'screenshot:pin:opacity',
   itemList: 'items:list',
   itemGet: 'items:get',
   itemCreate: 'items:create',
@@ -131,6 +152,7 @@ export interface ApplicationHealth {
   databasePath: string
   schemaVersion: number
   shortcutRegistered: boolean
+  screenshotShortcutRegistered: boolean
 }
 
 /** 当前系统允许应用使用的原生外观能力。 */
@@ -243,6 +265,19 @@ export interface DesktopWorkspaceApi {
   sticky: {
     getState: (itemId: string) => Promise<StickyWindowState>
     updateState: (itemId: string, input: UpdateStickyWindowInput) => Promise<StickyWindowState>
+  }
+  screenshot: {
+    start: () => Promise<ScreenshotStartResult>
+    getSession: (sessionId: string) => Promise<ScreenshotSessionView>
+    finish: (input: ScreenshotOutputInput) => Promise<ScreenshotOutputResult>
+    cancel: (sessionId: string) => Promise<void>
+    beginLongCapture: (input: LongScreenshotInput) => Promise<LongScreenshotStepResult>
+    captureLongFrame: (sessionId: string) => Promise<LongScreenshotFrame>
+    scrollLongCapture: (sessionId: string) => Promise<LongScreenshotStepResult>
+    restoreLongCapture: (sessionId: string) => Promise<void>
+    getPin: (pinId: string) => Promise<PinnedScreenshotView>
+    closePin: (pinId: string) => Promise<void>
+    setPinOpacity: (pinId: string, opacity: number) => Promise<void>
   }
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>

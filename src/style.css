@@ -17,6 +17,17 @@ html[data-window-mode='reminder-alert'] body #app {
   background: transparent;
 }
 
+/* 截图遮罩与贴图窗口由各自组件绘制，窗口根节点必须保持透明。 */
+html[data-window-mode='screenshot'],
+html[data-window-mode='screenshot'] body,
+html[data-window-mode='screenshot'] body #app,
+html[data-window-mode='screenshot-pin'],
+html[data-window-mode='screenshot-pin'] body,
+html[data-window-mode='screenshot-pin'] body #app {
+  overflow: hidden;
+  background: transparent;
+}
+
 /* 关闭组件库的波纹覆盖层，避免定制列表在点击时出现瞬态描边。 */
 .ant-wave {
   display: none !important;
