@@ -144,7 +144,6 @@ const colorPresets = [
   '#ffffff',
 ]
 const tools: { id: ScreenshotAnnotationTool; label: string; icon: string }[] = [
-  { id: 'select', label: '选择与移动', icon: '⌖' },
   { id: 'rectangle', label: '矩形', icon: '□' },
   { id: 'circle', label: '圆形', icon: '○' },
   { id: 'arrow', label: '箭头', icon: '↗' },

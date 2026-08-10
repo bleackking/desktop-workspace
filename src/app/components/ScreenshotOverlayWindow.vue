@@ -2,7 +2,10 @@
   <main
     ref="rootElement"
     class="screenshot-overlay"
-    :class="{ busy: isBusy }"
+    :class="{
+      busy: isBusy,
+      moving: interaction?.type === 'move',
+    }"
     @pointerdown="handleSelectionPointerDown"
     @pointermove="handleRootPointerMove"
     @pointerup="handleSelectionPointerUp"
@@ -15,15 +18,17 @@
       v-if="hoveredRecognitionTarget && !selection"
       class="recognition-frame"
       :style="recognitionStyle"
-    />
+    >
+      <span
+        v-for="handle in resizeHandles"
+        :key="`recognition-${handle}`"
+        class="selection-handle recognition-handle"
+        :class="`handle-${handle}`"
+        aria-hidden="true"
+      />
+    </div>
 
     <div v-if="selection" class="selection-frame" :style="selectionStyle">
-      <div
-        v-if="!longScreenshotCanvas"
-        class="selection-move-strip"
-        title="拖动选区"
-        @pointerdown.stop="startMoveSelection"
-      />
       <span
         v-if="preferences?.showSelectionSize"
         class="selection-size"
@@ -47,19 +52,120 @@
       v-show="selection"
       ref="fabricHost"
       class="fabric-host"
+      :class="{
+        movable: activeTool === 'select' && !longScreenshotCanvas,
+        'text-editing': activeTool === 'text',
+      }"
       :style="selectionStyle"
-      @pointerdown.stop
+      @pointerdown.capture="handleFabricHostPointerDown"
     >
       <canvas ref="fabricCanvasElement" />
+      <div
+        v-for="annotation in nativeTextAnnotations"
+        :key="annotation.id"
+        class="native-text-annotation"
+        :class="{ editable: activeTool === 'text' }"
+        :style="resolveNativeTextBoxStyle(annotation)"
+        role="button"
+        tabindex="-1"
+        :aria-label="`重新编辑文字：${annotation.text}`"
+        @pointerdown.stop
+        @click.stop="editNativeTextAnnotation(annotation)"
+      >
+        <textarea
+          class="native-text-input native-text-annotation-input"
+          :value="annotation.text"
+          :style="resolveNativeTextFormatStyle(annotation.format)"
+          aria-hidden="true"
+          tabindex="-1"
+          readonly
+          wrap="off"
+        />
+      </div>
+      <div
+        v-if="nativeTextEditor"
+        class="native-text-editor"
+        :class="{ moving: nativeTextTransform?.type === 'move' }"
+        :style="nativeTextEditorStyle"
+        @pointerdown.stop
+      >
+        <textarea
+          ref="nativeTextInput"
+          class="native-text-input"
+          :value="nativeTextEditor.text"
+          :style="nativeTextInputStyle"
+          aria-label="输入截图文字"
+          wrap="off"
+          @input="handleNativeTextInput"
+        />
+        <span
+          v-for="edge in nativeTextMoveEdges"
+          :key="edge"
+          class="native-text-drag-edge"
+          :class="`native-text-drag-edge-${edge}`"
+          aria-hidden="true"
+          @pointerdown="startNativeTextMove"
+          @pointermove="updateNativeTextTransform"
+          @pointerup="finishNativeTextTransform"
+          @pointercancel="finishNativeTextTransform"
+        />
+        <button
+          type="button"
+          class="native-text-control close-control"
+          title="删除文字"
+          aria-label="删除文字"
+          @click="closeNativeTextEditor"
+        >
+          ×
+        </button>
+        <button
+          type="button"
+          class="native-text-control rotate-control"
+          title="旋转文字"
+          aria-label="旋转文字"
+          @pointerdown="startNativeTextTransform('rotate', $event)"
+          @pointermove="updateNativeTextTransform"
+          @pointerup="finishNativeTextTransform"
+          @pointercancel="finishNativeTextTransform"
+        >
+          ↻
+        </button>
+        <button
+          v-for="handle in nativeTextScaleHandles"
+          :key="handle"
+          type="button"
+          class="native-text-control scale-control"
+          :class="`scale-control-${handle}`"
+          title="缩放文字"
+          :aria-label="`从 ${handle} 控制点缩放文字`"
+          @pointerdown="startNativeTextTransform('scale', $event)"
+          @pointermove="updateNativeTextTransform"
+          @pointerup="finishNativeTextTransform"
+          @pointercancel="finishNativeTextTransform"
+        />
+      </div>
     </div>
 
-    <canvas
+    <div
       v-show="isMagnifierVisible"
-      ref="magnifierCanvas"
-      class="magnifier-canvas"
+      class="magnifier"
       :style="magnifierStyle"
       aria-hidden="true"
-    />
+    >
+      <canvas ref="magnifierCanvas" class="magnifier-preview" />
+      <div v-if="magnifierSample" class="magnifier-info">
+        <span>({{ magnifierSample.x }}, {{ magnifierSample.y }})</span>
+        <span class="magnifier-rgb-row">
+          <span
+            class="magnifier-color-swatch"
+            :style="{ background: magnifierSample.color }"
+          />
+          <span>{{ magnifierSample.rgbText }}</span>
+        </span>
+        <span>{{ magnifierSample.color }}</span>
+        <span>按 C 复制颜色值</span>
+      </div>
+    </div>
 
     <div
       v-if="isToolbarVisible"
@@ -81,6 +187,11 @@
         @output="outputScreenshot"
         @cancel="cancelScreenshot"
       />
+      <ScreenshotTextToolbar
+        v-if="activeTool === 'text'"
+        :format="textFormatting"
+        @update="updateTextFormatting"
+      />
     </div>
 
     <div v-if="statusMessage" class="status-message" role="status">
@@ -98,6 +209,7 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  shallowRef,
   watch,
   type CSSProperties,
 } from 'vue'
@@ -118,7 +230,11 @@ import {
   stitchLongScreenshotFrames,
 } from '@/utils/screenshotLongStitch'
 import ScreenshotToolbar from './screenshot/ScreenshotToolbar.vue'
-import type { ScreenshotAnnotationTool } from './screenshot/types'
+import ScreenshotTextToolbar from './screenshot/ScreenshotTextToolbar.vue'
+import type {
+  ScreenshotAnnotationTool,
+  ScreenshotTextFormatting,
+} from './screenshot/types'
 
 type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 type SelectionInteraction = 'create' | 'move' | 'resize'
@@ -132,6 +248,60 @@ interface InteractionState {
   recognitionTarget?: ScreenshotRecognitionTarget
 }
 
+interface MagnifierSample {
+  x: number
+  y: number
+  color: string
+  rgbText: string
+}
+
+interface NativeTextEditorState {
+  x: number
+  y: number
+  width: number
+  height: number
+  scale: number
+  rotation: number
+  text: string
+}
+
+interface NativeTextAnnotationState extends NativeTextEditorState {
+  id: number
+  format: ScreenshotTextFormatting
+}
+
+interface ScreenshotHistorySnapshot {
+  fabric: ReturnType<FabricCanvas['toJSON']>
+  textAnnotations: NativeTextAnnotationState[]
+  nextTextAnnotationId: number
+}
+
+interface NativeTextPointerTransformState {
+  type: 'scale' | 'rotate'
+  startX: number
+  startY: number
+  startScale: number
+  startRotation: number
+  originX: number
+  originY: number
+}
+
+interface NativeTextMoveState {
+  type: 'move'
+  startX: number
+  startY: number
+  startEditorX: number
+  startEditorY: number
+  hostWidth: number
+  hostHeight: number
+  moved: boolean
+}
+
+type NativeTextTransformState = NativeTextPointerTransformState | NativeTextMoveState
+
+type NativeTextScaleHandle = 'nw' | 'sw' | 'se'
+type NativeTextMoveEdge = 'top' | 'right' | 'bottom' | 'left'
+
 type ScreenshotFabricObject = FabricObject & {
   screenshotTool?: ScreenshotAnnotationTool
   serialNumber?: number
@@ -144,8 +314,10 @@ const sessionId = new URLSearchParams(window.location.search).get('sessionId') ?
 const rootElement = ref<HTMLElement>()
 const backgroundCanvas = ref<HTMLCanvasElement>()
 const magnifierCanvas = ref<HTMLCanvasElement>()
+const magnifierSample = ref<MagnifierSample>()
 const fabricHost = ref<HTMLElement>()
 const fabricCanvasElement = ref<HTMLCanvasElement>()
+const nativeTextInput = ref<HTMLTextAreaElement>()
 const toolbarPositioner = ref<HTMLElement>()
 const session = ref<ScreenshotSessionView>()
 const preferences = computed(() => session.value?.preferences)
@@ -159,6 +331,21 @@ const sourceImage = ref<HTMLImageElement>()
 const longScreenshotCanvas = ref<HTMLCanvasElement>()
 const activeTool = ref<ScreenshotAnnotationTool>('select')
 const annotationColor = ref('#ef4444')
+const textFormatting = ref<ScreenshotTextFormatting>({
+  bold: false,
+  italic: false,
+  outline: false,
+  fontFamily: 'Microsoft YaHei UI, PingFang SC, sans-serif',
+  fontSize: 24,
+  color: '#ef4444',
+})
+const activeTextEditor = shallowRef<IText>()
+const nativeTextEditor = ref<NativeTextEditorState>()
+const nativeTextTransform = ref<NativeTextTransformState>()
+const nativeTextAnnotations = ref<NativeTextAnnotationState[]>([])
+let nativeTextSourceObject: IText | undefined
+let nativeTextSourceAnnotation: NativeTextAnnotationState | undefined
+let nextNativeTextAnnotationId = 1
 const isBusy = ref(false)
 const statusMessage = ref('')
 const isDrawingShape = ref(false)
@@ -168,9 +355,50 @@ const historyIndex = ref(-1)
 const toolbarSize = ref({ width: 650, height: 46 })
 const viewportSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const resizeHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+const nativeTextScaleHandles: NativeTextScaleHandle[] = ['nw', 'sw', 'se']
+const nativeTextMoveEdges: NativeTextMoveEdge[] = ['top', 'right', 'bottom', 'left']
 const MAGNIFIER_WIDTH = 184
 const MAGNIFIER_HEIGHT = 218
 const MAGNIFIER_PREVIEW_HEIGHT = 126
+// 输入框的边框与内边距总和，用于在 DOM 文字和 Fabric 文字之间保持位置一致。
+const NATIVE_TEXT_INSET_X = 6
+const NATIVE_TEXT_INSET_Y = 4
+// Fabric 对完全空的 IText 不绘制稳定光标，使用不可见空格撑起首次输入区域。
+const TEXT_EDITOR_SENTINEL = '\u00a0'
+
+const nativeTextEditorStyle = computed<CSSProperties>(() => {
+  const editor = nativeTextEditor.value
+  if (!editor) return {}
+  return resolveNativeTextBoxStyle(editor)
+})
+
+function resolveNativeTextBoxStyle(editor: NativeTextEditorState): CSSProperties {
+  return {
+    left: `${editor.x}px`,
+    top: `${editor.y}px`,
+    width: `${editor.width}px`,
+    height: `${editor.height}px`,
+    transform: `rotate(${editor.rotation}deg) scale(${editor.scale})`,
+  }
+}
+
+const nativeTextInputStyle = computed<CSSProperties>(() => {
+  return resolveNativeTextFormatStyle(textFormatting.value)
+})
+
+function resolveNativeTextFormatStyle(format: ScreenshotTextFormatting): CSSProperties {
+  return {
+    color: format.color,
+    caretColor: format.color,
+    fontFamily: format.fontFamily,
+    fontSize: `${format.fontSize}px`,
+    fontWeight: format.bold ? '700' : '400',
+    fontStyle: format.italic ? 'italic' : 'normal',
+    WebkitTextStroke: format.outline
+      ? `${Math.max(1, format.fontSize / 18)}px ${resolveTextOutlineColor(format.color)}`
+      : '0 transparent',
+  }
+}
 
 let fabricCanvas: FabricCanvas | undefined
 let fabricRuntime: FabricRuntime | undefined
@@ -317,6 +545,7 @@ const isMagnifierVisible = computed(
     Boolean(preferences.value?.magnifierEnabled) &&
     !isBusy.value &&
     !longScreenshotCanvas.value &&
+    activeTool.value !== 'text' &&
     pointerPosition.value.x >= 0,
 )
 
@@ -392,7 +621,7 @@ function isSameRectangle(left: ScreenshotRectangle, right: ScreenshotRectangle) 
 function handleSelectionPointerDown(event: PointerEvent) {
   if (event.button !== 0 || isBusy.value || longScreenshotCanvas.value) return
   const target = event.target as HTMLElement
-  if (target.closest('.screenshot-toolbar, .fabric-host, .selection-handle, .selection-move-strip')) {
+  if (target.closest('.screenshot-toolbar, .fabric-host, .selection-handle')) {
     return
   }
   event.preventDefault()
@@ -498,7 +727,15 @@ function updateRecognitionTarget(clientX: number, clientY: number) {
 }
 
 function startMoveSelection(event: PointerEvent) {
-  if (event.button !== 0 || !selection.value) return
+  if (
+    event.button !== 0 ||
+    !selection.value ||
+    isBusy.value ||
+    longScreenshotCanvas.value
+  ) {
+    return
+  }
+  event.preventDefault()
   rootElement.value?.setPointerCapture(event.pointerId)
   interaction.value = {
     type: 'move',
@@ -506,6 +743,255 @@ function startMoveSelection(event: PointerEvent) {
     startY: event.clientY,
     initial: { ...selection.value },
   }
+}
+
+function handleFabricHostPointerDown(event: PointerEvent) {
+  const target = event.target as HTMLElement
+  if (target.closest('.native-text-editor, .native-text-annotation')) return
+  if (activeTool.value === 'select') {
+    event.stopPropagation()
+    startMoveSelection(event)
+    return
+  }
+  if (activeTool.value !== 'text') return
+  // 已有文字交给 Fabric 重新打开，空白区域直接创建输入框，避免画布抢走焦点。
+  const existingText = fabricCanvas?.findTarget(event)
+  if (existingText) return
+  event.preventDefault()
+  event.stopPropagation()
+  startNativeTextEditor(event)
+}
+
+function startNativeTextEditor(event: { clientX: number; clientY: number }) {
+  const host = fabricHost.value
+  if (!host) return
+  if (nativeTextEditor.value) commitNativeTextEditor()
+  nativeTextSourceObject = undefined
+  nativeTextSourceAnnotation = undefined
+  const bounds = host.getBoundingClientRect()
+  nativeTextEditor.value = {
+    x: clamp(event.clientX - bounds.left, 0, Math.max(0, bounds.width - 48)),
+    y: clamp(event.clientY - bounds.top, 0, Math.max(0, bounds.height - 38)),
+    width: 48,
+    height: Math.max(38, textFormatting.value.fontSize * 1.5),
+    scale: 1,
+    rotation: 0,
+    text: '',
+  }
+  focusNativeTextInput()
+}
+
+function focusNativeTextInput() {
+  void nextTick(() => {
+    window.requestAnimationFrame(() => {
+      const input = nativeTextInput.value
+      if (!input) return
+      input.focus({ preventScroll: true })
+      const caretPosition = input.value.length
+      input.setSelectionRange(caretPosition, caretPosition)
+    })
+  })
+}
+
+function handleNativeTextInput(event: Event) {
+  const editor = nativeTextEditor.value
+  if (!editor) return
+  editor.text = (event.target as HTMLTextAreaElement).value
+  resizeNativeTextInput()
+}
+
+function resolveNativeTextContentPosition(editor: NativeTextEditorState) {
+  const radians = (editor.rotation * Math.PI) / 180
+  const offsetX = (NATIVE_TEXT_INSET_X - editor.width / 2) * editor.scale
+  const offsetY = (NATIVE_TEXT_INSET_Y - editor.height / 2) * editor.scale
+  return {
+    x:
+      editor.x +
+      editor.width / 2 +
+      offsetX * Math.cos(radians) -
+      offsetY * Math.sin(radians),
+    y:
+      editor.y +
+      editor.height / 2 +
+      offsetX * Math.sin(radians) +
+      offsetY * Math.cos(radians),
+  }
+}
+
+function alignNativeTextContentPosition(
+  editor: NativeTextEditorState,
+  contentX: number,
+  contentY: number,
+) {
+  const radians = (editor.rotation * Math.PI) / 180
+  const offsetX = (NATIVE_TEXT_INSET_X - editor.width / 2) * editor.scale
+  const offsetY = (NATIVE_TEXT_INSET_Y - editor.height / 2) * editor.scale
+  const rotatedOffsetX = offsetX * Math.cos(radians) - offsetY * Math.sin(radians)
+  const rotatedOffsetY = offsetX * Math.sin(radians) + offsetY * Math.cos(radians)
+  editor.x = contentX - rotatedOffsetX - editor.width / 2
+  editor.y = contentY - rotatedOffsetY - editor.height / 2
+}
+
+function resizeNativeTextInput(preserveTextPosition = false) {
+  void nextTick(() => {
+    const input = nativeTextInput.value
+    const editor = nativeTextEditor.value
+    if (!input || !editor) return
+    const contentPosition = preserveTextPosition
+      ? resolveNativeTextContentPosition(editor)
+      : undefined
+    // 先移除当前外框尺寸的影响，再读取由真实文字内容撑起的滚动尺寸。
+    input.style.width = '1px'
+    input.style.height = '1px'
+    const contentWidth = input.scrollWidth + 2
+    const contentHeight = input.scrollHeight + 2
+    input.style.width = ''
+    input.style.height = ''
+    editor.width = clamp(contentWidth, 48, 620)
+    editor.height = clamp(contentHeight, 38, 360)
+    if (contentPosition) {
+      alignNativeTextContentPosition(editor, contentPosition.x, contentPosition.y)
+    }
+  })
+}
+
+function closeNativeTextEditor() {
+  const sourceObject = nativeTextSourceObject
+  const sourceAnnotation = nativeTextSourceAnnotation
+  nativeTextEditor.value = undefined
+  nativeTextTransform.value = undefined
+  nativeTextSourceObject = undefined
+  nativeTextSourceAnnotation = undefined
+  if (sourceObject || sourceAnnotation) {
+    recordHistory()
+    fabricCanvas?.requestRenderAll()
+  }
+}
+
+function commitNativeTextEditor() {
+  const editor = nativeTextEditor.value
+  if (!editor) return
+  const sourceObject = nativeTextSourceObject
+  const sourceAnnotation = nativeTextSourceAnnotation
+  nativeTextEditor.value = undefined
+  nativeTextTransform.value = undefined
+  nativeTextSourceObject = undefined
+  nativeTextSourceAnnotation = undefined
+  if (!editor.text) {
+    if (sourceObject || sourceAnnotation) {
+      recordHistory()
+      fabricCanvas?.requestRenderAll()
+    }
+    return
+  }
+  nativeTextAnnotations.value.push({
+    ...editor,
+    id: sourceAnnotation?.id ?? nextNativeTextAnnotationId++,
+    format: { ...textFormatting.value },
+  })
+  recordHistory()
+  if (sourceObject) fabricCanvas?.requestRenderAll()
+}
+
+function startNativeTextTransform(
+  type: NativeTextPointerTransformState['type'],
+  event: PointerEvent,
+) {
+  const editor = nativeTextEditor.value
+  const host = fabricHost.value
+  if (!editor || !host) return
+  event.preventDefault()
+  event.stopPropagation()
+  const control = event.currentTarget as HTMLElement
+  control.setPointerCapture(event.pointerId)
+  const hostBounds = host.getBoundingClientRect()
+  // 缩放和旋转统一围绕文字框中心，避免旋转时文字位置产生偏移。
+  const originX = hostBounds.left + editor.x + editor.width / 2
+  const originY = hostBounds.top + editor.y + editor.height / 2
+  nativeTextTransform.value = {
+    type,
+    startX: event.clientX,
+    startY: event.clientY,
+    startScale: editor.scale,
+    startRotation: editor.rotation,
+    originX,
+    originY,
+  }
+}
+
+function startNativeTextMove(event: PointerEvent) {
+  const editor = nativeTextEditor.value
+  const host = fabricHost.value
+  if (event.button !== 0 || !editor || !host) return
+  event.preventDefault()
+  event.stopPropagation()
+  const edge = event.currentTarget as HTMLElement
+  edge.setPointerCapture(event.pointerId)
+  const hostBounds = host.getBoundingClientRect()
+  nativeTextTransform.value = {
+    type: 'move',
+    startX: event.clientX,
+    startY: event.clientY,
+    startEditorX: editor.x,
+    startEditorY: editor.y,
+    hostWidth: hostBounds.width,
+    hostHeight: hostBounds.height,
+    moved: false,
+  }
+}
+
+function updateNativeTextTransform(event: PointerEvent) {
+  const editor = nativeTextEditor.value
+  const transform = nativeTextTransform.value
+  if (!editor || !transform) return
+  if (transform.type === 'move') {
+    const deltaX = event.clientX - transform.startX
+    const deltaY = event.clientY - transform.startY
+    if (!transform.moved && Math.hypot(deltaX, deltaY) < 4) return
+    transform.moved = true
+    event.preventDefault()
+    editor.x = clamp(
+      transform.startEditorX + deltaX,
+      0,
+      Math.max(0, transform.hostWidth - editor.width),
+    )
+    editor.y = clamp(
+      transform.startEditorY + deltaY,
+      0,
+      Math.max(0, transform.hostHeight - editor.height),
+    )
+    return
+  }
+  event.preventDefault()
+  if (transform.type === 'scale') {
+    const startDistance = Math.max(
+      1,
+      Math.hypot(transform.startX - transform.originX, transform.startY - transform.originY),
+    )
+    const currentDistance = Math.hypot(
+      event.clientX - transform.originX,
+      event.clientY - transform.originY,
+    )
+    editor.scale = clamp(transform.startScale * (currentDistance / startDistance), 0.5, 4)
+    return
+  }
+  const startAngle = Math.atan2(
+    transform.startY - transform.originY,
+    transform.startX - transform.originX,
+  )
+  const currentAngle = Math.atan2(
+    event.clientY - transform.originY,
+    event.clientX - transform.originX,
+  )
+  editor.rotation = transform.startRotation + ((currentAngle - startAngle) * 180) / Math.PI
+}
+
+function finishNativeTextTransform(event: PointerEvent) {
+  const control = event.currentTarget as HTMLElement
+  if (control.hasPointerCapture(event.pointerId)) {
+    control.releasePointerCapture(event.pointerId)
+  }
+  nativeTextTransform.value = undefined
 }
 
 function startResizeSelection(handle: ResizeHandle, event: PointerEvent) {
@@ -633,20 +1119,29 @@ function updateMagnifier(clientX: number, clientY: number) {
   if (!canvas || !image || !preferences.value?.magnifierEnabled || longScreenshotCanvas.value) return
   const pixelRatio = window.devicePixelRatio || 1
   const width = MAGNIFIER_WIDTH
-  const height = MAGNIFIER_HEIGHT
   const previewHeight = MAGNIFIER_PREVIEW_HEIGHT
   canvas.width = Math.round(width * pixelRatio)
-  canvas.height = Math.round(height * pixelRatio)
+  canvas.height = Math.round(previewHeight * pixelRatio)
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return
-  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+  context.setTransform(
+    canvas.width / width,
+    0,
+    0,
+    canvas.height / previewHeight,
+    0,
+    0,
+  )
   context.imageSmoothingEnabled = false
-  context.clearRect(0, 0, width, height)
+  context.clearRect(0, 0, width, previewHeight)
   context.fillStyle = '#202020'
-  context.fillRect(0, 0, width, height)
+  context.fillRect(0, 0, width, previewHeight)
 
   const sampledPixel = sampleSourcePixel(clientX, clientY)
-  if (!sampledPixel) return
+  if (!sampledPixel) {
+    magnifierSample.value = undefined
+    return
+  }
   const sourceX = sampledPixel.x
   const sourceY = sampledPixel.y
   const sampleColumns = 13
@@ -676,28 +1171,12 @@ function updateMagnifier(clientX: number, clientY: number) {
   const red = Number.parseInt(sampledPixel.color.slice(1, 3), 16)
   const green = Number.parseInt(sampledPixel.color.slice(3, 5), 16)
   const blue = Number.parseInt(sampledPixel.color.slice(5, 7), 16)
-  context.imageSmoothingEnabled = true
-  context.fillStyle = 'rgba(28, 28, 28, 0.97)'
-  context.fillRect(0, previewHeight, width, height - previewHeight)
-  context.fillStyle = '#ffffff'
-  context.textAlign = 'center'
-  context.font = '14px Consolas, monospace'
-  context.fillText(`(${sourceX}, ${sourceY})`, width / 2, previewHeight + 17)
-
-  const rgbText = `${red}, ${green}, ${blue}`
-  const swatchSize = 14
-  const rgbRowWidth = swatchSize + 8 + context.measureText(rgbText).width
-  const rgbRowLeft = (width - rgbRowWidth) / 2
-  context.fillStyle = sampledPixel.color
-  context.fillRect(rgbRowLeft, previewHeight + 25, swatchSize, swatchSize)
-  context.strokeStyle = 'rgba(255, 255, 255, 0.8)'
-  context.strokeRect(rgbRowLeft + 0.5, previewHeight + 25.5, swatchSize - 1, swatchSize - 1)
-  context.fillStyle = '#ffffff'
-  context.textAlign = 'left'
-  context.fillText(rgbText, rgbRowLeft + swatchSize + 8, previewHeight + 37)
-  context.textAlign = 'center'
-  context.fillText(sampledPixel.color, width / 2, previewHeight + 57)
-  context.fillText('按 C 复制颜色值', width / 2, previewHeight + 78)
+  magnifierSample.value = {
+    x: sourceX,
+    y: sourceY,
+    color: sampledPixel.color,
+    rgbText: `${red}, ${green}, ${blue}`,
+  }
 }
 
 function sampleSourcePixel(clientX: number, clientY: number) {
@@ -736,8 +1215,9 @@ async function initializeFabricCanvas() {
     const runtime = await loadFabricRuntime()
     if (!selection.value || !fabricCanvasElement.value || fabricCanvas) return
     fabricCanvas = new runtime.Canvas(fabricCanvasElement.value, {
-      selection: true,
+      selection: false,
       preserveObjectStacking: true,
+      enableRetinaScaling: true,
       backgroundColor: 'transparent',
     })
   } catch {
@@ -772,17 +1252,31 @@ function disposeFabricCanvas() {
   if (fabricCanvas) void fabricCanvas.dispose()
   fabricCanvas = undefined
   activeShape = undefined
+  activeTextEditor.value = undefined
+  nativeTextEditor.value = undefined
+  nativeTextTransform.value = undefined
+  nativeTextAnnotations.value = []
+  nativeTextSourceObject = undefined
+  nativeTextSourceAnnotation = undefined
+  nextNativeTextAnnotationId = 1
   history.value = []
   historyIndex.value = -1
 }
 
 function selectTool(tool: ScreenshotAnnotationTool) {
-  activeTool.value = tool
+  const nextTool = tool !== 'select' && activeTool.value === tool ? 'select' : tool
+  if (nextTool !== 'text' && nativeTextEditor.value) commitNativeTextEditor()
+  if (nextTool !== 'text' && activeTextEditor.value) {
+    finishTextEditing(activeTextEditor.value)
+  }
+  activeTool.value = nextTool
+  if (nextTool === 'text') showTemporaryStatus('请在截图区域单击并输入文字')
   if (
+    nextTool !== 'select' &&
     preferences.value?.rememberLastTool &&
-    preferences.value.lastAnnotationTool !== tool
+    preferences.value.lastAnnotationTool !== nextTool
   ) {
-    void saveLastAnnotationTool(tool)
+    void saveLastAnnotationTool(nextTool)
   }
 }
 
@@ -809,10 +1303,23 @@ function configureFabricTool(tool: ScreenshotAnnotationTool) {
   const runtime = fabricRuntime
   if (!fabricCanvas || !runtime) return
   fabricCanvas.isDrawingMode = tool === 'pen'
-  fabricCanvas.selection = tool === 'select'
+  fabricCanvas.selection = false
+  fabricCanvas.defaultCursor =
+    tool === 'select' ? 'move' : tool === 'text' ? 'text' : 'crosshair'
+  fabricCanvas.hoverCursor = fabricCanvas.defaultCursor
+  fabricCanvas.freeDrawingCursor = tool === 'text' ? 'text' : 'crosshair'
+  const defaultCursor = fabricCanvas.defaultCursor
   fabricCanvas.forEachObject((object) => {
-    object.selectable = tool === 'select'
-    object.evented = tool === 'select'
+    const isEditableText =
+      tool === 'text' &&
+      object instanceof runtime.IText
+    if (object instanceof runtime.IText) {
+      object.objectCaching = false
+      object.dirty = true
+    }
+    object.selectable = false
+    object.evented = isEditableText
+    object.hoverCursor = isEditableText ? 'text' : defaultCursor
   })
   if (tool === 'pen') {
     const brush = new runtime.PencilBrush(fabricCanvas)
@@ -824,7 +1331,7 @@ function configureFabricTool(tool: ScreenshotAnnotationTool) {
   fabricCanvas.requestRenderAll()
 }
 
-function handleFabricMouseDown(options: { e: TPointerEvent }) {
+function handleFabricMouseDown(options: { e: TPointerEvent; target?: FabricObject }) {
   const runtime = fabricRuntime
   if (
     !fabricCanvas ||
@@ -838,19 +1345,12 @@ function handleFabricMouseDown(options: { e: TPointerEvent }) {
   shapeStart = { x: pointer.x, y: pointer.y }
 
   if (activeTool.value === 'text') {
-    const text = new runtime.IText('输入文字', {
-      left: pointer.x,
-      top: pointer.y,
-      fill: annotationColor.value,
-      fontSize: preferences.value?.annotationFontSize ?? 24,
-      fontFamily: "'Microsoft YaHei UI', 'PingFang SC', sans-serif",
-    }) as ScreenshotFabricObject
-    text.screenshotTool = 'text'
-    fabricCanvas.add(text)
-    fabricCanvas.setActiveObject(text)
-    text.enterEditing()
-    text.selectAll()
-    recordHistory()
+    const target = options.target
+    if (target instanceof runtime.IText) {
+      editCommittedTextObject(target)
+      return
+    }
+    startNativeTextEditor(options.e as PointerEvent)
     return
   }
 
@@ -862,6 +1362,175 @@ function handleFabricMouseDown(options: { e: TPointerEvent }) {
   isDrawingShape.value = true
   activeShape = createShape(activeTool.value, pointer.x, pointer.y)
   if (activeShape) fabricCanvas.add(activeShape)
+}
+
+function editNativeTextAnnotation(annotation: NativeTextAnnotationState) {
+  if (activeTool.value !== 'text') return
+  if (nativeTextEditor.value) commitNativeTextEditor()
+  const annotationIndex = nativeTextAnnotations.value.findIndex(
+    (item) => item.id === annotation.id,
+  )
+  if (annotationIndex < 0) return
+  nativeTextAnnotations.value.splice(annotationIndex, 1)
+  nativeTextSourceAnnotation = annotation
+  nativeTextSourceObject = undefined
+  textFormatting.value = { ...annotation.format }
+  annotationColor.value = annotation.format.color
+  nativeTextEditor.value = {
+    x: annotation.x,
+    y: annotation.y,
+    width: annotation.width,
+    height: annotation.height,
+    scale: annotation.scale,
+    rotation: annotation.rotation,
+    text: annotation.text,
+  }
+  focusNativeTextInput()
+}
+
+function editCommittedTextObject(text: IText) {
+  if (!fabricCanvas) return
+  if (nativeTextEditor.value) commitNativeTextEditor()
+  const contentPosition = text.getPointByOrigin('left', 'top')
+  const width = Math.max(48, (text.width ?? 0) + NATIVE_TEXT_INSET_X * 2)
+  const height = Math.max(38, (text.height ?? 0) + NATIVE_TEXT_INSET_Y * 2)
+  const fillColor = typeof text.fill === 'string' ? text.fill : textFormatting.value.color
+  const numericFontWeight = Number.parseInt(String(text.fontWeight), 10)
+  textFormatting.value = {
+    bold: text.fontWeight === 'bold' || numericFontWeight >= 600,
+    italic: text.fontStyle === 'italic',
+    outline: Boolean(text.stroke && text.strokeWidth),
+    fontFamily: text.fontFamily || textFormatting.value.fontFamily,
+    fontSize: text.fontSize || textFormatting.value.fontSize,
+    color: fillColor,
+  }
+  annotationColor.value = fillColor
+  nativeTextSourceObject = text
+  nativeTextSourceAnnotation = undefined
+  fabricCanvas.remove(text)
+  const editor: NativeTextEditorState = {
+    x: 0,
+    y: 0,
+    width,
+    height,
+    scale: text.scaleX || 1,
+    rotation: text.angle || 0,
+    text: text.text,
+  }
+  alignNativeTextContentPosition(editor, contentPosition.x, contentPosition.y)
+  nativeTextEditor.value = editor
+  fabricCanvas.discardActiveObject()
+  fabricCanvas.requestRenderAll()
+  resizeNativeTextInput(true)
+  focusNativeTextInput()
+}
+
+function configureTextEditor(text: IText, runtime: FabricRuntime) {
+  text.hasBorders = true
+  text.hasControls = true
+  text.evented = true
+  text.borderColor = '#2f7df4'
+  text.cornerColor = '#ffffff'
+  text.cornerStrokeColor = '#2f7df4'
+  text.cornerStyle = 'circle'
+  text.cornerSize = 11
+  text.transparentCorners = false
+  text.padding = 5
+  text.setControlsVisibility({ ml: false, mt: false, mr: false, mb: false })
+  text.controls.close = new runtime.Control({
+    x: 0.5,
+    y: -0.5,
+    offsetX: 18,
+    offsetY: -18,
+    sizeX: 18,
+    sizeY: 18,
+    cursorStyle: 'pointer',
+    mouseUpHandler: (_eventData, transform) => {
+      removeTextObject(transform.target as IText)
+      return true
+    },
+    render: (context, left, top) => {
+      context.save()
+      context.translate(left, top)
+      context.beginPath()
+      context.arc(0, 0, 9, 0, Math.PI * 2)
+      context.fillStyle = '#ef4444'
+      context.fill()
+      context.strokeStyle = '#ffffff'
+      context.lineWidth = 1.5
+      context.beginPath()
+      context.moveTo(-3, -3)
+      context.lineTo(3, 3)
+      context.moveTo(3, -3)
+      context.lineTo(-3, 3)
+      context.stroke()
+      context.restore()
+    },
+  })
+  text.setCoords()
+}
+
+function enterTextEditing(text: IText) {
+  text.enterEditing()
+  if (text.text === TEXT_EDITOR_SENTINEL) {
+    text.setSelectionStart(0)
+    text.setSelectionEnd(0)
+  }
+  text.hiddenTextarea?.focus()
+  text.setCoords()
+}
+
+function isTextEditorEmpty(text: IText) {
+  return text.text.replaceAll(TEXT_EDITOR_SENTINEL, '').length === 0
+}
+
+function removeTextObject(text: IText) {
+  text.exitEditing()
+  if (activeTextEditor.value === text) activeTextEditor.value = undefined
+  fabricCanvas?.remove(text)
+  fabricCanvas?.discardActiveObject()
+  fabricCanvas?.requestRenderAll()
+  recordHistory()
+}
+
+function resolveTextOutlineColor(color: string) {
+  const red = Number.parseInt(color.slice(1, 3), 16)
+  const green = Number.parseInt(color.slice(3, 5), 16)
+  const blue = Number.parseInt(color.slice(5, 7), 16)
+  const luminance = red * 0.299 + green * 0.587 + blue * 0.114
+  return luminance > 160 ? '#111827' : '#ffffff'
+}
+
+function applyTextFormatting(text: IText) {
+  const format = textFormatting.value
+  text.set({
+    fill: format.color,
+    fontFamily: format.fontFamily,
+    fontSize: format.fontSize,
+    fontWeight: format.bold ? '700' : '400',
+    fontStyle: format.italic ? 'italic' : 'normal',
+    stroke: format.outline ? resolveTextOutlineColor(format.color) : null,
+    strokeWidth: format.outline ? Math.max(1, format.fontSize / 18) : 0,
+    paintFirst: 'stroke',
+    strokeLineJoin: 'round',
+  })
+  text.setCoords()
+}
+
+function updateTextFormatting(patch: Partial<ScreenshotTextFormatting>) {
+  textFormatting.value = { ...textFormatting.value, ...patch }
+  annotationColor.value = textFormatting.value.color
+  if (nativeTextEditor.value) {
+    resizeNativeTextInput(true)
+    return
+  }
+  const text = activeTextEditor.value
+  if (!text) return
+  applyTextFormatting(text)
+  fabricCanvas?.setActiveObject(text)
+  enterTextEditing(text)
+  fabricCanvas?.requestRenderAll()
+  if (text.text) recordHistory()
 }
 
 function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
@@ -923,22 +1592,26 @@ function createArrowPoints(
   const perpendicularY = directionX
   const headLength = Math.min(clamp(strokeWidth * 6, 20, 32), distance * 0.45)
   const headHalfWidth = Math.min(clamp(strokeWidth * 3, 9, 16), distance * 0.25)
-  const shaftHalfWidth = Math.min(
-    clamp(strokeWidth / 2, 1, 6),
+  const tailHalfWidth = Math.min(
+    clamp(strokeWidth * 0.35, 0.75, 2.5),
+    headHalfWidth * 0.2,
+  )
+  const shaftEndHalfWidth = Math.min(
+    clamp(strokeWidth * 1.15, 3, 8),
     headHalfWidth * 0.55,
   )
   const headBaseX = endX - directionX * headLength
   const headBaseY = endY - directionY * headLength
 
-  // 箭杆与箭头使用同一个封闭轮廓，确保拖动和输出时始终呈现完整箭头。
+  // 箭杆从起点向箭头端逐渐加粗，并与箭头组成同一个连续的封闭轮廓。
   return [
     {
-      x: startX + perpendicularX * shaftHalfWidth,
-      y: startY + perpendicularY * shaftHalfWidth,
+      x: startX + perpendicularX * tailHalfWidth,
+      y: startY + perpendicularY * tailHalfWidth,
     },
     {
-      x: headBaseX + perpendicularX * shaftHalfWidth,
-      y: headBaseY + perpendicularY * shaftHalfWidth,
+      x: headBaseX + perpendicularX * shaftEndHalfWidth,
+      y: headBaseY + perpendicularY * shaftEndHalfWidth,
     },
     {
       x: headBaseX + perpendicularX * headHalfWidth,
@@ -950,12 +1623,12 @@ function createArrowPoints(
       y: headBaseY - perpendicularY * headHalfWidth,
     },
     {
-      x: headBaseX - perpendicularX * shaftHalfWidth,
-      y: headBaseY - perpendicularY * shaftHalfWidth,
+      x: headBaseX - perpendicularX * shaftEndHalfWidth,
+      y: headBaseY - perpendicularY * shaftEndHalfWidth,
     },
     {
-      x: startX - perpendicularX * shaftHalfWidth,
-      y: startY - perpendicularY * shaftHalfWidth,
+      x: startX - perpendicularX * tailHalfWidth,
+      y: startY - perpendicularY * tailHalfWidth,
     },
   ]
 }
@@ -1079,6 +1752,10 @@ function addSerialMarker(x: number, y: number) {
 
 function updateAnnotationColor(color: string) {
   annotationColor.value = color
+  if (activeTool.value === 'text' && activeTextEditor.value) {
+    updateTextFormatting({ color })
+    return
+  }
   if (fabricCanvas?.freeDrawingBrush) fabricCanvas.freeDrawingBrush.color = color
   const activeObject = fabricCanvas?.getActiveObject() as ScreenshotFabricObject | undefined
   const runtime = fabricRuntime
@@ -1103,7 +1780,11 @@ function updateAnnotationColor(color: string) {
 
 function recordHistory() {
   if (!fabricCanvas || isRestoringHistory || isDrawingShape.value) return
-  const snapshot = JSON.stringify(fabricCanvas.toJSON())
+  const snapshot = JSON.stringify({
+    fabric: fabricCanvas.toJSON(),
+    textAnnotations: nativeTextAnnotations.value,
+    nextTextAnnotationId: nextNativeTextAnnotationId,
+  } satisfies ScreenshotHistorySnapshot)
   if (history.value[historyIndex.value] === snapshot) return
   history.value = history.value.slice(0, historyIndex.value + 1)
   history.value.push(snapshot)
@@ -1115,7 +1796,22 @@ async function restoreHistory(index: number) {
   if (!fabricCanvas || !history.value[index]) return
   isRestoringHistory = true
   try {
-    await fabricCanvas.loadFromJSON(history.value[index])
+    const parsedSnapshot = JSON.parse(history.value[index]) as ScreenshotHistorySnapshot
+    const isCombinedSnapshot =
+      parsedSnapshot &&
+      typeof parsedSnapshot === 'object' &&
+      'fabric' in parsedSnapshot &&
+      Array.isArray(parsedSnapshot.textAnnotations)
+    const fabricSnapshot = (
+      isCombinedSnapshot ? parsedSnapshot.fabric : parsedSnapshot
+    ) as ReturnType<FabricCanvas['toJSON']>
+    await fabricCanvas.loadFromJSON(fabricSnapshot)
+    nativeTextAnnotations.value = isCombinedSnapshot
+      ? parsedSnapshot.textAnnotations
+      : []
+    nextNativeTextAnnotationId = isCombinedSnapshot
+      ? parsedSnapshot.nextTextAnnotationId
+      : 1
     historyIndex.value = index
     configureFabricTool(activeTool.value)
     fabricCanvas.requestRenderAll()
@@ -1134,6 +1830,46 @@ function redo() {
   if (historyIndex.value + 1 < history.value.length) {
     void restoreHistory(historyIndex.value + 1)
   }
+}
+
+function drawNativeTextAnnotations(
+  context: CanvasRenderingContext2D,
+  scaleX: number,
+  scaleY: number,
+) {
+  nativeTextAnnotations.value.forEach((annotation) => {
+    const format = annotation.format
+    const centerX = annotation.x + annotation.width / 2
+    const centerY = annotation.y + annotation.height / 2
+    context.save()
+    context.scale(scaleX, scaleY)
+    context.translate(centerX, centerY)
+    context.rotate((annotation.rotation * Math.PI) / 180)
+    context.scale(annotation.scale, annotation.scale)
+    context.font = [
+      format.italic ? 'italic' : 'normal',
+      format.bold ? '700' : '400',
+      `${format.fontSize}px`,
+      format.fontFamily,
+    ].join(' ')
+    context.textAlign = 'left'
+    context.textBaseline = 'top'
+    context.fillStyle = format.color
+    context.lineJoin = 'round'
+    if (format.outline) {
+      context.strokeStyle = resolveTextOutlineColor(format.color)
+      context.lineWidth = Math.max(1, format.fontSize / 18) * 2
+    }
+    const left = NATIVE_TEXT_INSET_X - annotation.width / 2
+    const top = NATIVE_TEXT_INSET_Y - annotation.height / 2
+    const lineHeight = format.fontSize * 1.25
+    annotation.text.split('\n').forEach((line, lineIndex) => {
+      const lineTop = top + lineIndex * lineHeight
+      if (format.outline) context.strokeText(line, left, lineTop)
+      context.fillText(line, left, lineTop)
+    })
+    context.restore()
+  })
 }
 
 async function composeOutputCanvas() {
@@ -1178,11 +1914,20 @@ async function composeOutputCanvas() {
       output.height,
     )
   }
+  const outputContext = output.getContext('2d')
+  if (outputContext && nativeTextAnnotations.value.length) {
+    drawNativeTextAnnotations(
+      outputContext,
+      output.width / Math.max(1, value.width),
+      output.height / Math.max(1, value.height),
+    )
+  }
   return output
 }
 
 async function outputScreenshot(action: ScreenshotOutputAction) {
   if (!selection.value || isBusy.value) return
+  if (nativeTextEditor.value) commitNativeTextEditor()
   isBusy.value = true
   statusMessage.value = action === 'save' ? '正在保存截图…' : '正在处理截图…'
   try {
@@ -1332,23 +2077,7 @@ async function copyHoveredPixelColor() {
   }
 }
 
-function getFabricPixelStep(multiplier: number) {
-  const value = selection.value
-  const view = session.value
-  if (!value || !view) return { x: 0, y: 0 }
-  if (longScreenshotCanvas.value) {
-    return {
-      x: (value.width / longScreenshotCanvas.value.width) * multiplier,
-      y: (value.height / longScreenshotCanvas.value.height) * multiplier,
-    }
-  }
-  return {
-    x: (window.innerWidth / view.imageSize.width) * multiplier,
-    y: (window.innerHeight / view.imageSize.height) * multiplier,
-  }
-}
-
-function moveWithKeyboard(event: KeyboardEvent, activeObject?: FabricObject) {
+function moveWithKeyboard(event: KeyboardEvent) {
   if (!selection.value || event.ctrlKey || event.metaKey || event.altKey) return false
   const keyboardDirections: Partial<Record<string, { x: number; y: number }>> = {
     ArrowLeft: { x: -1, y: 0 },
@@ -1359,19 +2088,7 @@ function moveWithKeyboard(event: KeyboardEvent, activeObject?: FabricObject) {
   const direction = keyboardDirections[event.key]
   if (!direction) return false
   const multiplier = event.shiftKey ? 10 : 1
-  const step = getFabricPixelStep(multiplier)
   event.preventDefault()
-
-  if (activeObject) {
-    activeObject.set({
-      left: (activeObject.left ?? 0) + direction.x * step.x,
-      top: (activeObject.top ?? 0) + direction.y * step.y,
-    })
-    activeObject.setCoords()
-    fabricCanvas?.requestRenderAll()
-    recordHistory()
-    return true
-  }
 
   const view = session.value
   if (!view) return true
@@ -1394,13 +2111,32 @@ function moveWithKeyboard(event: KeyboardEvent, activeObject?: FabricObject) {
 }
 
 function finishTextEditing(activeObject: IText) {
+  const content = activeObject.text.replaceAll(TEXT_EDITOR_SENTINEL, '')
+  const hasContent = content.length > 0
+  activeObject.set({ text: content })
   activeObject.exitEditing()
+  activeObject.set({
+    selectable: false,
+    evented: false,
+    hasBorders: false,
+    hasControls: false,
+  })
+  if (activeTextEditor.value === activeObject) activeTextEditor.value = undefined
   fabricCanvas?.discardActiveObject()
+  if (!hasContent) fabricCanvas?.remove(activeObject)
   fabricCanvas?.requestRenderAll()
-  recordHistory()
+  if (hasContent) recordHistory()
 }
 
 function finishCurrentAnnotation() {
+  if (nativeTextEditor.value) {
+    commitNativeTextEditor()
+    return true
+  }
+  if (activeTextEditor.value) {
+    finishTextEditing(activeTextEditor.value)
+    return true
+  }
   const activeObject = fabricCanvas?.getActiveObject()
   const runtime = fabricRuntime
   if (runtime && activeObject instanceof runtime.IText && activeObject.isEditing) {
@@ -1468,6 +2204,19 @@ function handleContextMenu(event: MouseEvent) {
 }
 
 function handleKeyboard(event: KeyboardEvent) {
+  if (nativeTextEditor.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeNativeTextEditor()
+    } else if (
+      event.key === 'Enter' &&
+      (event.ctrlKey || event.metaKey)
+    ) {
+      event.preventDefault()
+      commitNativeTextEditor()
+    }
+    return
+  }
   const activeObject = fabricCanvas?.getActiveObject()
   const runtime = fabricRuntime
   const editingText =
@@ -1522,7 +2271,7 @@ function handleKeyboard(event: KeyboardEvent) {
     void copyHoveredPixelColor()
     return
   }
-  if (!isEditingText && moveWithKeyboard(event, activeObject)) return
+  if (!isEditingText && moveWithKeyboard(event)) return
   if ((event.key === 'Delete' || event.key === 'Backspace') && activeObject && !isEditingText) {
     fabricCanvas?.remove(activeObject)
     fabricCanvas?.discardActiveObject()
@@ -1540,6 +2289,11 @@ async function initialize() {
     const view = await window.desktopWorkspace.screenshot.getSession(sessionId)
     session.value = view
     annotationColor.value = view.preferences.annotationColor
+    textFormatting.value = {
+      ...textFormatting.value,
+      fontSize: view.preferences.annotationFontSize,
+      color: view.preferences.annotationColor,
+    }
     activeTool.value = view.preferences.rememberLastTool
       ? view.preferences.lastAnnotationTool
       : 'select'
@@ -1603,6 +2357,10 @@ onBeforeUnmount(() => {
   cursor: wait;
 }
 
+.screenshot-overlay.moving {
+  cursor: move;
+}
+
 .background-canvas {
   position: absolute;
   z-index: 0;
@@ -1614,11 +2372,9 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  border: 1px solid #3d9bff;
+  /* 候选框使用明确的蓝色实线，视觉上与锁定后的可调整选区保持一致。 */
+  border: 2px solid #2f7df4;
   background: transparent;
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 58%),
-    0 0 0 2px rgb(18 92 184 / 24%);
   pointer-events: none;
 }
 
@@ -1651,17 +2407,6 @@ onBeforeUnmount(() => {
   bottom: auto;
 }
 
-.selection-move-strip {
-  position: absolute;
-  z-index: 2;
-  top: -6px;
-  right: 18px;
-  left: 18px;
-  height: 14px;
-  cursor: move;
-  pointer-events: auto;
-}
-
 .selection-handle {
   position: absolute;
   z-index: 4;
@@ -1673,6 +2418,10 @@ onBeforeUnmount(() => {
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 20%);
   pointer-events: auto;
+}
+
+.recognition-handle {
+  pointer-events: none;
 }
 
 .handle-nw { top: -7px; left: -7px; cursor: nwse-resize; }
@@ -1691,21 +2440,244 @@ onBeforeUnmount(() => {
   cursor: crosshair;
 }
 
+.fabric-host.movable {
+  cursor: move;
+}
+
+.fabric-host.text-editing,
+.fabric-host.text-editing :deep(.upper-canvas) {
+  cursor: text !important;
+}
+
+.native-text-annotation {
+  position: absolute;
+  z-index: 5;
+  display: block;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  transform-origin: center center;
+  pointer-events: none;
+}
+
+.native-text-annotation.editable {
+  cursor: text;
+  pointer-events: auto;
+}
+
+.native-text-annotation.editable:hover {
+  outline: 1px dashed #2f7df4;
+}
+
+.native-text-annotation .native-text-annotation-input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.native-text-editor {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  transform-origin: center center;
+  pointer-events: auto;
+}
+
+.native-text-input {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 3px 5px;
+  border: 1px solid #2f7df4;
+  outline: 0;
+  background: transparent;
+  line-height: 1.25;
+  resize: none;
+  white-space: pre;
+}
+
+.native-text-editor.moving,
+.native-text-editor.moving .native-text-input {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.native-text-drag-edge {
+  position: absolute;
+  z-index: 3;
+  display: block;
+  cursor: move;
+  touch-action: none;
+}
+
+.native-text-drag-edge-top,
+.native-text-drag-edge-bottom {
+  right: 8px;
+  left: 8px;
+  height: 8px;
+}
+
+.native-text-drag-edge-top {
+  top: -4px;
+}
+
+.native-text-drag-edge-bottom {
+  bottom: -4px;
+}
+
+.native-text-drag-edge-right,
+.native-text-drag-edge-left {
+  top: 8px;
+  bottom: 8px;
+  width: 8px;
+}
+
+.native-text-drag-edge-right {
+  right: -4px;
+}
+
+.native-text-drag-edge-left {
+  left: -4px;
+}
+
+.native-text-control {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #2f7df4;
+  border-radius: 50%;
+  color: #2f7df4;
+  background: #fff;
+  cursor: pointer;
+  font: 700 14px/1 sans-serif;
+}
+
+.close-control {
+  top: -11px;
+  right: -11px;
+  border-color: #ef4444;
+  color: #fff;
+  background: #ef4444;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.rotate-control {
+  top: -30px;
+  left: 50%;
+  cursor: grab;
+  transform: translateX(-50%);
+}
+
+.scale-control {
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.native-text-editor:hover .scale-control,
+.native-text-editor:hover .close-control {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.scale-control::after {
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  content: '';
+}
+
+.scale-control-nw {
+  top: -10px;
+  left: -10px;
+  cursor: nwse-resize;
+}
+
+.scale-control-nw::after {
+  transform: rotate(180deg);
+}
+
+.scale-control-sw {
+  bottom: -10px;
+  left: -10px;
+  cursor: nesw-resize;
+}
+
+.scale-control-sw::after {
+  transform: rotate(90deg);
+}
+
+.scale-control-se {
+  right: -10px;
+  bottom: -10px;
+  cursor: nwse-resize;
+}
+
 .fabric-host :deep(.canvas-container) {
   width: 100% !important;
   height: 100% !important;
 }
 
-.magnifier-canvas {
+.magnifier {
   position: absolute;
   z-index: 11;
   width: 184px;
   height: 218px;
-  border: 1px solid rgb(255 255 255 / 88%);
-  border-radius: 0;
+  overflow: hidden;
   background: #202020;
-  box-shadow: 0 8px 22px rgb(0 0 0 / 38%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 88%),
+    0 8px 22px rgb(0 0 0 / 38%);
   pointer-events: none;
+}
+
+.magnifier-preview {
+  display: block;
+  width: 184px;
+  height: 126px;
+}
+
+.magnifier-info {
+  display: flex;
+  height: 92px;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgb(28 28 28 / 97%);
+  font: 400 14px/1.3 Consolas, 'Courier New', monospace;
+  text-rendering: geometricPrecision;
+}
+
+.magnifier-rgb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.magnifier-color-swatch {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid rgb(255 255 255 / 80%);
 }
 
 .toolbar-positioner {
