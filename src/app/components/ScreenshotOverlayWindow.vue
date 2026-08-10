@@ -2837,7 +2837,7 @@ onBeforeUnmount(() => {
   width: 184px;
   height: 218px;
   overflow: hidden;
-  background: #202020;
+  background: transparent;
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 88%),
     0 8px 22px rgb(0 0 0 / 38%);
@@ -2858,7 +2858,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: rgb(28 28 28 / 97%);
+  background: rgb(15 15 15 / 55%);
+  backdrop-filter: blur(4px);
   font: 400 14px/1.3 Consolas, 'Courier New', monospace;
   text-rendering: geometricPrecision;
 }

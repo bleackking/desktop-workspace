@@ -80,17 +80,7 @@
       :disabled="props.busy"
       @click="emit('output', 'pin')"
     >
-      ♧
-    </button>
-    <button
-      type="button"
-      class="tool-button"
-      title="复制"
-      aria-label="复制"
-      :disabled="props.busy"
-      @click="emit('output', 'copy')"
-    >
-      ⧉
+      <PushpinOutlined class="toolbar-action-icon" />
     </button>
     <button
       type="button"
@@ -100,7 +90,7 @@
       :disabled="props.busy"
       @click="emit('output', 'save')"
     >
-      ▣
+      <DownloadOutlined class="toolbar-action-icon" />
     </button>
     <button
       type="button"
@@ -127,6 +117,7 @@
 <script setup lang="ts">
 /** 截图悬浮工具栏，只负责工具选择和动作分发。 */
 import { computed, ref } from 'vue'
+import { DownloadOutlined, PushpinOutlined } from '@antdv-next/icons'
 import type { ScreenshotOutputAction } from '@shared/screenshot'
 import { SCREENSHOT_COLOR_PRESETS } from './options'
 import type { ScreenshotAnnotationTool, ScreenshotShapeTool } from './types'
@@ -191,7 +182,7 @@ function handleCustomColor(event: Event) {
   min-width: max-content;
   align-items: center;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 3px 7px;
   border: 1px solid rgb(255 255 255 / 68%);
   border-radius: 11px;
   background: rgb(255 255 255 / 94%);
@@ -203,8 +194,8 @@ function handleCustomColor(event: Event) {
 .shape-tool-glyph {
   position: relative;
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 
 .shape-tool-glyph i {
@@ -217,24 +208,24 @@ function handleCustomColor(event: Event) {
 .shape-tool-rectangle {
   top: 1px;
   left: 1px;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 .shape-tool-circle {
   right: 0;
   bottom: 0;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #fff;
 }
 
 .tool-button {
   display: grid;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
+  flex: 0 0 29px;
+  width: 29px;
+  height: 28px;
   place-items: center;
   padding: 0;
   border: 0;
@@ -242,7 +233,11 @@ function handleCustomColor(event: Event) {
   color: #111827;
   background: transparent;
   cursor: pointer;
-  font: 600 17px/1 system-ui, sans-serif;
+  font: 600 19px/1 system-ui, sans-serif;
+}
+
+.toolbar-action-icon {
+  font-size: 20px;
 }
 
 .tool-button:hover,
@@ -280,10 +275,10 @@ function handleCustomColor(event: Event) {
 }
 
 .color-swatch {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border: 2px solid #fff;
-  border-radius: 50%;
+  border-radius: 1px;
   box-shadow: 0 0 0 1px rgb(15 23 42 / 25%);
 }
 
