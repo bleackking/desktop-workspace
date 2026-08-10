@@ -73,6 +73,7 @@
 
 <script setup lang="ts">
 /** 文字标注专用格式栏，只负责收集格式并向截图编辑器分发。 */
+import { SCREENSHOT_COLOR_PRESETS } from './options'
 import type { ScreenshotTextFormatting } from './types'
 
 defineProps<{
@@ -92,16 +93,7 @@ const fontFamilies = [
   { label: 'Consolas', value: 'Consolas, monospace' },
 ]
 const fontSizes = [14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 64]
-const colorPresets = [
-  '#ef4444',
-  '#f97316',
-  '#facc15',
-  '#22c55e',
-  '#2563eb',
-  '#9333ea',
-  '#111827',
-  '#ffffff',
-]
+const colorPresets = SCREENSHOT_COLOR_PRESETS
 
 function update(patch: Partial<ScreenshotTextFormatting>) {
   emit('update', patch)

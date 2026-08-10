@@ -171,24 +171,46 @@
       v-if="isToolbarVisible"
       ref="toolbarPositioner"
       class="toolbar-positioner"
-      :class="{ 'panel-below': opensColorPanelBelow }"
+      :class="{
+        'panel-below': opensColorPanelBelow,
+        'has-config-toolbar': hasAnnotationConfigToolbar,
+      }"
       :style="toolbarStyle"
       @pointerdown.stop
     >
       <ScreenshotToolbar
         :tool="activeTool"
-        :color="annotationColor"
+        :color="activeAnnotationColor"
         :busy="isBusy"
+        :shape-tool="shapeFormatting.tool"
         @select-tool="selectTool"
-        @update-color="updateAnnotationColor"
+        @select-shape="selectShapeTool"
+        @update-color="updateActiveToolColor"
         @undo="undo"
         @redo="redo"
         @long-capture="startLongCapture"
         @output="outputScreenshot"
         @cancel="cancelScreenshot"
       />
+      <ScreenshotShapeToolbar
+        v-if="activeTool === 'rectangle' || activeTool === 'circle'"
+        :format="shapeFormatting"
+        @update="updateShapeFormatting"
+      />
+      <ScreenshotStrokeToolbar
+        v-else-if="activeTool === 'line'"
+        tool="line"
+        :format="lineFormatting"
+        @update="updateLineFormatting"
+      />
+      <ScreenshotStrokeToolbar
+        v-else-if="activeTool === 'pen'"
+        tool="pen"
+        :format="penFormatting"
+        @update="updatePenFormatting"
+      />
       <ScreenshotTextToolbar
-        v-if="activeTool === 'text'"
+        v-else-if="activeTool === 'text'"
         :format="textFormatting"
         @update="updateTextFormatting"
       />
@@ -230,9 +252,14 @@ import {
   stitchLongScreenshotFrames,
 } from '@/utils/screenshotLongStitch'
 import ScreenshotToolbar from './screenshot/ScreenshotToolbar.vue'
+import ScreenshotShapeToolbar from './screenshot/ScreenshotShapeToolbar.vue'
+import ScreenshotStrokeToolbar from './screenshot/ScreenshotStrokeToolbar.vue'
 import ScreenshotTextToolbar from './screenshot/ScreenshotTextToolbar.vue'
 import type {
   ScreenshotAnnotationTool,
+  ScreenshotShapeFormatting,
+  ScreenshotShapeTool,
+  ScreenshotStrokeFormatting,
   ScreenshotTextFormatting,
 } from './screenshot/types'
 
@@ -330,7 +357,21 @@ const pointerPosition = ref({ x: -1, y: -1 })
 const sourceImage = ref<HTMLImageElement>()
 const longScreenshotCanvas = ref<HTMLCanvasElement>()
 const activeTool = ref<ScreenshotAnnotationTool>('select')
-const annotationColor = ref('#ef4444')
+const defaultAnnotationColor = ref('#ef4444')
+const shapeFormatting = ref<ScreenshotShapeFormatting>({
+  tool: 'rectangle',
+  filled: false,
+  strokeWidth: 3,
+  color: '#ef4444',
+})
+const lineFormatting = ref<ScreenshotStrokeFormatting>({
+  strokeWidth: 3,
+  color: '#ef4444',
+})
+const penFormatting = ref<ScreenshotStrokeFormatting>({
+  strokeWidth: 3,
+  color: '#ef4444',
+})
 const textFormatting = ref<ScreenshotTextFormatting>({
   bold: false,
   italic: false,
@@ -338,6 +379,15 @@ const textFormatting = ref<ScreenshotTextFormatting>({
   fontFamily: 'Microsoft YaHei UI, PingFang SC, sans-serif',
   fontSize: 24,
   color: '#ef4444',
+})
+const activeAnnotationColor = computed(() => {
+  if (activeTool.value === 'rectangle' || activeTool.value === 'circle') {
+    return shapeFormatting.value.color
+  }
+  if (activeTool.value === 'line') return lineFormatting.value.color
+  if (activeTool.value === 'pen') return penFormatting.value.color
+  if (activeTool.value === 'text') return textFormatting.value.color
+  return defaultAnnotationColor.value
 })
 const activeTextEditor = shallowRef<IText>()
 const nativeTextEditor = ref<NativeTextEditorState>()
@@ -526,6 +576,10 @@ const toolbarLayout = computed<{
 const toolbarStyle = computed(() => toolbarLayout.value.style)
 
 const opensColorPanelBelow = computed(() => toolbarLayout.value.opensColorPanelBelow)
+
+const hasAnnotationConfigToolbar = computed(() =>
+  ['rectangle', 'circle', 'line', 'pen', 'text'].includes(activeTool.value),
+)
 
 const magnifierStyle = computed<CSSProperties>(() => {
   const preferredLeft = pointerPosition.value.x + 18
@@ -1230,7 +1284,12 @@ async function initializeFabricCanvas() {
   fabricCanvas.on('mouse:down', handleFabricMouseDown)
   fabricCanvas.on('mouse:move', handleFabricMouseMove)
   fabricCanvas.on('mouse:up', handleFabricMouseUp)
-  fabricCanvas.on('path:created', () => recordHistory())
+  fabricCanvas.on('path:created', () => {
+    const objects = fabricCanvas?.getObjects() ?? []
+    const createdPath = objects[objects.length - 1] as ScreenshotFabricObject | undefined
+    if (createdPath) createdPath.screenshotTool = 'pen'
+    recordHistory()
+  })
   fabricCanvas.on('object:modified', () => recordHistory())
   history.value = []
   historyIndex.value = -1
@@ -1280,6 +1339,65 @@ function selectTool(tool: ScreenshotAnnotationTool) {
   }
 }
 
+function selectShapeTool(tool: ScreenshotShapeTool) {
+  shapeFormatting.value = { ...shapeFormatting.value, tool }
+  if (activeTool.value !== tool) selectTool(tool)
+}
+
+function updateShapeFormatting(patch: Partial<ScreenshotShapeFormatting>) {
+  const previousTool = shapeFormatting.value.tool
+  shapeFormatting.value = { ...shapeFormatting.value, ...patch }
+  if (patch.tool && patch.tool !== previousTool) {
+    selectShapeTool(patch.tool)
+    return
+  }
+  const target = resolveLatestFabricAnnotation(shapeFormatting.value.tool)
+  const runtime = fabricRuntime
+  if (!target || !runtime) return
+  if (patch.color) applyFabricAnnotationColor(target, runtime, patch.color)
+  if (patch.filled !== undefined) {
+    target.set({
+      fill: patch.filled ? shapeFormatting.value.color : 'transparent',
+    })
+  }
+  if (patch.strokeWidth !== undefined) {
+    target.set({ strokeWidth: patch.strokeWidth })
+    target.setCoords()
+  }
+  fabricCanvas?.requestRenderAll()
+  if (!isDrawingShape.value) recordHistory()
+}
+
+function updateStrokeFormatting(
+  tool: 'line' | 'pen',
+  formatting: typeof lineFormatting,
+  patch: Partial<ScreenshotStrokeFormatting>,
+) {
+  formatting.value = { ...formatting.value, ...patch }
+  if (tool === 'pen' && fabricCanvas?.freeDrawingBrush) {
+    fabricCanvas.freeDrawingBrush.color = formatting.value.color
+    fabricCanvas.freeDrawingBrush.width = formatting.value.strokeWidth
+  }
+  const target = resolveLatestFabricAnnotation(tool)
+  const runtime = fabricRuntime
+  if (!target || !runtime) return
+  if (patch.color) applyFabricAnnotationColor(target, runtime, patch.color)
+  if (patch.strokeWidth !== undefined) {
+    target.set({ strokeWidth: patch.strokeWidth })
+    target.setCoords()
+  }
+  fabricCanvas?.requestRenderAll()
+  recordHistory()
+}
+
+function updateLineFormatting(patch: Partial<ScreenshotStrokeFormatting>) {
+  updateStrokeFormatting('line', lineFormatting, patch)
+}
+
+function updatePenFormatting(patch: Partial<ScreenshotStrokeFormatting>) {
+  updateStrokeFormatting('pen', penFormatting, patch)
+}
+
 async function saveLastAnnotationTool(tool: ScreenshotAnnotationTool) {
   const view = session.value
   if (!view) return
@@ -1323,8 +1441,8 @@ function configureFabricTool(tool: ScreenshotAnnotationTool) {
   })
   if (tool === 'pen') {
     const brush = new runtime.PencilBrush(fabricCanvas)
-    brush.color = annotationColor.value
-    brush.width = preferences.value?.annotationStrokeWidth ?? 3
+    brush.color = penFormatting.value.color
+    brush.width = penFormatting.value.strokeWidth
     fabricCanvas.freeDrawingBrush = brush
   }
   fabricCanvas.discardActiveObject()
@@ -1375,7 +1493,6 @@ function editNativeTextAnnotation(annotation: NativeTextAnnotationState) {
   nativeTextSourceAnnotation = annotation
   nativeTextSourceObject = undefined
   textFormatting.value = { ...annotation.format }
-  annotationColor.value = annotation.format.color
   nativeTextEditor.value = {
     x: annotation.x,
     y: annotation.y,
@@ -1404,7 +1521,6 @@ function editCommittedTextObject(text: IText) {
     fontSize: text.fontSize || textFormatting.value.fontSize,
     color: fillColor,
   }
-  annotationColor.value = fillColor
   nativeTextSourceObject = text
   nativeTextSourceAnnotation = undefined
   fabricCanvas.remove(text)
@@ -1519,13 +1635,18 @@ function applyTextFormatting(text: IText) {
 
 function updateTextFormatting(patch: Partial<ScreenshotTextFormatting>) {
   textFormatting.value = { ...textFormatting.value, ...patch }
-  annotationColor.value = textFormatting.value.color
   if (nativeTextEditor.value) {
     resizeNativeTextInput(true)
     return
   }
   const text = activeTextEditor.value
-  if (!text) return
+  if (!text) {
+    const latestText = nativeTextAnnotations.value[nativeTextAnnotations.value.length - 1]
+    if (!latestText) return
+    latestText.format = { ...latestText.format, ...patch }
+    recordHistory()
+    return
+  }
   applyTextFormatting(text)
   fabricCanvas?.setActiveObject(text)
   enterTextEditing(text)
@@ -1536,11 +1657,24 @@ function updateTextFormatting(patch: Partial<ScreenshotTextFormatting>) {
 function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
   const runtime = fabricRuntime
   if (!runtime) return undefined
-  const strokeWidth = preferences.value?.annotationStrokeWidth ?? 3
+  const isShape = tool === 'rectangle' || tool === 'circle'
+  const strokeWidth = isShape
+    ? shapeFormatting.value.strokeWidth
+    : tool === 'line'
+      ? lineFormatting.value.strokeWidth
+      : preferences.value?.annotationStrokeWidth ?? 3
+  const strokeColor = isShape
+    ? shapeFormatting.value.color
+    : tool === 'line'
+      ? lineFormatting.value.color
+      : defaultAnnotationColor.value
   const common = {
-    stroke: annotationColor.value,
+    stroke: strokeColor,
     strokeWidth,
-    fill: 'transparent',
+    fill:
+      isShape && shapeFormatting.value.filled
+        ? shapeFormatting.value.color
+        : 'transparent',
     selectable: false,
     evented: false,
   }
@@ -1552,7 +1686,12 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
       top: y,
       width: 1,
       height: 1,
-      fill: tool === 'mosaic' ? 'rgba(71, 85, 105, 0.78)' : 'transparent',
+      fill:
+        tool === 'mosaic'
+          ? 'rgba(71, 85, 105, 0.78)'
+          : shapeFormatting.value.filled
+            ? shapeFormatting.value.color
+            : 'transparent',
       strokeDashArray: tool === 'mosaic' ? [5, 4] : undefined,
     }) as ScreenshotFabricObject
   } else if (tool === 'circle') {
@@ -1565,7 +1704,7 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
     }) as ScreenshotFabricObject
   } else if (tool === 'arrow') {
     object = new runtime.Polygon(createArrowPoints(x, y, x, y, strokeWidth), {
-      fill: annotationColor.value,
+      fill: defaultAnnotationColor.value,
       selectable: false,
       evented: false,
     }) as ScreenshotFabricObject
@@ -1662,7 +1801,10 @@ function handleFabricMouseMove(options: { e: TPointerEvent }) {
   const event = options.e as MouseEvent
   let width = pointer.x - shapeStart.x
   let height = pointer.y - shapeStart.y
-  if (event.shiftKey && activeTool.value === 'circle') {
+  if (
+    event.shiftKey &&
+    (activeTool.value === 'circle' || activeTool.value === 'rectangle')
+  ) {
     const size = Math.max(Math.abs(width), Math.abs(height))
     width = Math.sign(width || 1) * size
     height = Math.sign(height || 1) * size
@@ -1726,7 +1868,7 @@ function addSerialMarker(x: number, y: number) {
     radius: 15,
     originX: 'center',
     originY: 'center',
-    fill: annotationColor.value,
+    fill: defaultAnnotationColor.value,
   })
   const text = new runtime.FabricText(String(value), {
     originX: 'center',
@@ -1750,38 +1892,75 @@ function addSerialMarker(x: number, y: number) {
   recordHistory()
 }
 
-function updateAnnotationColor(color: string) {
-  annotationColor.value = color
-  if (activeTool.value === 'text' && activeTextEditor.value) {
+function resolveLatestFabricAnnotation(tool: ScreenshotAnnotationTool) {
+  if (activeShape?.screenshotTool === tool) return activeShape
+  const objects = fabricCanvas?.getObjects() ?? []
+  for (let index = objects.length - 1; index >= 0; index -= 1) {
+    const object = objects[index] as ScreenshotFabricObject
+    if (object.screenshotTool === tool) return object
+  }
+  return undefined
+}
+
+function applyFabricAnnotationColor(
+  object: ScreenshotFabricObject,
+  runtime: FabricRuntime,
+  color: string,
+) {
+  if (object instanceof runtime.Group) {
+    object.getObjects().forEach((child) => {
+      if (child instanceof runtime.FabricText) return
+      child.set({
+        stroke: color,
+        fill: child.fill === 'transparent' ? 'transparent' : color,
+      })
+    })
+    return
+  }
+  if (object instanceof runtime.FabricText || object instanceof runtime.Polygon) {
+    object.set({ stroke: color, fill: color })
+    return
+  }
+  if (object.screenshotTool === 'rectangle' || object.screenshotTool === 'circle') {
+    object.set({
+      stroke: color,
+      fill: object.fill === 'transparent' ? 'transparent' : color,
+    })
+    return
+  }
+  object.set({ stroke: color })
+}
+
+function updateActiveToolColor(color: string) {
+  if (activeTool.value === 'rectangle' || activeTool.value === 'circle') {
+    updateShapeFormatting({ color })
+    return
+  }
+  if (activeTool.value === 'line') {
+    updateLineFormatting({ color })
+    return
+  }
+  if (activeTool.value === 'pen') {
+    updatePenFormatting({ color })
+    return
+  }
+  if (activeTool.value === 'text') {
     updateTextFormatting({ color })
     return
   }
-  if (fabricCanvas?.freeDrawingBrush) fabricCanvas.freeDrawingBrush.color = color
-  const activeObject = fabricCanvas?.getActiveObject() as ScreenshotFabricObject | undefined
+  defaultAnnotationColor.value = color
   const runtime = fabricRuntime
-  if (!activeObject || !runtime) return
-  if (activeObject instanceof runtime.Group) {
-    activeObject.getObjects().forEach((object) => {
-      if (object instanceof runtime.FabricText) return
-      object.set({ stroke: color, fill: object.fill === 'transparent' ? 'transparent' : color })
-    })
-  } else {
-    activeObject.set({
-      stroke: color,
-      fill:
-        activeObject instanceof runtime.FabricText || activeObject instanceof runtime.Polygon
-          ? color
-          : activeObject.fill,
-    })
-  }
+  const target = resolveLatestFabricAnnotation(activeTool.value)
+  if (!target || !runtime) return
+  applyFabricAnnotationColor(target, runtime, color)
   fabricCanvas?.requestRenderAll()
-  recordHistory()
+  if (!isDrawingShape.value) recordHistory()
 }
 
 function recordHistory() {
   if (!fabricCanvas || isRestoringHistory || isDrawingShape.value) return
   const snapshot = JSON.stringify({
-    fabric: fabricCanvas.toJSON(),
+    fabric: fabricCanvas.toObject(['screenshotTool', 'serialNumber']),
     textAnnotations: nativeTextAnnotations.value,
     nextTextAnnotationId: nextNativeTextAnnotationId,
   } satisfies ScreenshotHistorySnapshot)
@@ -2288,15 +2467,32 @@ async function initialize() {
   try {
     const view = await window.desktopWorkspace.screenshot.getSession(sessionId)
     session.value = view
-    annotationColor.value = view.preferences.annotationColor
+    defaultAnnotationColor.value = view.preferences.annotationColor
+    shapeFormatting.value = {
+      ...shapeFormatting.value,
+      strokeWidth: view.preferences.annotationStrokeWidth,
+      color: view.preferences.annotationColor,
+    }
+    lineFormatting.value = {
+      strokeWidth: view.preferences.annotationStrokeWidth,
+      color: view.preferences.annotationColor,
+    }
+    penFormatting.value = {
+      strokeWidth: view.preferences.annotationStrokeWidth,
+      color: view.preferences.annotationColor,
+    }
     textFormatting.value = {
       ...textFormatting.value,
       fontSize: view.preferences.annotationFontSize,
       color: view.preferences.annotationColor,
     }
-    activeTool.value = view.preferences.rememberLastTool
+    const initialTool = view.preferences.rememberLastTool
       ? view.preferences.lastAnnotationTool
       : 'select'
+    activeTool.value = initialTool
+    if (initialTool === 'rectangle' || initialTool === 'circle') {
+      shapeFormatting.value = { ...shapeFormatting.value, tool: initialTool }
+    }
     sourceImage.value = await loadScreenshotImage(view.imageDataUrl)
     drawBackground()
   } catch {
@@ -2683,18 +2879,18 @@ onBeforeUnmount(() => {
 .toolbar-positioner {
   position: absolute;
   z-index: 10;
-  overflow-x: auto;
+  overflow: visible;
   padding: 2px;
-  scrollbar-width: none;
-}
-
-.toolbar-positioner::-webkit-scrollbar {
-  display: none;
 }
 
 .toolbar-positioner.panel-below :deep(.color-panel) {
   top: calc(100% + 14px);
   bottom: auto;
+}
+
+// 公共颜色弹层向下展开时，避开当前工具的第二行配置栏。
+.toolbar-positioner.panel-below.has-config-toolbar :deep(.color-panel) {
+  top: calc(100% + 58px);
 }
 
 .status-message {

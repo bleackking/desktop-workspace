@@ -1,14 +1,28 @@
 <template>
   <div class="screenshot-toolbar" role="toolbar" aria-label="截图标注工具栏">
     <button
+      type="button"
+      class="tool-button shape-tool-button"
+      :class="{ active: isShapeActive }"
+      title="形状"
+      aria-label="形状"
+      @click="selectShape(props.shapeTool)"
+    >
+      <span class="shape-tool-glyph" aria-hidden="true">
+        <i class="shape-tool-rectangle" />
+        <i class="shape-tool-circle" />
+      </span>
+    </button>
+
+    <button
       v-for="item in tools"
       :key="item.id"
       type="button"
       class="tool-button"
-      :class="{ active: tool === item.id }"
+      :class="{ active: props.tool === item.id }"
       :title="item.label"
       :aria-label="item.label"
-      @click="emit('selectTool', item.id)"
+      @click="selectToolbarTool(item.id)"
     >
       <span aria-hidden="true">{{ item.icon }}</span>
     </button>
@@ -22,7 +36,7 @@
         aria-label="标注颜色"
         @click="isColorPanelOpen = !isColorPanelOpen"
       >
-        <span class="color-swatch" :style="{ background: color }" />
+        <span class="color-swatch" :style="{ background: props.color }" />
       </button>
       <div v-if="isColorPanelOpen" class="color-panel" @pointerdown.stop>
         <button
@@ -30,14 +44,14 @@
           :key="preset"
           type="button"
           class="preset-color"
-          :class="{ active: preset.toLowerCase() === color.toLowerCase() }"
+          :class="{ active: preset.toLowerCase() === props.color.toLowerCase() }"
           :style="{ background: preset }"
           :aria-label="`选择颜色 ${preset}`"
           @click="selectColor(preset)"
         />
         <label class="custom-color">
           自定义
-          <input type="color" :value="color" @input="handleCustomColor" />
+          <input type="color" :value="props.color" @input="handleCustomColor" />
         </label>
       </div>
     </div>
@@ -53,7 +67,7 @@
       class="tool-button"
       title="长截图"
       aria-label="长截图"
-      :disabled="busy"
+      :disabled="props.busy"
       @click="emit('longCapture')"
     >
       ⇣
@@ -63,7 +77,7 @@
       class="tool-button"
       title="固定在屏幕"
       aria-label="固定在屏幕"
-      :disabled="busy"
+      :disabled="props.busy"
       @click="emit('output', 'pin')"
     >
       ♧
@@ -73,7 +87,7 @@
       class="tool-button"
       title="复制"
       aria-label="复制"
-      :disabled="busy"
+      :disabled="props.busy"
       @click="emit('output', 'copy')"
     >
       ⧉
@@ -83,7 +97,7 @@
       class="tool-button"
       title="保存"
       aria-label="保存"
-      :disabled="busy"
+      :disabled="props.busy"
       @click="emit('output', 'save')"
     >
       ▣
@@ -93,7 +107,7 @@
       class="tool-button confirm-button"
       title="确认截图（Enter）"
       aria-label="确认截图"
-      :disabled="busy"
+      :disabled="props.busy"
       @click="emit('output', 'copy')"
     >
       ✓
@@ -112,18 +126,21 @@
 
 <script setup lang="ts">
 /** 截图悬浮工具栏，只负责工具选择和动作分发。 */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { ScreenshotOutputAction } from '@shared/screenshot'
-import type { ScreenshotAnnotationTool } from './types'
+import { SCREENSHOT_COLOR_PRESETS } from './options'
+import type { ScreenshotAnnotationTool, ScreenshotShapeTool } from './types'
 
-defineProps<{
+const props = defineProps<{
   tool: ScreenshotAnnotationTool
   color: string
   busy: boolean
+  shapeTool: ScreenshotShapeTool
 }>()
 
 const emit = defineEmits<{
   selectTool: [tool: ScreenshotAnnotationTool]
+  selectShape: [tool: ScreenshotShapeTool]
   updateColor: [color: string]
   undo: []
   redo: []
@@ -133,19 +150,8 @@ const emit = defineEmits<{
 }>()
 
 const isColorPanelOpen = ref(false)
-const colorPresets = [
-  '#ef4444',
-  '#f97316',
-  '#facc15',
-  '#22c55e',
-  '#2563eb',
-  '#9333ea',
-  '#111827',
-  '#ffffff',
-]
+const colorPresets = SCREENSHOT_COLOR_PRESETS
 const tools: { id: ScreenshotAnnotationTool; label: string; icon: string }[] = [
-  { id: 'rectangle', label: '矩形', icon: '□' },
-  { id: 'circle', label: '圆形', icon: '○' },
   { id: 'arrow', label: '箭头', icon: '↗' },
   { id: 'line', label: '直线', icon: '╱' },
   { id: 'pen', label: '画笔', icon: '✎' },
@@ -154,9 +160,23 @@ const tools: { id: ScreenshotAnnotationTool; label: string; icon: string }[] = [
   { id: 'serial', label: '序号标记', icon: '①' },
 ]
 
+const isShapeActive = computed(
+  () => props.tool === 'rectangle' || props.tool === 'circle',
+)
+
 function selectColor(color: string) {
   emit('updateColor', color)
   isColorPanelOpen.value = false
+}
+
+function selectToolbarTool(tool: ScreenshotAnnotationTool) {
+  isColorPanelOpen.value = false
+  emit('selectTool', tool)
+}
+
+function selectShape(tool: ScreenshotShapeTool) {
+  isColorPanelOpen.value = false
+  emit('selectShape', tool)
 }
 
 function handleCustomColor(event: Event) {
@@ -178,6 +198,36 @@ function handleCustomColor(event: Event) {
   box-shadow: 0 10px 28px rgb(15 23 42 / 26%);
   backdrop-filter: blur(14px);
   user-select: none;
+}
+
+.shape-tool-glyph {
+  position: relative;
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.shape-tool-glyph i {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  border: 1.7px solid currentcolor;
+}
+
+.shape-tool-rectangle {
+  top: 1px;
+  left: 1px;
+  width: 13px;
+  height: 13px;
+}
+
+.shape-tool-circle {
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
 }
 
 .tool-button {
