@@ -42,6 +42,7 @@ import type {
   LongScreenshotFrame,
   LongScreenshotInput,
   LongScreenshotStepResult,
+  PinnedScreenshotPosition,
   PinnedScreenshotView,
   PinnedScreenshotTransformAction,
   PinnedScreenshotZoomDirection,
@@ -112,6 +113,7 @@ export const IPC_CHANNELS = {
   screenshotPinHide: 'screenshot:pin:hide',
   screenshotPinOpacity: 'screenshot:pin:opacity',
   screenshotPinZoom: 'screenshot:pin:zoom',
+  screenshotPinMove: 'screenshot:pin:move',
   screenshotPinTransform: 'screenshot:pin:transform',
   screenshotPinClickThrough: 'screenshot:pin:click-through',
   itemList: 'items:list',
@@ -296,6 +298,7 @@ export interface DesktopWorkspaceApi {
       pinId: string,
       direction: PinnedScreenshotZoomDirection,
     ) => Promise<PinnedScreenshotView>
+    movePin: (pinId: string, position: PinnedScreenshotPosition) => Promise<void>
     transformPin: (
       pinId: string,
       action: PinnedScreenshotTransformAction,

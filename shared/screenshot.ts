@@ -13,6 +13,13 @@ export type PinnedScreenshotTransformAction =
   | 'flip-horizontal'
   | 'flip-vertical'
   | 'reset'
+
+/** 贴图窗口在全局屏幕坐标中的左上角位置。 */
+export interface PinnedScreenshotPosition {
+  x: number
+  y: number
+}
+
 export type ScreenshotAnnotationTool =
   | 'select'
   | 'rectangle'

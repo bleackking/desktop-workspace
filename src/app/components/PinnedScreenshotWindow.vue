@@ -1,13 +1,14 @@
 <template>
-  <main
-    class="pinned-screenshot"
-    :class="{ 'toolbar-hidden': pin?.hideToolbar }"
-  >
+  <main class="pinned-screenshot" :class="{ dragging: isDragging }">
     <div
       v-if="pin"
       class="image-stage"
-      title="滚轮缩放，Ctrl/Command + 滚轮调整透明度，双击隐藏"
-      @wheel.prevent="handleWheel"
+      title="左键拖动，Ctrl + 滚轮调整透明度，CapsLock + 滚轮调整大小，双击隐藏"
+      @pointerdown="startPinDrag"
+      @pointermove="updatePinDrag"
+      @pointerup="finishPinDrag"
+      @pointercancel="finishPinDrag"
+      @wheel="handleWheel"
       @dblclick="hidePin"
       @contextmenu.prevent.stop="openContextMenu"
     >
@@ -21,38 +22,6 @@
     <div v-else class="loading-state">正在载入截图…</div>
 
     <div
-      v-if="pin"
-      class="pin-toolbar"
-      aria-label="贴图工具栏"
-      @dblclick.stop
-      @contextmenu.prevent.stop
-    >
-      <span class="drag-handle" title="拖动贴图">⋮⋮</span>
-      <button type="button" title="缩小（滚轮向下）" @click="zoomPin('out')">−</button>
-      <button type="button" title="放大（滚轮向上）" @click="zoomPin('in')">＋</button>
-      <button type="button" title="降低透明度" @click="changeOpacity(-0.1)">◐</button>
-      <span class="opacity-label">{{ Math.round(pin.opacity * 100) }}%</span>
-      <button type="button" title="提高透明度" @click="changeOpacity(0.1)">◑</button>
-      <button
-        type="button"
-        title="顺时针旋转"
-        @click="transformPin('rotate-clockwise')"
-      >
-        ↻
-      </button>
-      <button type="button" title="水平翻转" @click="transformPin('flip-horizontal')">↔</button>
-      <button type="button" title="垂直翻转" @click="transformPin('flip-vertical')">↕</button>
-      <button
-        type="button"
-        title="开启鼠标穿透，可从托盘或程序坞菜单恢复"
-        @click="enableClickThrough"
-      >
-        ◎
-      </button>
-      <button type="button" class="close-button" title="关闭贴图" @click="closePin">×</button>
-    </div>
-
-    <div
       v-if="pin && contextMenu"
       class="pin-context-menu"
       :style="contextMenuStyle"
@@ -60,8 +29,6 @@
       @pointerdown.stop
       @contextmenu.prevent.stop
     >
-      <button type="button" role="menuitem" @click="handleMenuZoom('in')">放大</button>
-      <button type="button" role="menuitem" @click="handleMenuZoom('out')">缩小</button>
       <button
         type="button"
         role="menuitem"
@@ -104,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-/** 始终置顶的截图参考窗口，负责缩放、透明度、变换、隐藏与鼠标穿透交互。 */
+/** 始终置顶的截图参考窗口，负责拖动、组合键调整、变换、右键菜单与可见状态。 */
 import {
   computed,
   onBeforeUnmount,
@@ -123,14 +90,28 @@ interface ContextMenuPosition {
   y: number
 }
 
+interface PinDragState {
+  pointerId: number
+  offsetX: number
+  offsetY: number
+}
+
+type PinWheelAction = 'opacity' | 'size'
+
 const pinId = new URLSearchParams(window.location.search).get('pinId') ?? ''
 const pin = ref<PinnedScreenshotView>()
 const contextMenu = ref<ContextMenuPosition>()
 const windowSize = ref({ width: window.innerWidth, height: window.innerHeight })
+const isDragging = ref(false)
 
 let wheelAnimationFrame: number | undefined
 let wheelDelta = 0
-let wheelAdjustsOpacity = false
+let wheelAction: PinWheelAction | undefined
+let pinDragState: PinDragState | undefined
+let pendingPinPosition: { x: number; y: number } | undefined
+let pinMoveAnimationFrame: number | undefined
+let pinMoveInFlight = false
+let isCapsLockPressed = false
 
 const imageStyle = computed<CSSProperties>(() => {
   const value = pin.value
@@ -151,7 +132,7 @@ const contextMenuStyle = computed<CSSProperties>(() => {
   const value = contextMenu.value
   if (!value) return {}
   const menuWidth = 176
-  const menuHeight = 360
+  const menuHeight = 300
   return {
     left: `${Math.max(8, Math.min(window.innerWidth - menuWidth - 8, value.x))}px`,
     top: `${Math.max(8, Math.min(window.innerHeight - menuHeight - 8, value.y))}px`,
@@ -178,7 +159,7 @@ async function zoomPin(direction: PinnedScreenshotZoomDirection) {
   try {
     pin.value = await window.desktopWorkspace.screenshot.zoomPin(pin.value.pinId, direction)
   } catch {
-    // 缩放失败时保留当前窗口，用户仍可通过工具栏重试或关闭。
+    // 缩放失败时保留当前窗口，用户仍可通过组合键重试或右键关闭。
   }
 }
 
@@ -192,19 +173,92 @@ async function transformPin(action: PinnedScreenshotTransformAction) {
 }
 
 function handleWheel(event: WheelEvent) {
+  const action: PinWheelAction | undefined = event.ctrlKey
+    ? 'opacity'
+    : isCapsLockPressed
+      ? 'size'
+      : undefined
+  if (!action) return
+  event.preventDefault()
+  if (wheelAction && wheelAction !== action) wheelDelta = 0
   wheelDelta += event.deltaY
-  wheelAdjustsOpacity = event.ctrlKey || event.metaKey
+  wheelAction = action
   if (wheelAnimationFrame !== undefined) return
   wheelAnimationFrame = window.requestAnimationFrame(() => {
     const direction = wheelDelta < 0 ? 1 : -1
+    const resolvedAction = wheelAction
     wheelDelta = 0
+    wheelAction = undefined
     wheelAnimationFrame = undefined
-    if (wheelAdjustsOpacity) {
+    if (resolvedAction === 'opacity') {
       void changeOpacity(direction * 0.05)
       return
     }
-    void zoomPin(direction > 0 ? 'in' : 'out')
+    if (resolvedAction === 'size') {
+      void zoomPin(direction > 0 ? 'in' : 'out')
+    }
   })
+}
+
+function schedulePinMove(position: { x: number; y: number }) {
+  pendingPinPosition = position
+  if (pinMoveAnimationFrame !== undefined || pinMoveInFlight) return
+  pinMoveAnimationFrame = window.requestAnimationFrame(() => {
+    pinMoveAnimationFrame = undefined
+    void flushPinMove()
+  })
+}
+
+async function flushPinMove() {
+  const value = pin.value
+  const position = pendingPinPosition
+  if (!value || !position || pinMoveInFlight) return
+  pendingPinPosition = undefined
+  pinMoveInFlight = true
+  try {
+    await window.desktopWorkspace.screenshot.movePin(value.pinId, position)
+  } catch {
+    // 移动失败时结束当前拖动，避免窗口关闭后继续发送位置更新。
+    pinDragState = undefined
+    isDragging.value = false
+  } finally {
+    pinMoveInFlight = false
+    if (pendingPinPosition) schedulePinMove(pendingPinPosition)
+  }
+}
+
+function startPinDrag(event: PointerEvent) {
+  if (event.button !== 0 || !pin.value) return
+  event.preventDefault()
+  closeContextMenu()
+  const target = event.currentTarget as HTMLElement
+  target.setPointerCapture(event.pointerId)
+  pinDragState = {
+    pointerId: event.pointerId,
+    offsetX: event.screenX - window.screenX,
+    offsetY: event.screenY - window.screenY,
+  }
+  isDragging.value = true
+}
+
+function updatePinDrag(event: PointerEvent) {
+  const state = pinDragState
+  if (!state || state.pointerId !== event.pointerId) return
+  schedulePinMove({
+    x: event.screenX - state.offsetX,
+    y: event.screenY - state.offsetY,
+  })
+}
+
+function finishPinDrag(event: PointerEvent) {
+  const state = pinDragState
+  if (!state || state.pointerId !== event.pointerId) return
+  const target = event.currentTarget as HTMLElement
+  if (target.hasPointerCapture(event.pointerId)) {
+    target.releasePointerCapture(event.pointerId)
+  }
+  pinDragState = undefined
+  isDragging.value = false
 }
 
 function openContextMenu(event: MouseEvent) {
@@ -213,11 +267,6 @@ function openContextMenu(event: MouseEvent) {
 
 function closeContextMenu() {
   contextMenu.value = undefined
-}
-
-function handleMenuZoom(direction: PinnedScreenshotZoomDirection) {
-  closeContextMenu()
-  void zoomPin(direction)
 }
 
 function handleMenuTransform(action: PinnedScreenshotTransformAction) {
@@ -255,15 +304,29 @@ function updateWindowSize() {
 }
 
 function handleKeyboard(event: KeyboardEvent) {
+  if (event.code === 'CapsLock') {
+    isCapsLockPressed = true
+    return
+  }
   if (event.key !== 'Escape' || !contextMenu.value) return
   event.preventDefault()
   closeContextMenu()
+}
+
+function handleKeyUp(event: KeyboardEvent) {
+  if (event.code === 'CapsLock') isCapsLockPressed = false
+}
+
+function resetPressedKeys() {
+  isCapsLockPressed = false
 }
 
 onMounted(async () => {
   window.addEventListener('resize', updateWindowSize)
   window.addEventListener('pointerdown', closeContextMenu)
   window.addEventListener('keydown', handleKeyboard)
+  window.addEventListener('keyup', handleKeyUp)
+  window.addEventListener('blur', resetPressedKeys)
   if (!pinId) return
   try {
     pin.value = await window.desktopWorkspace.screenshot.getPin(pinId)
@@ -276,7 +339,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', updateWindowSize)
   window.removeEventListener('pointerdown', closeContextMenu)
   window.removeEventListener('keydown', handleKeyboard)
+  window.removeEventListener('keyup', handleKeyUp)
+  window.removeEventListener('blur', resetPressedKeys)
+  pendingPinPosition = undefined
+  pinDragState = undefined
   if (wheelAnimationFrame !== undefined) window.cancelAnimationFrame(wheelAnimationFrame)
+  if (pinMoveAnimationFrame !== undefined) {
+    window.cancelAnimationFrame(pinMoveAnimationFrame)
+  }
 })
 </script>
 
@@ -296,7 +366,13 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  cursor: grab;
+  touch-action: none;
   user-select: none;
+}
+
+.pinned-screenshot.dragging .image-stage {
+  cursor: grabbing;
 }
 
 .image-stage img {
@@ -316,81 +392,6 @@ onBeforeUnmount(() => {
   place-items: center;
   color: #e2e8f0;
   font-size: 13px;
-}
-
-.pin-toolbar {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  max-width: calc(100% - 16px);
-  height: 34px;
-  align-items: center;
-  gap: 3px;
-  overflow-x: auto;
-  padding: 3px 5px;
-  border: 1px solid rgb(255 255 255 / 42%);
-  border-radius: 9px;
-  color: #f8fafc;
-  background: rgb(15 23 42 / 76%);
-  box-shadow: 0 8px 24px rgb(15 23 42 / 28%);
-  backdrop-filter: blur(12px);
-  opacity: 1;
-  scrollbar-width: none;
-  transition: opacity 160ms ease;
-  -webkit-app-region: no-drag;
-}
-
-.pin-toolbar::-webkit-scrollbar {
-  display: none;
-}
-
-.toolbar-hidden .pin-toolbar {
-  pointer-events: none;
-  opacity: 0;
-}
-
-.toolbar-hidden:hover .pin-toolbar,
-.toolbar-hidden:focus-within .pin-toolbar {
-  pointer-events: auto;
-  opacity: 1;
-}
-
-.drag-handle {
-  padding: 7px 6px;
-  color: #cbd5e1;
-  cursor: move;
-  letter-spacing: -2px;
-  -webkit-app-region: drag;
-}
-
-.pin-toolbar button {
-  display: grid;
-  width: 27px;
-  min-width: 27px;
-  height: 27px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-  font: 500 16px/1 sans-serif;
-  place-items: center;
-}
-
-.pin-toolbar button:hover {
-  background: rgb(255 255 255 / 16%);
-}
-
-.pin-toolbar .close-button:hover {
-  background: #ef4444;
-}
-
-.opacity-label {
-  min-width: 37px;
-  font: 500 11px/1 Consolas, monospace;
-  text-align: center;
 }
 
 .pin-context-menu {

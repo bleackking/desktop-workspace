@@ -166,19 +166,8 @@
 
     <div class="setting-card">
       <div>
-        <strong>默认隐藏贴图工具栏</strong>
-        <span>工具栏隐藏时，将鼠标移到贴图上即可显示。</span>
-      </div>
-      <Switch
-        :checked="preferences.hidePinToolbar"
-        @change="updatePreferences({ hidePinToolbar: Boolean($event) })"
-      />
-    </div>
-
-    <div class="setting-card">
-      <div>
         <strong>贴图默认透明度</strong>
-        <span>固定在屏幕最上层时使用，可在贴图工具栏中继续调整。</span>
+        <span>固定到桌面后，可按住 Ctrl 并滚动鼠标继续调整。</span>
       </div>
       <label class="range-control opacity-control">
         <span>{{ Math.round(preferences.pinOpacity * 100) }}%</span>

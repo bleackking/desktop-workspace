@@ -181,6 +181,8 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
       ipcRenderer.invoke(IPC_CHANNELS.screenshotPinOpacity, pinId, opacity),
     zoomPin: (pinId, direction) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotPinZoom, pinId, direction),
+    movePin: (pinId, position) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotPinMove, pinId, position),
     transformPin: (pinId, action) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotPinTransform, pinId, action),
     setPinClickThrough: (pinId, enabled) =>

@@ -25,6 +25,7 @@ import type {
   LongScreenshotFrame,
   LongScreenshotInput,
   LongScreenshotStepResult,
+  PinnedScreenshotPosition,
   PinnedScreenshotView,
   PinnedScreenshotRotation,
   PinnedScreenshotTransformAction,
@@ -405,6 +406,16 @@ export class ScreenshotService {
     return this.toPinView(pin)
   }
 
+  movePin(
+    webContentsId: number,
+    pinId: string,
+    position: PinnedScreenshotPosition,
+  ) {
+    const pin = this.requireOwnedPin(webContentsId, pinId)
+    if (pin.window.isDestroyed()) return
+    pin.window.setPosition(Math.round(position.x), Math.round(position.y))
+  }
+
   transformPin(
     webContentsId: number,
     pinId: string,
@@ -577,7 +588,7 @@ export class ScreenshotService {
       backgroundColor: '#00000000',
       alwaysOnTop: true,
       skipTaskbar: false,
-      resizable: true,
+      resizable: false,
       hasShadow: true,
       icon: resolveApplicationIconPath(),
       webPreferences: this.secureWebPreferences(),
