@@ -3,7 +3,7 @@
     <div
       v-if="pin"
       class="image-stage"
-      title="左键拖动，Ctrl + 滚轮调整透明度，CapsLock + 滚轮调整大小，双击隐藏"
+      title="左键拖动，滚轮调整大小，Ctrl + 滚轮调整透明度，双击隐藏"
       @pointerdown="startPinDrag"
       @pointermove="updatePinDrag"
       @pointerup="finishPinDrag"
@@ -20,6 +20,15 @@
       />
     </div>
     <div v-else class="loading-state">正在载入截图…</div>
+
+    <div
+      v-if="adjustmentFeedback"
+      class="adjustment-feedback"
+      role="status"
+      aria-live="polite"
+    >
+      {{ adjustmentFeedback.label }} {{ adjustmentFeedback.value }}%
+    </div>
 
     <div
       v-if="pin && contextMenu"
@@ -95,13 +104,21 @@ interface PinDragState {
   pointerId: number
 }
 
+interface PinAdjustmentFeedback {
+  label: '大小' | '透明度'
+  value: number
+}
+
 type PinWheelAction = 'opacity' | 'size'
 
+const PIN_SHADOW_MARGIN = 8
+const PIN_SHADOW_SIZE = PIN_SHADOW_MARGIN * 2
 const pinId = new URLSearchParams(window.location.search).get('pinId') ?? ''
 const pin = ref<PinnedScreenshotView>()
 const contextMenu = ref<ContextMenuPosition>()
 const windowSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const isDragging = ref(false)
+const adjustmentFeedback = ref<PinAdjustmentFeedback>()
 
 let wheelAnimationFrame: number | undefined
 let wheelDelta = 0
@@ -110,20 +127,29 @@ let pinDragState: PinDragState | undefined
 let pinMoveAnimationFrame: number | undefined
 let pinMoveInFlight = false
 let pendingPinMovePhase: PinnedScreenshotMovePhase | undefined
-let isCapsLockPressed = false
+let adjustmentFeedbackTimer: number | undefined
 
 const imageStyle = computed<CSSProperties>(() => {
   const value = pin.value
   if (!value) return {}
-  const isQuarterTurn = value.rotation === 90 || value.rotation === 270
+  const hasTransform =
+    value.rotation !== 0 || value.flipHorizontal || value.flipVertical
+  const renderScale = value.baseRenderScale * value.scale
   return {
-    width: isQuarterTurn ? `${windowSize.value.height}px` : '100%',
-    height: isQuarterTurn ? `${windowSize.value.width}px` : '100%',
-    transform: [
-      'translate(-50%, -50%)',
-      `rotate(${value.rotation}deg)`,
-      `scale(${value.flipHorizontal ? -1 : 1}, ${value.flipVertical ? -1 : 1})`,
-    ].join(' '),
+    top: hasTransform ? '50%' : '0',
+    left: hasTransform ? '50%' : '0',
+    width: `${value.renderSize.width * value.scale}px`,
+    height: `${value.renderSize.height * value.scale}px`,
+    imageRendering:
+      Math.abs(renderScale - 1) < 0.001 ? 'auto' : 'pixelated',
+    opacity: value.opacity,
+    transform: hasTransform
+      ? [
+          'translate(-50%, -50%)',
+          `rotate(${value.rotation}deg)`,
+          `scale(${value.flipHorizontal ? -1 : 1}, ${value.flipVertical ? -1 : 1})`,
+        ].join(' ')
+      : 'none',
   }
 })
 
@@ -132,9 +158,11 @@ const contextMenuStyle = computed<CSSProperties>(() => {
   if (!value) return {}
   const menuWidth = 176
   const menuHeight = 300
+  const contentWidth = window.innerWidth - PIN_SHADOW_SIZE
+  const contentHeight = window.innerHeight - PIN_SHADOW_SIZE
   return {
-    left: `${Math.max(8, Math.min(window.innerWidth - menuWidth - 8, value.x))}px`,
-    top: `${Math.max(8, Math.min(window.innerHeight - menuHeight - 8, value.y))}px`,
+    left: `${Math.max(8, Math.min(contentWidth - menuWidth - 8, value.x))}px`,
+    top: `${Math.max(8, Math.min(contentHeight - menuHeight - 8, value.y))}px`,
   }
 })
 
@@ -142,10 +170,29 @@ function clampOpacity(value: number) {
   return Math.min(1, Math.max(0.1, Math.round(value * 20) / 20))
 }
 
+function showAdjustmentFeedback(type: PinWheelAction) {
+  if (!pin.value) return
+  adjustmentFeedback.value = {
+    label: type === 'opacity' ? '透明度' : '大小',
+    value:
+      type === 'opacity'
+        ? Math.round(pin.value.opacity * 100)
+        : Math.round(pin.value.scale * 100),
+  }
+  if (adjustmentFeedbackTimer !== undefined) {
+    window.clearTimeout(adjustmentFeedbackTimer)
+  }
+  adjustmentFeedbackTimer = window.setTimeout(() => {
+    adjustmentFeedback.value = undefined
+    adjustmentFeedbackTimer = undefined
+  }, 900)
+}
+
 async function changeOpacity(delta: number) {
   if (!pin.value) return
   const opacity = clampOpacity(pin.value.opacity + delta)
   pin.value = { ...pin.value, opacity }
+  showAdjustmentFeedback('opacity')
   try {
     await window.desktopWorkspace.screenshot.setPinOpacity(pin.value.pinId, opacity)
   } catch {
@@ -157,6 +204,7 @@ async function zoomPin(direction: PinnedScreenshotZoomDirection) {
   if (!pin.value) return
   try {
     pin.value = await window.desktopWorkspace.screenshot.zoomPin(pin.value.pinId, direction)
+    showAdjustmentFeedback('size')
   } catch {
     // 缩放失败时保留当前窗口，用户仍可通过组合键重试或右键关闭。
   }
@@ -173,12 +221,7 @@ async function transformPin(action: PinnedScreenshotTransformAction) {
 
 function handleWheel(event: WheelEvent) {
   if (isDragging.value) return
-  const action: PinWheelAction | undefined = event.ctrlKey
-    ? 'opacity'
-    : isCapsLockPressed
-      ? 'size'
-      : undefined
-  if (!action) return
+  const action: PinWheelAction = event.ctrlKey ? 'opacity' : 'size'
   event.preventDefault()
   if (wheelAction && wheelAction !== action) wheelDelta = 0
   wheelDelta += event.deltaY
@@ -269,7 +312,10 @@ function finishPinDrag(event: PointerEvent) {
 }
 
 function openContextMenu(event: MouseEvent) {
-  contextMenu.value = { x: event.clientX, y: event.clientY }
+  contextMenu.value = {
+    x: event.clientX - PIN_SHADOW_MARGIN,
+    y: event.clientY - PIN_SHADOW_MARGIN,
+  }
 }
 
 function closeContextMenu() {
@@ -307,33 +353,42 @@ function closePin() {
 }
 
 function updateWindowSize() {
-  windowSize.value = { width: window.innerWidth, height: window.innerHeight }
+  // 贴图拖动只允许改变位置，忽略系统移动窗口时可能产生的伪尺寸事件。
+  if (isDragging.value) return
+  const nextSize = { width: window.innerWidth, height: window.innerHeight }
+  if (
+    nextSize.width === windowSize.value.width &&
+    nextSize.height === windowSize.value.height
+  ) {
+    return
+  }
+  windowSize.value = nextSize
+  const value = pin.value
+  if (!value) return
+  const isQuarterTurn = value.rotation === 90 || value.rotation === 270
+  const baseWidth = isQuarterTurn ? value.renderSize.height : value.renderSize.width
+  const baseHeight = isQuarterTurn ? value.renderSize.width : value.renderSize.height
+  const contentWidth = Math.max(1, nextSize.width - PIN_SHADOW_SIZE)
+  const contentHeight = Math.max(1, nextSize.height - PIN_SHADOW_SIZE)
+  const expectedWidth = Math.ceil(baseWidth * value.scale) + PIN_SHADOW_SIZE
+  const expectedHeight = Math.ceil(baseHeight * value.scale) + PIN_SHADOW_SIZE
+  if (nextSize.width === expectedWidth && nextSize.height === expectedHeight) return
+  const scale = Math.sqrt(
+    (contentWidth * contentHeight) / (baseWidth * baseHeight),
+  )
+  pin.value = { ...value, scale: Math.min(10, Math.max(0.1, scale)) }
 }
 
 function handleKeyboard(event: KeyboardEvent) {
-  if (event.code === 'CapsLock') {
-    isCapsLockPressed = true
-    return
-  }
   if (event.key !== 'Escape' || !contextMenu.value) return
   event.preventDefault()
   closeContextMenu()
-}
-
-function handleKeyUp(event: KeyboardEvent) {
-  if (event.code === 'CapsLock') isCapsLockPressed = false
-}
-
-function resetPressedKeys() {
-  isCapsLockPressed = false
 }
 
 onMounted(async () => {
   window.addEventListener('resize', updateWindowSize)
   window.addEventListener('pointerdown', closeContextMenu)
   window.addEventListener('keydown', handleKeyboard)
-  window.addEventListener('keyup', handleKeyUp)
-  window.addEventListener('blur', resetPressedKeys)
   if (!pinId) return
   try {
     pin.value = await window.desktopWorkspace.screenshot.getPin(pinId)
@@ -346,13 +401,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', updateWindowSize)
   window.removeEventListener('pointerdown', closeContextMenu)
   window.removeEventListener('keydown', handleKeyboard)
-  window.removeEventListener('keyup', handleKeyUp)
-  window.removeEventListener('blur', resetPressedKeys)
   pendingPinMovePhase = undefined
   pinDragState = undefined
   if (wheelAnimationFrame !== undefined) window.cancelAnimationFrame(wheelAnimationFrame)
   if (pinMoveAnimationFrame !== undefined) {
     window.cancelAnimationFrame(pinMoveAnimationFrame)
+  }
+  if (adjustmentFeedbackTimer !== undefined) {
+    window.clearTimeout(adjustmentFeedbackTimer)
   }
 })
 </script>
@@ -360,12 +416,10 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .pinned-screenshot {
   position: fixed;
-  inset: 0;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 72%);
-  border-radius: 8px;
-  background: #111827;
-  box-shadow: 0 12px 38px rgb(15 23 42 / 38%);
+  inset: 8px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: 0 2px 6px rgb(15 23 42 / 26%);
   -webkit-app-region: no-drag;
 }
 
@@ -384,13 +438,25 @@ onBeforeUnmount(() => {
 
 .image-stage img {
   position: absolute;
-  top: 50%;
-  left: 50%;
   display: block;
-  object-fit: contain;
+  object-fit: fill;
   pointer-events: none;
   transform-origin: center;
   user-select: none;
+}
+
+.adjustment-feedback {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 15;
+  padding: 5px 8px;
+  border-radius: 5px;
+  color: #fff;
+  background: rgb(15 23 42 / 82%);
+  box-shadow: 0 4px 12px rgb(15 23 42 / 24%);
+  pointer-events: none;
+  font: 500 12px/1.2 Consolas, monospace;
 }
 
 .loading-state {

@@ -26,6 +26,8 @@ const screenshotOutputMetadataSchema = z
     sessionId: idSchema,
     action: z.enum(['copy', 'save', 'pin']),
     format: z.enum(['png', 'jpeg']),
+    pixelRatio: z.number().finite().min(0.1).max(10),
+    isLongScreenshot: z.boolean(),
   })
   .strict()
 const pinOpacitySchema = z.number().finite().min(0.1).max(1)
@@ -54,6 +56,8 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
       sessionId: rawInput.sessionId,
       action: rawInput.action,
       format: rawInput.format,
+      pixelRatio: rawInput.pixelRatio,
+      isLongScreenshot: rawInput.isLongScreenshot,
     })
     const bytes = rawInput.bytes
     if (!(bytes instanceof Uint8Array)) throw new Error('截图图像数据无效。')

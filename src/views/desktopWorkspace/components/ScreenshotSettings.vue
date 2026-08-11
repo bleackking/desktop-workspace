@@ -167,7 +167,7 @@
     <div class="setting-card">
       <div>
         <strong>贴图默认透明度</strong>
-        <span>固定到桌面后，可按住 Ctrl 并滚动鼠标继续调整。</span>
+        <span>滚轮可在 10%–1000% 间调整大小，按住 Ctrl 滚动可调整透明度。</span>
       </div>
       <label class="range-control opacity-control">
         <span>{{ Math.round(preferences.pinOpacity * 100) }}%</span>

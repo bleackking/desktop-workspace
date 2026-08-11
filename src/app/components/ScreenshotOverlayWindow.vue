@@ -2477,7 +2477,8 @@ async function outputScreenshot(action: ScreenshotOutputAction) {
   statusMessage.value = action === 'save' ? '正在保存截图…' : '正在处理截图…'
   try {
     const output = await composeOutputCanvas()
-    const format = preferences.value?.saveFormat ?? 'png'
+    // 桌面贴图始终保留无损像素，避免保存格式为 JPEG 时出现二次压缩。
+    const format = action === 'pin' ? 'png' : (preferences.value?.saveFormat ?? 'png')
     const blob = await new Promise<Blob>((resolve, reject) => {
       output.toBlob(
         (value) => (value ? resolve(value) : reject(new Error('截图编码失败。'))),
@@ -2489,6 +2490,8 @@ async function outputScreenshot(action: ScreenshotOutputAction) {
       sessionId,
       action,
       format,
+      pixelRatio: window.devicePixelRatio || 1,
+      isLongScreenshot: Boolean(longScreenshotCanvas.value),
       bytes: new Uint8Array(await blob.arrayBuffer()),
     })
     if (result.status !== 'success') {

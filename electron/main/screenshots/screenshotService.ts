@@ -51,6 +51,8 @@ const __dirname = path.dirname(__filename)
 const screenshotRendererEntry = path.join(__dirname, '../dist/screenshot.html')
 const MAX_OUTPUT_BYTES = 200 * 1024 * 1024
 const MAX_PIN_COUNT = 12
+const PIN_SHADOW_MARGIN = 8
+const PIN_SHADOW_SIZE = PIN_SHADOW_MARGIN * 2
 
 interface CapturedDisplay {
   display: Display
@@ -72,12 +74,21 @@ interface PinnedScreenshot {
   id: string
   dataUrl: string
   window: BrowserWindow
+  moveOutlineWindow: BrowserWindow
+  aspectRatio: number
+  scale: number
+  baseRenderScale: number
+  renderSize: {
+    width: number
+    height: number
+  }
   opacity: number
   hideToolbar: boolean
   rotation: PinnedScreenshotRotation
   flipHorizontal: boolean
   flipVertical: boolean
   clickThrough: boolean
+  nativeResizeSuspended: boolean
   dragState?: {
     cursor: Point
     bounds: Rectangle
@@ -243,7 +254,11 @@ export class ScreenshotService {
           }
         }
         if (preferences.autoCopy) clipboard.writeImage(image)
-        const pinId = this.createPinnedScreenshot(image, input.format)
+        const pinId = this.createPinnedScreenshot(
+          image,
+          input.pixelRatio,
+          input.isLongScreenshot,
+        )
         this.completeSession(preferences.playSound)
         return { status: 'success', message: '截图已固定在桌面。', pinId }
       }
@@ -363,6 +378,8 @@ export class ScreenshotService {
   closePin(webContentsId: number, pinId: string) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
     if (pin.window.isDestroyed()) return
+    this.hidePinMoveOutline(pin)
+    pin.dragState = undefined
     pin.window.hide()
     setTimeout(() => {
       if (!pin.window.isDestroyed()) pin.window.close()
@@ -371,6 +388,8 @@ export class ScreenshotService {
 
   hidePin(webContentsId: number, pinId: string) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
+    this.hidePinMoveOutline(pin)
+    pin.dragState = undefined
     if (!pin.window.isDestroyed()) pin.window.hide()
   }
 
@@ -378,7 +397,6 @@ export class ScreenshotService {
     const pin = this.requireOwnedPin(webContentsId, pinId)
     const nextOpacity = Math.min(1, Math.max(0.1, opacity))
     pin.opacity = nextOpacity
-    if (!pin.window.isDestroyed()) pin.window.setOpacity(nextOpacity)
   }
 
   zoomPin(
@@ -388,27 +406,56 @@ export class ScreenshotService {
   ) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
     const bounds = pin.window.getBounds()
-    const cursor = screen.getCursorScreenPoint()
-    const display = screen.getDisplayNearestPoint(cursor)
-    const factor = direction === 'in' ? 1.1 : 1 / 1.1
-    const minimumWidth = 96
-    const minimumHeight = 72
-    const maximumWidth = Math.max(960, display.workArea.width * 3)
-    const maximumHeight = Math.max(720, display.workArea.height * 3)
-    const width = Math.round(
-      Math.min(maximumWidth, Math.max(minimumWidth, bounds.width * factor)),
+    const isQuarterTurn = pin.rotation === 90 || pin.rotation === 270
+    const initialWidth = isQuarterTurn
+      ? pin.renderSize.height
+      : pin.renderSize.width
+    const initialHeight = isQuarterTurn
+      ? pin.renderSize.width
+      : pin.renderSize.height
+    const contentWidth = Math.max(1, bounds.width - PIN_SHADOW_SIZE)
+    const contentHeight = Math.max(1, bounds.height - PIN_SHADOW_SIZE)
+    const measuredScale = Math.sqrt(
+      (contentWidth * contentHeight) / (initialWidth * initialHeight),
     )
-    const height = Math.round(
-      Math.min(maximumHeight, Math.max(minimumHeight, bounds.height * factor)),
-    )
-    const anchorX = Math.min(1, Math.max(0, (cursor.x - bounds.x) / bounds.width))
-    const anchorY = Math.min(1, Math.max(0, (cursor.y - bounds.y) / bounds.height))
+    const currentScale =
+      Math.abs(measuredScale - pin.scale) <= 0.02 ? pin.scale : measuredScale
+    let requestedScale = currentScale * (direction === 'in' ? 1.1 : 1 / 1.1)
+    const crossesOriginalSize =
+      (currentScale < 1 && requestedScale >= 1) ||
+      (currentScale > 1 && requestedScale <= 1)
+    if (crossesOriginalSize || Math.abs(requestedScale - 1) <= 0.02) {
+      requestedScale = 1
+    }
+    const scale = Math.min(10, Math.max(0.1, requestedScale))
+    const reachedSizeLimit =
+      (direction === 'out' && currentScale <= 0.1) ||
+      (direction === 'in' && currentScale >= 10)
+    if (reachedSizeLimit) return this.toPinView(pin)
+    const width = Math.max(1, Math.ceil(initialWidth * scale)) + PIN_SHADOW_SIZE
+    const height = Math.max(1, Math.ceil(initialHeight * scale)) + PIN_SHADOW_SIZE
+    if (width === bounds.width && height === bounds.height) {
+      pin.scale = scale
+      return this.toPinView(pin)
+    }
+    const shouldSuspendNativeResize =
+      process.platform === 'win32' && (contentWidth < 180 || contentHeight < 120)
+    // Windows 原生缩放边框存在系统最小尺寸，小尺寸阶段暂时关闭以保证可缩放至 10%。
+    if (shouldSuspendNativeResize && !pin.nativeResizeSuspended) {
+      pin.window.setResizable(false)
+      pin.nativeResizeSuspended = true
+    }
     pin.window.setBounds({
-      x: Math.round(cursor.x - width * anchorX),
-      y: Math.round(cursor.y - height * anchorY),
+      x: bounds.x,
+      y: bounds.y,
       width,
       height,
     })
+    if (!shouldSuspendNativeResize && pin.nativeResizeSuspended) {
+      pin.window.setResizable(true)
+      pin.nativeResizeSuspended = false
+    }
+    pin.scale = scale
     return this.toPinView(pin)
   }
 
@@ -419,23 +466,28 @@ export class ScreenshotService {
   ) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
     if (pin.window.isDestroyed()) return
+    const cursor = screen.getCursorScreenPoint()
     if (phase === 'start') {
+      const bounds = pin.window.getBounds()
       pin.dragState = {
-        cursor: screen.getCursorScreenPoint(),
-        bounds: pin.window.getBounds(),
+        cursor,
+        bounds,
       }
+      this.showPinMoveOutline(pin, bounds)
       return
     }
     if (!pin.dragState) return
-    const cursor = screen.getCursorScreenPoint()
     const { bounds } = pin.dragState
-    pin.window.setBounds({
-      x: bounds.x + cursor.x - pin.dragState.cursor.x,
-      y: bounds.y + cursor.y - pin.dragState.cursor.y,
-      width: bounds.width,
-      height: bounds.height,
-    })
-    if (phase === 'end') pin.dragState = undefined
+    const nextX = bounds.x + cursor.x - pin.dragState.cursor.x
+    const nextY = bounds.y + cursor.y - pin.dragState.cursor.y
+    if (phase === 'update') {
+      this.movePinOutline(pin, nextX, nextY)
+      return
+    }
+    // 松开后只提交最终坐标，原贴图在拖动期间不参与重绘或尺寸计算。
+    this.hidePinMoveOutline(pin)
+    pin.window.setPosition(nextX, nextY, false)
+    pin.dragState = undefined
   }
 
   transformPin(
@@ -458,6 +510,7 @@ export class ScreenshotService {
       pin.rotation = ((pin.rotation + rotationStep) % 360) as PinnedScreenshotRotation
       this.swapPinWindowAxes(pin.window)
     }
+    this.updatePinWindowAspectRatio(pin)
     return this.toPinView(pin)
   }
 
@@ -589,57 +642,177 @@ export class ScreenshotService {
     return overlayWindow
   }
 
-  private createPinnedScreenshot(image: NativeImage, format: 'png' | 'jpeg') {
+  private createPinnedScreenshot(
+    image: NativeImage,
+    pixelRatio: number,
+    isLongScreenshot: boolean,
+  ) {
     const preferences = this.settingsService.getApplicationSettings().screenshotPreferences
     const pinId = randomUUID()
     const imageSize = image.getSize()
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const logicalImageWidth = imageSize.width / pixelRatio
+    const logicalImageHeight = imageSize.height / pixelRatio
     const maxWidth = Math.min(720, Math.max(240, display.workArea.width * 0.55))
     const maxHeight = Math.min(560, Math.max(180, display.workArea.height * 0.55))
-    const scale = Math.min(1, maxWidth / imageSize.width, maxHeight / imageSize.height)
-    const width = Math.max(180, Math.round(imageSize.width * scale))
-    const height = Math.max(120, Math.round(imageSize.height * scale))
+    const scale = isLongScreenshot
+      ? Math.min(1, maxWidth / logicalImageWidth, maxHeight / logicalImageHeight)
+      : 1
+    const renderSize = {
+      width: logicalImageWidth * scale,
+      height: logicalImageHeight * scale,
+    }
+    const contentWidth = Math.max(1, Math.ceil(renderSize.width))
+    const contentHeight = Math.max(1, Math.ceil(renderSize.height))
+    const width = contentWidth + PIN_SHADOW_SIZE
+    const height = contentHeight + PIN_SHADOW_SIZE
+    const aspectRatio = renderSize.width / renderSize.height
+    const nativeResizeSuspended =
+      process.platform === 'win32' && (contentWidth < 180 || contentHeight < 120)
     const pinnedWindow = new BrowserWindow({
       width,
       height,
-      minWidth: 96,
-      minHeight: 72,
+      minWidth: Math.max(1, Math.round(contentWidth * 0.1)) + PIN_SHADOW_SIZE,
+      minHeight: Math.max(1, Math.round(contentHeight * 0.1)) + PIN_SHADOW_SIZE,
+      maxWidth: Math.round(contentWidth * 10) + PIN_SHADOW_SIZE,
+      maxHeight: Math.round(contentHeight * 10) + PIN_SHADOW_SIZE,
       show: false,
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
       alwaysOnTop: true,
       skipTaskbar: false,
-      resizable: false,
-      hasShadow: true,
+      resizable: !nativeResizeSuspended,
+      hasShadow: false,
       icon: resolveApplicationIconPath(),
       webPreferences: this.secureWebPreferences(),
+    })
+    const moveOutlineWindow = this.createPinMoveOutlineWindow()
+    pinnedWindow.setAspectRatio(aspectRatio, {
+      width: PIN_SHADOW_SIZE,
+      height: PIN_SHADOW_SIZE,
     })
     pinnedWindow.setAlwaysOnTop(true, 'floating')
     if (process.platform === 'darwin') {
       pinnedWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     }
-    pinnedWindow.setOpacity(preferences.pinOpacity)
     this.restrictNavigation(pinnedWindow)
-    const encodedImage =
-      format === 'jpeg' ? image.toJPEG(preferences.jpegQuality) : image.toPNG()
-    const dataUrl = `data:image/${format};base64,${encodedImage.toString('base64')}`
+    const dataUrl = `data:image/png;base64,${image.toPNG().toString('base64')}`
     this.pins.set(pinId, {
       id: pinId,
       dataUrl,
       window: pinnedWindow,
+      moveOutlineWindow,
+      aspectRatio,
+      scale: 1,
+      baseRenderScale: scale,
+      renderSize,
       opacity: preferences.pinOpacity,
       hideToolbar: preferences.hidePinToolbar,
       rotation: 0,
       flipHorizontal: false,
       flipVertical: false,
       clickThrough: false,
+      nativeResizeSuspended,
     })
-    pinnedWindow.on('closed', () => this.pins.delete(pinId))
+    pinnedWindow.on('closed', () => {
+      if (!moveOutlineWindow.isDestroyed()) moveOutlineWindow.destroy()
+      this.pins.delete(pinId)
+    })
     void this.loadRenderer(pinnedWindow, { window: 'screenshot-pin', pinId }).then(() => {
       if (!pinnedWindow.isDestroyed()) pinnedWindow.show()
     })
     return pinId
+  }
+
+  private createPinMoveOutlineWindow() {
+    const outlineWindow = new BrowserWindow({
+      width: 1,
+      height: 1,
+      show: false,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      hasShadow: false,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        devTools: false,
+        backgroundThrottling: false,
+      },
+    })
+    outlineWindow.setIgnoreMouseEvents(true)
+    outlineWindow.setAlwaysOnTop(true, 'floating')
+    if (process.platform === 'darwin') {
+      outlineWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    }
+    this.restrictNavigation(outlineWindow)
+    const outlineDocument = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'"
+    />
+    <style>
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        box-sizing: border-box;
+        border: 1px solid rgb(248 250 252 / 96%);
+        box-shadow: inset 0 0 0 1px rgb(15 23 42 / 68%);
+      }
+    </style>
+  </head>
+  <body></body>
+</html>`
+    void outlineWindow
+      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(outlineDocument)}`)
+      .catch(() => {
+        if (!outlineWindow.isDestroyed()) outlineWindow.destroy()
+      })
+    return outlineWindow
+  }
+
+  private showPinMoveOutline(pin: PinnedScreenshot, bounds: Rectangle) {
+    const outlineWindow = pin.moveOutlineWindow
+    if (outlineWindow.isDestroyed()) return
+    outlineWindow.setBounds({
+      x: bounds.x + PIN_SHADOW_MARGIN,
+      y: bounds.y + PIN_SHADOW_MARGIN,
+      width: Math.max(1, bounds.width - PIN_SHADOW_SIZE),
+      height: Math.max(1, bounds.height - PIN_SHADOW_SIZE),
+    })
+    outlineWindow.showInactive()
+    outlineWindow.moveTop()
+  }
+
+  private movePinOutline(pin: PinnedScreenshot, x: number, y: number) {
+    const outlineWindow = pin.moveOutlineWindow
+    if (outlineWindow.isDestroyed()) return
+    outlineWindow.setPosition(
+      x + PIN_SHADOW_MARGIN,
+      y + PIN_SHADOW_MARGIN,
+      false,
+    )
+  }
+
+  private hidePinMoveOutline(pin: PinnedScreenshot) {
+    if (!pin.moveOutlineWindow.isDestroyed()) pin.moveOutlineWindow.hide()
   }
 
   private secureWebPreferences(): Electron.WebPreferences {
@@ -703,6 +876,9 @@ export class ScreenshotService {
     return {
       pinId: pin.id,
       imageDataUrl: pin.dataUrl,
+      scale: pin.scale,
+      baseRenderScale: pin.baseRenderScale,
+      renderSize: pin.renderSize,
       opacity: pin.opacity,
       hideToolbar: pin.hideToolbar,
       rotation: pin.rotation,
@@ -721,6 +897,25 @@ export class ScreenshotService {
       width: bounds.height,
       height: bounds.width,
     })
+  }
+
+  private updatePinWindowAspectRatio(pin: PinnedScreenshot) {
+    if (pin.window.isDestroyed()) return
+    const isQuarterTurn = pin.rotation === 90 || pin.rotation === 270
+    const width = isQuarterTurn ? pin.renderSize.height : pin.renderSize.width
+    const height = isQuarterTurn ? pin.renderSize.width : pin.renderSize.height
+    pin.window.setMinimumSize(
+      Math.max(1, Math.round(width * 0.1)) + PIN_SHADOW_SIZE,
+      Math.max(1, Math.round(height * 0.1)) + PIN_SHADOW_SIZE,
+    )
+    pin.window.setMaximumSize(
+      Math.round(width * 10) + PIN_SHADOW_SIZE,
+      Math.round(height * 10) + PIN_SHADOW_SIZE,
+    )
+    pin.window.setAspectRatio(isQuarterTurn ? 1 / pin.aspectRatio : pin.aspectRatio, {
+      width: PIN_SHADOW_SIZE,
+      height: PIN_SHADOW_SIZE,
+    )
   }
 
   private completeSession(playSound: boolean) {

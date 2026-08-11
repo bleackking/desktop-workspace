@@ -14,7 +14,7 @@ export type PinnedScreenshotTransformAction =
   | 'flip-vertical'
   | 'reset'
 
-/** 贴图窗口拖动阶段，由主进程统一读取系统鼠标坐标。 */
+/** 贴图窗口拖动阶段，由主进程读取系统鼠标坐标。 */
 export type PinnedScreenshotMovePhase = 'start' | 'update' | 'end'
 
 export type ScreenshotAnnotationTool =
@@ -116,6 +116,8 @@ export interface ScreenshotOutputInput {
   sessionId: string
   action: ScreenshotOutputAction
   format: ScreenshotSaveFormat
+  pixelRatio: number
+  isLongScreenshot: boolean
   bytes: Uint8Array
 }
 
@@ -143,6 +145,9 @@ export type LongScreenshotStepResult =
 export interface PinnedScreenshotView {
   pinId: string
   imageDataUrl: string
+  scale: number
+  baseRenderScale: number
+  renderSize: ScreenshotImageSize
   opacity: number
   hideToolbar: boolean
   rotation: PinnedScreenshotRotation
