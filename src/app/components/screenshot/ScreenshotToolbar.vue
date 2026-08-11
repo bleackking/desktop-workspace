@@ -28,7 +28,7 @@
     </button>
 
     <span class="toolbar-divider" />
-    <div class="color-control">
+    <div v-if="props.tool !== 'mosaic'" class="color-control">
       <button
         type="button"
         class="tool-button color-button"
@@ -147,7 +147,7 @@ const tools: { id: ScreenshotAnnotationTool; label: string; icon: string }[] = [
   { id: 'line', label: '直线', icon: '╱' },
   { id: 'pen', label: '画笔', icon: '✎' },
   { id: 'text', label: '文字', icon: 'T' },
-  { id: 'mosaic', label: '马赛克遮挡', icon: '▦' },
+  { id: 'mosaic', label: '马赛克', icon: '▦' },
   { id: 'serial', label: '序号标记', icon: '①' },
 ]
 

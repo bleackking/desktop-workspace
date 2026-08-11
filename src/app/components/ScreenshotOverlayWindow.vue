@@ -209,6 +209,11 @@
         :format="penFormatting"
         @update="updatePenFormatting"
       />
+      <ScreenshotMosaicToolbar
+        v-else-if="activeTool === 'mosaic'"
+        :format="mosaicFormatting"
+        @update="updateMosaicFormatting"
+      />
       <ScreenshotTextToolbar
         v-else-if="activeTool === 'text'"
         :format="textFormatting"
@@ -237,6 +242,7 @@ import {
 } from 'vue'
 import type {
   Canvas as FabricCanvas,
+  FabricImage,
   FabricObject,
   IText,
   TPointerEvent,
@@ -252,11 +258,13 @@ import {
   stitchLongScreenshotFrames,
 } from '@/utils/screenshotLongStitch'
 import ScreenshotToolbar from './screenshot/ScreenshotToolbar.vue'
+import ScreenshotMosaicToolbar from './screenshot/ScreenshotMosaicToolbar.vue'
 import ScreenshotShapeToolbar from './screenshot/ScreenshotShapeToolbar.vue'
 import ScreenshotStrokeToolbar from './screenshot/ScreenshotStrokeToolbar.vue'
 import ScreenshotTextToolbar from './screenshot/ScreenshotTextToolbar.vue'
 import type {
   ScreenshotAnnotationTool,
+  ScreenshotMosaicFormatting,
   ScreenshotShapeFormatting,
   ScreenshotShapeTool,
   ScreenshotStrokeFormatting,
@@ -301,6 +309,22 @@ interface ScreenshotHistorySnapshot {
   fabric: ReturnType<FabricCanvas['toJSON']>
   textAnnotations: NativeTextAnnotationState[]
   nextTextAnnotationId: number
+}
+
+interface ActiveMosaicStroke {
+  object: FabricImage & ScreenshotFabricObject
+  canvas: HTMLCanvasElement
+  context: CanvasRenderingContext2D
+  pattern: CanvasPattern
+  brushSize: number
+  lastPoint: { x: number; y: number }
+  bounds: { left: number; top: number; right: number; bottom: number }
+}
+
+interface ActiveMosaicArea {
+  object: FabricImage & ScreenshotFabricObject
+  source: HTMLCanvasElement
+  bounds: ScreenshotRectangle
 }
 
 interface NativeTextPointerTransformState {
@@ -371,6 +395,11 @@ const lineFormatting = ref<ScreenshotStrokeFormatting>({
 const penFormatting = ref<ScreenshotStrokeFormatting>({
   strokeWidth: 3,
   color: '#ef4444',
+})
+const mosaicFormatting = ref<ScreenshotMosaicFormatting>({
+  mode: 'area',
+  brushSize: 17,
+  strength: 3,
 })
 const textFormatting = ref<ScreenshotTextFormatting>({
   bold: false,
@@ -454,6 +483,9 @@ let fabricCanvas: FabricCanvas | undefined
 let fabricRuntime: FabricRuntime | undefined
 let fabricRuntimePromise: Promise<FabricRuntime> | undefined
 let activeShape: ScreenshotFabricObject | undefined
+let activeMosaicStroke: ActiveMosaicStroke | undefined
+let activeMosaicArea: ActiveMosaicArea | undefined
+let mosaicSourceCanvas: HTMLCanvasElement | undefined
 let shapeStart = { x: 0, y: 0 }
 let isRestoringHistory = false
 let statusClearTimer: number | undefined
@@ -578,7 +610,9 @@ const toolbarStyle = computed(() => toolbarLayout.value.style)
 const opensColorPanelBelow = computed(() => toolbarLayout.value.opensColorPanelBelow)
 
 const hasAnnotationConfigToolbar = computed(() =>
-  ['rectangle', 'circle', 'line', 'pen', 'text'].includes(activeTool.value),
+  ['rectangle', 'circle', 'line', 'pen', 'mosaic', 'text'].includes(
+    activeTool.value,
+  ),
 )
 
 const magnifierStyle = computed<CSSProperties>(() => {
@@ -604,6 +638,7 @@ const isMagnifierVisible = computed(
 )
 
 watch(selection, async () => {
+  mosaicSourceCanvas = undefined
   drawBackground()
   await nextTick()
   resizeFabricCanvas()
@@ -1311,6 +1346,10 @@ function disposeFabricCanvas() {
   if (fabricCanvas) void fabricCanvas.dispose()
   fabricCanvas = undefined
   activeShape = undefined
+  activeMosaicStroke = undefined
+  activeMosaicArea = undefined
+  mosaicSourceCanvas = undefined
+  isDrawingShape.value = false
   activeTextEditor.value = undefined
   nativeTextEditor.value = undefined
   nativeTextTransform.value = undefined
@@ -1403,6 +1442,23 @@ function updatePenFormatting(patch: Partial<ScreenshotStrokeFormatting>) {
   updateStrokeFormatting('pen', penFormatting, patch)
 }
 
+function updateMosaicFormatting(patch: Partial<ScreenshotMosaicFormatting>) {
+  mosaicFormatting.value = {
+    mode: patch.mode ?? mosaicFormatting.value.mode,
+    brushSize: clamp(
+      patch.brushSize ?? mosaicFormatting.value.brushSize,
+      8,
+      64,
+    ),
+    strength: clamp(
+      patch.strength ?? mosaicFormatting.value.strength,
+      1,
+      8,
+    ),
+  }
+  if (patch.strength !== undefined) mosaicSourceCanvas = undefined
+}
+
 async function saveLastAnnotationTool(tool: ScreenshotAnnotationTool) {
   const view = session.value
   if (!view) return
@@ -1479,6 +1535,15 @@ function handleFabricMouseDown(options: { e: TPointerEvent; target?: FabricObjec
 
   if (activeTool.value === 'serial') {
     addSerialMarker(pointer.x, pointer.y)
+    return
+  }
+
+  if (activeTool.value === 'mosaic') {
+    if (mosaicFormatting.value.mode === 'area') {
+      startMosaicArea(pointer.x, pointer.y, runtime)
+    } else {
+      startMosaicStroke(pointer.x, pointer.y, runtime)
+    }
     return
   }
 
@@ -1684,20 +1749,16 @@ function createShape(tool: ScreenshotAnnotationTool, x: number, y: number) {
     evented: false,
   }
   let object: ScreenshotFabricObject | undefined
-  if (tool === 'rectangle' || tool === 'mosaic') {
+  if (tool === 'rectangle') {
     object = new runtime.Rect({
       ...common,
       left: x,
       top: y,
       width: 1,
       height: 1,
-      fill:
-        tool === 'mosaic'
-          ? 'rgba(71, 85, 105, 0.78)'
-          : shapeFormatting.value.filled
-            ? shapeFormatting.value.color
-            : 'transparent',
-      strokeDashArray: tool === 'mosaic' ? [5, 4] : undefined,
+      fill: shapeFormatting.value.filled
+        ? shapeFormatting.value.color
+        : 'transparent',
     }) as ScreenshotFabricObject
   } else if (tool === 'circle') {
     object = new runtime.Ellipse({
@@ -1799,10 +1860,302 @@ function resolveLinearShapeEnd(endX: number, endY: number, shouldSnap: boolean) 
   }
 }
 
+function createMosaicSourceCanvas() {
+  if (mosaicSourceCanvas) return mosaicSourceCanvas
+  const value = selection.value
+  const image = sourceImage.value
+  if (!value || (!image && !longScreenshotCanvas.value)) return undefined
+  const width = Math.max(1, Math.round(value.width))
+  const height = Math.max(1, Math.round(value.height))
+  const pixelSize = mosaicFormatting.value.strength * 3
+  const sampleCanvas = document.createElement('canvas')
+  sampleCanvas.width = Math.max(1, Math.ceil(width / pixelSize))
+  sampleCanvas.height = Math.max(1, Math.ceil(height / pixelSize))
+  const sampleContext = sampleCanvas.getContext('2d')
+  if (!sampleContext) return undefined
+
+  if (longScreenshotCanvas.value) {
+    sampleContext.drawImage(
+      longScreenshotCanvas.value,
+      0,
+      0,
+      sampleCanvas.width,
+      sampleCanvas.height,
+    )
+  } else if (image) {
+    const scaleX = image.naturalWidth / window.innerWidth
+    const scaleY = image.naturalHeight / window.innerHeight
+    sampleContext.drawImage(
+      image,
+      value.x * scaleX,
+      value.y * scaleY,
+      value.width * scaleX,
+      value.height * scaleY,
+      0,
+      0,
+      sampleCanvas.width,
+      sampleCanvas.height,
+    )
+  }
+
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) return undefined
+  // 先缩小取样，再关闭平滑放大，生成与当前截图区域对齐的像素块。
+  context.imageSmoothingEnabled = false
+  context.drawImage(sampleCanvas, 0, 0, width, height)
+  mosaicSourceCanvas = canvas
+  return canvas
+}
+
+function startMosaicArea(x: number, y: number, runtime: FabricRuntime) {
+  if (!fabricCanvas) return
+  const source = createMosaicSourceCanvas()
+  if (!source) return
+  const left = clamp(x, 0, source.width - 1)
+  const top = clamp(y, 0, source.height - 1)
+  const object = new runtime.FabricImage(source, {
+    left,
+    top,
+    width: 1,
+    height: 1,
+    cropX: left,
+    cropY: top,
+    originX: 'left',
+    originY: 'top',
+    selectable: false,
+    evented: false,
+    objectCaching: false,
+  }) as FabricImage & ScreenshotFabricObject
+  object.screenshotTool = 'mosaic'
+  activeMosaicArea = {
+    object,
+    source,
+    bounds: { x: left, y: top, width: 0, height: 0 },
+  }
+  isDrawingShape.value = true
+  fabricCanvas.add(object)
+  fabricCanvas.requestRenderAll()
+}
+
+function updateMosaicArea(x: number, y: number) {
+  const area = activeMosaicArea
+  if (!area || !fabricCanvas) return
+  const endX = clamp(x, 0, area.source.width)
+  const endY = clamp(y, 0, area.source.height)
+  const bounds = normalizeRectangle(shapeStart.x, shapeStart.y, endX, endY)
+  area.bounds = bounds
+  area.object.set({
+    left: bounds.x,
+    top: bounds.y,
+    width: Math.max(1, bounds.width),
+    height: Math.max(1, bounds.height),
+    cropX: bounds.x,
+    cropY: bounds.y,
+    dirty: true,
+  })
+  area.object.setCoords()
+  fabricCanvas.requestRenderAll()
+}
+
+function finishMosaicArea() {
+  const area = activeMosaicArea
+  if (!area || !fabricCanvas) return
+  activeMosaicArea = undefined
+  isDrawingShape.value = false
+  if (area.bounds.width < 2 || area.bounds.height < 2) {
+    fabricCanvas.remove(area.object)
+    fabricCanvas.requestRenderAll()
+    return
+  }
+  const left = clamp(Math.floor(area.bounds.x), 0, area.source.width - 1)
+  const top = clamp(Math.floor(area.bounds.y), 0, area.source.height - 1)
+  const right = clamp(
+    Math.ceil(area.bounds.x + area.bounds.width),
+    left + 1,
+    area.source.width,
+  )
+  const bottom = clamp(
+    Math.ceil(area.bounds.y + area.bounds.height),
+    top + 1,
+    area.source.height,
+  )
+  const width = right - left
+  const height = bottom - top
+  const croppedCanvas = document.createElement('canvas')
+  croppedCanvas.width = width
+  croppedCanvas.height = height
+  croppedCanvas.getContext('2d')?.drawImage(
+    area.source,
+    left,
+    top,
+    width,
+    height,
+    0,
+    0,
+    width,
+    height,
+  )
+  // 区域模式只保存实际矩形内容，避免历史记录携带整张像素化截图。
+  area.object.setElement(croppedCanvas, { width, height })
+  area.object.set({
+    left,
+    top,
+    width,
+    height,
+    cropX: 0,
+    cropY: 0,
+    dirty: true,
+  })
+  area.object.setCoords()
+  recordHistory()
+  fabricCanvas.requestRenderAll()
+}
+
+function expandMosaicBounds(
+  stroke: ActiveMosaicStroke,
+  point: { x: number; y: number },
+) {
+  const radius = stroke.brushSize / 2 + 1
+  stroke.bounds.left = Math.min(stroke.bounds.left, point.x - radius)
+  stroke.bounds.top = Math.min(stroke.bounds.top, point.y - radius)
+  stroke.bounds.right = Math.max(stroke.bounds.right, point.x + radius)
+  stroke.bounds.bottom = Math.max(stroke.bounds.bottom, point.y + radius)
+}
+
+function renderMosaicStrokePoint(
+  stroke: ActiveMosaicStroke,
+  x: number,
+  y: number,
+) {
+  const context = stroke.context
+  context.save()
+  context.fillStyle = stroke.pattern
+  context.beginPath()
+  context.arc(x, y, stroke.brushSize / 2, 0, Math.PI * 2)
+  context.fill()
+  context.restore()
+  expandMosaicBounds(stroke, { x, y })
+}
+
+function continueMosaicStroke(x: number, y: number) {
+  const stroke = activeMosaicStroke
+  if (!stroke || !fabricCanvas) return
+  const context = stroke.context
+  context.save()
+  context.strokeStyle = stroke.pattern
+  context.lineWidth = stroke.brushSize
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  context.beginPath()
+  context.moveTo(stroke.lastPoint.x, stroke.lastPoint.y)
+  context.lineTo(x, y)
+  context.stroke()
+  context.restore()
+  expandMosaicBounds(stroke, stroke.lastPoint)
+  expandMosaicBounds(stroke, { x, y })
+  stroke.lastPoint = { x, y }
+  stroke.object.dirty = true
+  fabricCanvas.requestRenderAll()
+}
+
+function startMosaicStroke(x: number, y: number, runtime: FabricRuntime) {
+  if (!fabricCanvas) return
+  const source = createMosaicSourceCanvas()
+  if (!source) return
+  const canvas = document.createElement('canvas')
+  canvas.width = source.width
+  canvas.height = source.height
+  const context = canvas.getContext('2d')
+  const pattern = context?.createPattern(source, 'no-repeat')
+  if (!context || !pattern) return
+  const object = new runtime.FabricImage(canvas, {
+    left: 0,
+    top: 0,
+    originX: 'left',
+    originY: 'top',
+    selectable: false,
+    evented: false,
+    objectCaching: false,
+  }) as FabricImage & ScreenshotFabricObject
+  object.screenshotTool = 'mosaic'
+  const brushSize = mosaicFormatting.value.brushSize
+  activeMosaicStroke = {
+    object,
+    canvas,
+    context,
+    pattern,
+    brushSize,
+    lastPoint: { x, y },
+    bounds: {
+      left: x - brushSize / 2,
+      top: y - brushSize / 2,
+      right: x + brushSize / 2,
+      bottom: y + brushSize / 2,
+    },
+  }
+  isDrawingShape.value = true
+  renderMosaicStrokePoint(activeMosaicStroke, x, y)
+  fabricCanvas.add(object)
+  fabricCanvas.requestRenderAll()
+}
+
+function finishMosaicStroke() {
+  const stroke = activeMosaicStroke
+  if (!stroke || !fabricCanvas) return
+  activeMosaicStroke = undefined
+  isDrawingShape.value = false
+  const left = clamp(Math.floor(stroke.bounds.left), 0, stroke.canvas.width - 1)
+  const top = clamp(Math.floor(stroke.bounds.top), 0, stroke.canvas.height - 1)
+  const right = clamp(
+    Math.ceil(stroke.bounds.right),
+    left + 1,
+    stroke.canvas.width,
+  )
+  const bottom = clamp(
+    Math.ceil(stroke.bounds.bottom),
+    top + 1,
+    stroke.canvas.height,
+  )
+  const width = right - left
+  const height = bottom - top
+  const croppedCanvas = document.createElement('canvas')
+  croppedCanvas.width = width
+  croppedCanvas.height = height
+  croppedCanvas.getContext('2d')?.drawImage(
+    stroke.canvas,
+    left,
+    top,
+    width,
+    height,
+    0,
+    0,
+    width,
+    height,
+  )
+  // 完成单次涂抹后裁掉透明区域，避免历史记录重复保存整张截图尺寸的画布。
+  stroke.object.setElement(croppedCanvas, { width, height })
+  stroke.object.set({ left, top, width, height, dirty: true })
+  stroke.object.setCoords()
+  recordHistory()
+  fabricCanvas.requestRenderAll()
+}
+
 function handleFabricMouseMove(options: { e: TPointerEvent }) {
   const runtime = fabricRuntime
-  if (!fabricCanvas || !runtime || !activeShape || !isDrawingShape.value) return
+  if (!fabricCanvas || !runtime) return
   const pointer = fabricCanvas.getScenePoint(options.e)
+  if (activeTool.value === 'mosaic' && activeMosaicArea) {
+    updateMosaicArea(pointer.x, pointer.y)
+    return
+  }
+  if (activeTool.value === 'mosaic' && activeMosaicStroke) {
+    continueMosaicStroke(pointer.x, pointer.y)
+    return
+  }
+  if (!activeShape || !isDrawingShape.value) return
   const event = options.e as MouseEvent
   let width = pointer.x - shapeStart.x
   let height = pointer.y - shapeStart.y
@@ -1862,6 +2215,14 @@ function finishActiveShape() {
 }
 
 function handleFabricMouseUp() {
+  if (activeMosaicArea) {
+    finishMosaicArea()
+    return
+  }
+  if (activeMosaicStroke) {
+    finishMosaicStroke()
+    return
+  }
   finishActiveShape()
 }
 
@@ -2325,6 +2686,16 @@ function finishCurrentAnnotation() {
   const runtime = fabricRuntime
   if (runtime && activeObject instanceof runtime.IText && activeObject.isEditing) {
     finishTextEditing(activeObject)
+    return true
+  }
+  if (activeMosaicArea) {
+    // 右键结束区域马赛克时保留已经框选的矩形内容。
+    finishMosaicArea()
+    return true
+  }
+  if (activeMosaicStroke) {
+    // 右键结束马赛克涂抹时保留已经覆盖的区域。
+    finishMosaicStroke()
     return true
   }
   if (activeShape) {

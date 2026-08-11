@@ -18,6 +18,15 @@ export interface ScreenshotStrokeFormatting {
   color: string
 }
 
+/** 马赛克标注独立维护区域/涂抹模式、涂抹宽度和像素颗粒强度。 */
+export type ScreenshotMosaicMode = 'area' | 'brush'
+
+export interface ScreenshotMosaicFormatting {
+  mode: ScreenshotMosaicMode
+  brushSize: number
+  strength: number
+}
+
 /** 当前文字标注编辑器使用的即时格式。 */
 export interface ScreenshotTextFormatting {
   bold: boolean
