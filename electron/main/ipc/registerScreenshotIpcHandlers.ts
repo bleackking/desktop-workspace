@@ -14,6 +14,18 @@ const screenshotOutputMetadataSchema = z
     pixelRatio: z.number().finite().min(0.1).max(10),
   })
   .strict()
+
+function parseScreenshotBytes(value: unknown) {
+  if (value instanceof ArrayBuffer) return value
+
+  if (ArrayBuffer.isView(value)) {
+    // 兼容热更新前传入的类型化数组，并消除跨上下文原型差异。
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer
+  }
+
+  throw new Error('截图图像数据无效。')
+}
+
 const pinOpacitySchema = z.number().finite().min(0.1).max(1)
 const pixelColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const pinZoomDirectionSchema = z.enum(['in', 'out'])
@@ -42,8 +54,7 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
       format: rawInput.format,
       pixelRatio: rawInput.pixelRatio,
     })
-    const bytes = rawInput.bytes
-    if (!(bytes instanceof Uint8Array)) throw new Error('截图图像数据无效。')
+    const bytes = parseScreenshotBytes(rawInput.bytes)
     return screenshotService.finish(
       event.sender.id,
       { ...metadata, bytes } satisfies ScreenshotOutputInput,

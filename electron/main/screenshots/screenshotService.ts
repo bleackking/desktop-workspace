@@ -69,7 +69,6 @@ interface PinnedScreenshot {
   id: string
   dataUrl: string
   window: BrowserWindow
-  moveOutlineWindow: BrowserWindow
   aspectRatio: number
   scale: number
   baseRenderScale: number
@@ -332,7 +331,6 @@ export class ScreenshotService {
   closePin(webContentsId: number, pinId: string) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
     if (pin.window.isDestroyed()) return
-    this.hidePinMoveOutline(pin)
     pin.dragState = undefined
     pin.window.hide()
     setTimeout(() => {
@@ -342,7 +340,6 @@ export class ScreenshotService {
 
   hidePin(webContentsId: number, pinId: string) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
-    this.hidePinMoveOutline(pin)
     pin.dragState = undefined
     if (!pin.window.isDestroyed()) pin.window.hide()
   }
@@ -427,7 +424,6 @@ export class ScreenshotService {
         cursor,
         bounds,
       }
-      this.showPinMoveOutline(pin, bounds)
       return
     }
     if (!pin.dragState) return
@@ -435,12 +431,10 @@ export class ScreenshotService {
     const nextX = bounds.x + cursor.x - pin.dragState.cursor.x
     const nextY = bounds.y + cursor.y - pin.dragState.cursor.y
     if (phase === 'update') {
-      this.movePinOutline(pin, nextX, nextY)
+      this.movePinWindow(pin, nextX, nextY, bounds)
       return
     }
-    // 松开后只提交最终坐标，原贴图在拖动期间不参与重绘或尺寸计算。
-    this.hidePinMoveOutline(pin)
-    pin.window.setPosition(nextX, nextY, false)
+    this.movePinWindow(pin, nextX, nextY, bounds)
     pin.dragState = undefined
   }
 
@@ -622,7 +616,6 @@ export class ScreenshotService {
       icon: resolveApplicationIconPath(),
       webPreferences: this.secureWebPreferences(),
     })
-    const moveOutlineWindow = this.createPinMoveOutlineWindow()
     pinnedWindow.setAspectRatio(aspectRatio, {
       width: PIN_SHADOW_SIZE,
       height: PIN_SHADOW_SIZE,
@@ -637,7 +630,6 @@ export class ScreenshotService {
       id: pinId,
       dataUrl,
       window: pinnedWindow,
-      moveOutlineWindow,
       aspectRatio,
       scale: 1,
       baseRenderScale: 1,
@@ -651,7 +643,6 @@ export class ScreenshotService {
       nativeResizeSuspended,
     })
     pinnedWindow.on('closed', () => {
-      if (!moveOutlineWindow.isDestroyed()) moveOutlineWindow.destroy()
       this.pins.delete(pinId)
     })
     void this.loadRenderer(pinnedWindow, { window: 'screenshot-pin', pinId }).then(() => {
@@ -660,94 +651,20 @@ export class ScreenshotService {
     return pinId
   }
 
-  private createPinMoveOutlineWindow() {
-    const outlineWindow = new BrowserWindow({
-      width: 1,
-      height: 1,
-      show: false,
-      frame: false,
-      transparent: true,
-      backgroundColor: '#00000000',
-      alwaysOnTop: true,
-      skipTaskbar: true,
-      focusable: false,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      hasShadow: false,
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true,
-        sandbox: true,
-        devTools: false,
-        backgroundThrottling: false,
-      },
+  private movePinWindow(
+    pin: PinnedScreenshot,
+    x: number,
+    y: number,
+    sourceBounds: Rectangle,
+  ) {
+    if (pin.window.isDestroyed()) return
+    // 实际贴图实时跟随鼠标，并固定拖动开始时的尺寸，避免系统移动窗口时改变宽高。
+    pin.window.setBounds({
+      x,
+      y,
+      width: sourceBounds.width,
+      height: sourceBounds.height,
     })
-    outlineWindow.setIgnoreMouseEvents(true)
-    outlineWindow.setAlwaysOnTop(true, 'floating')
-    if (process.platform === 'darwin') {
-      outlineWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    }
-    this.restrictNavigation(outlineWindow)
-    const outlineDocument = `<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'"
-    />
-    <style>
-      html,
-      body {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        overflow: hidden;
-        background: transparent;
-      }
-      body {
-        box-sizing: border-box;
-        border: 1px solid rgb(248 250 252 / 96%);
-        box-shadow: inset 0 0 0 1px rgb(15 23 42 / 68%);
-      }
-    </style>
-  </head>
-  <body></body>
-</html>`
-    void outlineWindow
-      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(outlineDocument)}`)
-      .catch(() => {
-        if (!outlineWindow.isDestroyed()) outlineWindow.destroy()
-      })
-    return outlineWindow
-  }
-
-  private showPinMoveOutline(pin: PinnedScreenshot, bounds: Rectangle) {
-    const outlineWindow = pin.moveOutlineWindow
-    if (outlineWindow.isDestroyed()) return
-    outlineWindow.setBounds({
-      x: bounds.x + PIN_SHADOW_MARGIN,
-      y: bounds.y + PIN_SHADOW_MARGIN,
-      width: Math.max(1, bounds.width - PIN_SHADOW_SIZE),
-      height: Math.max(1, bounds.height - PIN_SHADOW_SIZE),
-    })
-    outlineWindow.showInactive()
-    outlineWindow.moveTop()
-  }
-
-  private movePinOutline(pin: PinnedScreenshot, x: number, y: number) {
-    const outlineWindow = pin.moveOutlineWindow
-    if (outlineWindow.isDestroyed()) return
-    outlineWindow.setPosition(
-      x + PIN_SHADOW_MARGIN,
-      y + PIN_SHADOW_MARGIN,
-      false,
-    )
-  }
-
-  private hidePinMoveOutline(pin: PinnedScreenshot) {
-    if (!pin.moveOutlineWindow.isDestroyed()) pin.moveOutlineWindow.hide()
   }
 
   private secureWebPreferences(): Electron.WebPreferences {
@@ -850,7 +767,7 @@ export class ScreenshotService {
     pin.window.setAspectRatio(isQuarterTurn ? 1 / pin.aspectRatio : pin.aspectRatio, {
       width: PIN_SHADOW_SIZE,
       height: PIN_SHADOW_SIZE,
-    )
+    })
   }
 
   private completeSession(playSound: boolean) {

@@ -111,7 +111,7 @@ export interface ScreenshotOutputInput {
   action: ScreenshotOutputAction
   format: ScreenshotSaveFormat
   pixelRatio: number
-  bytes: Uint8Array
+  bytes: ArrayBuffer
 }
 
 export type ScreenshotOutputResult =

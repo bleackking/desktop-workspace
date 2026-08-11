@@ -2455,7 +2455,7 @@ async function outputScreenshot(action: ScreenshotOutputAction) {
       action,
       format,
       pixelRatio: window.devicePixelRatio || 1,
-      bytes: new Uint8Array(await blob.arrayBuffer()),
+      bytes: await blob.arrayBuffer(),
     })
     if (result.status !== 'success') {
       statusMessage.value = result.message

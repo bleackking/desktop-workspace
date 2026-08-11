@@ -149,17 +149,20 @@
         <strong>贴图默认透明度</strong>
         <span>滚轮可在 10%–1000% 间调整大小，按住 Ctrl 滚动可调整透明度。</span>
       </div>
-      <label class="range-control opacity-control">
-        <span>{{ Math.round(preferences.pinOpacity * 100) }}%</span>
-        <input
-          :value="preferences.pinOpacity"
-          type="range"
-          min="0.4"
-          max="1"
-          step="0.1"
-          @change="updatePreferences({ pinOpacity: readRangeValue($event) })"
-        />
-      </label>
+      <div class="opacity-control">
+        <span>{{ pinOpacityPercent }}%</span>
+        <ConfigProvider :theme="opacitySliderTheme">
+          <Slider
+            v-model:value="pinOpacityPercent"
+            :min="40"
+            :max="100"
+            :step="1"
+            :tooltip="{ open: false }"
+            aria-label-for-handle="贴图默认透明度"
+            @change-complete="savePinOpacity"
+          />
+        </ConfigProvider>
+      </div>
     </div>
   </div>
 </template>
@@ -167,7 +170,7 @@
 <script setup lang="ts">
 /** 截图设置项统一维护截图快捷键、输出、标注与贴图行为。 */
 import { computed, ref, watch } from 'vue'
-import { Input, Select, Switch } from 'antdv-next'
+import { ConfigProvider, Input, Select, Slider, Switch } from 'antdv-next'
 import type { ScreenshotPreferences, ScreenshotSaveFormat } from '@shared/screenshot'
 import { useApplicationStore } from '@/stores/application'
 import { formatElectronShortcut, shortcutModifierCodes } from '@/utils/electronShortcut'
@@ -181,6 +184,7 @@ const isRecordingShortcut = ref(false)
 const isSavingShortcut = ref(false)
 const shortcutCaptureMessage = ref('')
 const shortcutCaptureFailed = ref(false)
+const pinOpacityPercent = ref(100)
 const snapshot = computed(() => applicationStore.settingsSnapshot)
 const preferences = computed(() => snapshot.value?.settings.screenshotPreferences)
 const shortcutStatus = computed(() => snapshot.value?.screenshotShortcut)
@@ -209,11 +213,31 @@ const fontSizeOptions = [16, 20, 24, 30, 36, 48].map((value) => ({
   value,
   label: `文字 ${value}px`,
 }))
+const opacitySliderTheme = {
+  components: {
+    Slider: {
+      trackBg: 'var(--dw-color-primary)',
+      trackHoverBg: 'var(--dw-color-primary)',
+      handleColor: 'var(--dw-color-primary)',
+      handleActiveColor: 'var(--dw-color-primary)',
+    },
+  },
+}
 
 watch(
   () => preferences.value?.shortcut,
   (shortcut) => {
     if (shortcut && !isRecordingShortcut.value) shortcutInput.value = shortcut
+  },
+  { immediate: true },
+)
+
+watch(
+  () => preferences.value?.pinOpacity,
+  (pinOpacity) => {
+    if (typeof pinOpacity === 'number') {
+      pinOpacityPercent.value = Math.round(pinOpacity * 100)
+    }
   },
   { immediate: true },
 )
@@ -235,6 +259,14 @@ async function updatePreferences(patch: Partial<ScreenshotPreferences>) {
   } catch {
     // Store 已保存统一错误文案，界面继续展示最后一次成功写入的值。
     return undefined
+  }
+}
+
+async function savePinOpacity(value: number | number[]) {
+  if (typeof value !== 'number') return
+  const nextSnapshot = await updatePreferences({ pinOpacity: value / 100 })
+  if (!nextSnapshot) {
+    pinOpacityPercent.value = Math.round((preferences.value?.pinOpacity ?? 1) * 100)
   }
 }
 
@@ -454,7 +486,9 @@ function handleShortcutBlur() {
 }
 
 .opacity-control {
+  display: grid;
   width: min(240px, 100%);
+  gap: 5px;
 }
 
 @media (max-width: 1040px) {
