@@ -837,6 +837,7 @@ onMounted(async () => {
 
 .item-top {
   display: flex;
+  min-width: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -845,8 +846,10 @@ onMounted(async () => {
 .item-title-row {
   display: flex;
   min-width: 0;
+  flex: 1 1 0;
   align-items: center;
   gap: 6px;
+  overflow: hidden;
 }
 
 .item-title,
@@ -857,7 +860,9 @@ onMounted(async () => {
 }
 
 .item-title {
+  display: block;
   min-width: 0;
+  flex: 1 1 auto;
   color: var(--dw-color-text);
   font-size: 14px;
   font-weight: 650;
