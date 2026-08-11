@@ -31,12 +31,7 @@ const screenshotOutputMetadataSchema = z
 const pinOpacitySchema = z.number().finite().min(0.1).max(1)
 const pixelColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 const pinZoomDirectionSchema = z.enum(['in', 'out'])
-const pinPositionSchema = z
-  .object({
-    x: z.number().finite().min(-100_000).max(100_000),
-    y: z.number().finite().min(-100_000).max(100_000),
-  })
-  .strict()
+const pinMovePhaseSchema = z.enum(['start', 'update', 'end'])
 const pinTransformActionSchema = z.enum([
   'rotate-clockwise',
   'rotate-counterclockwise',
@@ -120,11 +115,11 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
   )
   ipcMain.handle(
     IPC_CHANNELS.screenshotPinMove,
-    (event, pinId: unknown, position: unknown) =>
+    (event, pinId: unknown, phase: unknown) =>
       screenshotService.movePin(
         event.sender.id,
         idSchema.parse(pinId),
-        pinPositionSchema.parse(position),
+        pinMovePhaseSchema.parse(phase),
       ),
   )
   ipcMain.handle(

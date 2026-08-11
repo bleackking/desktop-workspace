@@ -19,13 +19,15 @@ import {
   systemPreferences,
   type Display,
   type NativeImage,
+  type Point,
+  type Rectangle,
 } from 'electron'
 import { IPC_CHANNELS } from '@shared/ipc'
 import type {
   LongScreenshotFrame,
   LongScreenshotInput,
   LongScreenshotStepResult,
-  PinnedScreenshotPosition,
+  PinnedScreenshotMovePhase,
   PinnedScreenshotView,
   PinnedScreenshotRotation,
   PinnedScreenshotTransformAction,
@@ -76,6 +78,10 @@ interface PinnedScreenshot {
   flipHorizontal: boolean
   flipVertical: boolean
   clickThrough: boolean
+  dragState?: {
+    cursor: Point
+    bounds: Rectangle
+  }
 }
 
 export class ScreenshotService {
@@ -409,11 +415,27 @@ export class ScreenshotService {
   movePin(
     webContentsId: number,
     pinId: string,
-    position: PinnedScreenshotPosition,
+    phase: PinnedScreenshotMovePhase,
   ) {
     const pin = this.requireOwnedPin(webContentsId, pinId)
     if (pin.window.isDestroyed()) return
-    pin.window.setPosition(Math.round(position.x), Math.round(position.y))
+    if (phase === 'start') {
+      pin.dragState = {
+        cursor: screen.getCursorScreenPoint(),
+        bounds: pin.window.getBounds(),
+      }
+      return
+    }
+    if (!pin.dragState) return
+    const cursor = screen.getCursorScreenPoint()
+    const { bounds } = pin.dragState
+    pin.window.setBounds({
+      x: bounds.x + cursor.x - pin.dragState.cursor.x,
+      y: bounds.y + cursor.y - pin.dragState.cursor.y,
+      width: bounds.width,
+      height: bounds.height,
+    })
+    if (phase === 'end') pin.dragState = undefined
   }
 
   transformPin(

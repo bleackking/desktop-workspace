@@ -14,11 +14,8 @@ export type PinnedScreenshotTransformAction =
   | 'flip-vertical'
   | 'reset'
 
-/** 贴图窗口在全局屏幕坐标中的左上角位置。 */
-export interface PinnedScreenshotPosition {
-  x: number
-  y: number
-}
+/** 贴图窗口拖动阶段，由主进程统一读取系统鼠标坐标。 */
+export type PinnedScreenshotMovePhase = 'start' | 'update' | 'end'
 
 export type ScreenshotAnnotationTool =
   | 'select'

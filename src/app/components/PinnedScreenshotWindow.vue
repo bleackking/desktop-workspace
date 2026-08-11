@@ -80,6 +80,7 @@ import {
   type CSSProperties,
 } from 'vue'
 import type {
+  PinnedScreenshotMovePhase,
   PinnedScreenshotTransformAction,
   PinnedScreenshotView,
   PinnedScreenshotZoomDirection,
@@ -92,8 +93,6 @@ interface ContextMenuPosition {
 
 interface PinDragState {
   pointerId: number
-  offsetX: number
-  offsetY: number
 }
 
 type PinWheelAction = 'opacity' | 'size'
@@ -108,9 +107,9 @@ let wheelAnimationFrame: number | undefined
 let wheelDelta = 0
 let wheelAction: PinWheelAction | undefined
 let pinDragState: PinDragState | undefined
-let pendingPinPosition: { x: number; y: number } | undefined
 let pinMoveAnimationFrame: number | undefined
 let pinMoveInFlight = false
+let pendingPinMovePhase: PinnedScreenshotMovePhase | undefined
 let isCapsLockPressed = false
 
 const imageStyle = computed<CSSProperties>(() => {
@@ -173,6 +172,7 @@ async function transformPin(action: PinnedScreenshotTransformAction) {
 }
 
 function handleWheel(event: WheelEvent) {
+  if (isDragging.value) return
   const action: PinWheelAction | undefined = event.ctrlKey
     ? 'opacity'
     : isCapsLockPressed
@@ -200,31 +200,37 @@ function handleWheel(event: WheelEvent) {
   })
 }
 
-function schedulePinMove(position: { x: number; y: number }) {
-  pendingPinPosition = position
-  if (pinMoveAnimationFrame !== undefined || pinMoveInFlight) return
+function schedulePinMove() {
+  if (pinMoveAnimationFrame !== undefined) return
   pinMoveAnimationFrame = window.requestAnimationFrame(() => {
     pinMoveAnimationFrame = undefined
-    void flushPinMove()
+    queuePinMove('update')
   })
 }
 
-async function flushPinMove() {
+function queuePinMove(phase: PinnedScreenshotMovePhase) {
   const value = pin.value
-  const position = pendingPinPosition
-  if (!value || !position || pinMoveInFlight) return
-  pendingPinPosition = undefined
-  pinMoveInFlight = true
-  try {
-    await window.desktopWorkspace.screenshot.movePin(value.pinId, position)
-  } catch {
-    // 移动失败时结束当前拖动，避免窗口关闭后继续发送位置更新。
-    pinDragState = undefined
-    isDragging.value = false
-  } finally {
-    pinMoveInFlight = false
-    if (pendingPinPosition) schedulePinMove(pendingPinPosition)
+  if (!value) return
+  if (pinMoveInFlight) {
+    if (phase === 'end' || pendingPinMovePhase !== 'end') {
+      pendingPinMovePhase = phase
+    }
+    return
   }
+  pinMoveInFlight = true
+  void window.desktopWorkspace.screenshot
+    .movePin(value.pinId, phase)
+    .catch(() => {
+      // 移动失败时结束当前拖动，避免窗口关闭后继续发送位置更新。
+      pinDragState = undefined
+      isDragging.value = false
+    })
+    .finally(() => {
+      pinMoveInFlight = false
+      const pendingPhase = pendingPinMovePhase
+      pendingPinMovePhase = undefined
+      if (pendingPhase) queuePinMove(pendingPhase)
+    })
 }
 
 function startPinDrag(event: PointerEvent) {
@@ -235,19 +241,15 @@ function startPinDrag(event: PointerEvent) {
   target.setPointerCapture(event.pointerId)
   pinDragState = {
     pointerId: event.pointerId,
-    offsetX: event.screenX - window.screenX,
-    offsetY: event.screenY - window.screenY,
   }
   isDragging.value = true
+  queuePinMove('start')
 }
 
 function updatePinDrag(event: PointerEvent) {
   const state = pinDragState
   if (!state || state.pointerId !== event.pointerId) return
-  schedulePinMove({
-    x: event.screenX - state.offsetX,
-    y: event.screenY - state.offsetY,
-  })
+  schedulePinMove()
 }
 
 function finishPinDrag(event: PointerEvent) {
@@ -259,6 +261,11 @@ function finishPinDrag(event: PointerEvent) {
   }
   pinDragState = undefined
   isDragging.value = false
+  if (pinMoveAnimationFrame !== undefined) {
+    window.cancelAnimationFrame(pinMoveAnimationFrame)
+    pinMoveAnimationFrame = undefined
+  }
+  queuePinMove('end')
 }
 
 function openContextMenu(event: MouseEvent) {
@@ -341,7 +348,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyboard)
   window.removeEventListener('keyup', handleKeyUp)
   window.removeEventListener('blur', resetPressedKeys)
-  pendingPinPosition = undefined
+  pendingPinMovePhase = undefined
   pinDragState = undefined
   if (wheelAnimationFrame !== undefined) window.cancelAnimationFrame(wheelAnimationFrame)
   if (pinMoveAnimationFrame !== undefined) {

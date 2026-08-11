@@ -42,7 +42,7 @@ import type {
   LongScreenshotFrame,
   LongScreenshotInput,
   LongScreenshotStepResult,
-  PinnedScreenshotPosition,
+  PinnedScreenshotMovePhase,
   PinnedScreenshotView,
   PinnedScreenshotTransformAction,
   PinnedScreenshotZoomDirection,
@@ -298,7 +298,7 @@ export interface DesktopWorkspaceApi {
       pinId: string,
       direction: PinnedScreenshotZoomDirection,
     ) => Promise<PinnedScreenshotView>
-    movePin: (pinId: string, position: PinnedScreenshotPosition) => Promise<void>
+    movePin: (pinId: string, phase: PinnedScreenshotMovePhase) => Promise<void>
     transformPin: (
       pinId: string,
       action: PinnedScreenshotTransformAction,
