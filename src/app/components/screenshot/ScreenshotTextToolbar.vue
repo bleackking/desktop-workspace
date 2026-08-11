@@ -118,23 +118,23 @@ function updateCustomColor(event: Event) {
   width: max-content;
   min-width: max-content;
   align-items: center;
-  gap: 5px;
-  margin-top: 3px;
-  padding: 5px 7px;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 3px 5px;
   border: 1px solid rgb(203 213 225 / 95%);
   background: rgb(255 255 255 / 98%);
   box-shadow: 0 8px 22px rgb(15 23 42 / 22%);
 }
 
 .format-button {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   color: #1e293b;
   background: transparent;
   cursor: pointer;
-  font: 600 17px/1 Georgia, serif;
+  font: 600 15px/1 Georgia, serif;
 }
 
 .format-button:hover,
@@ -157,35 +157,35 @@ function updateCustomColor(event: Event) {
 }
 
 .format-select {
-  height: 28px;
+  height: 24px;
   border: 1px solid #cbd5e1;
   color: #1e293b;
   background: #fff;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .font-select {
-  width: 132px;
+  width: 116px;
 }
 
 .size-select {
-  width: 62px;
+  width: 54px;
 }
 
 .toolbar-divider {
   width: 1px;
-  height: 20px;
-  margin: 0 2px;
+  height: 16px;
+  margin: 0 1px;
   background: #cbd5e1;
 }
 
 .color-button,
 .custom-color {
   position: relative;
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
   box-sizing: border-box;
-  flex: 0 0 21px;
+  flex: 0 0 18px;
   border: 1px solid rgb(15 23 42 / 28%);
   cursor: pointer;
 }
@@ -200,7 +200,7 @@ function updateCustomColor(event: Event) {
   place-items: center;
   color: #334155;
   background: #fff;
-  font: 700 16px/1 sans-serif;
+  font: 700 14px/1 sans-serif;
 }
 
 .custom-color input {

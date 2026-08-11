@@ -100,9 +100,9 @@ function updateCustomColor(event: Event) {
   width: max-content;
   min-width: max-content;
   align-items: center;
-  gap: 5px;
-  margin-top: 3px;
-  padding: 5px 7px;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 3px 5px;
   border: 1px solid rgb(203 213 225 / 95%);
   background: rgb(255 255 255 / 98%);
   box-shadow: 0 8px 22px rgb(15 23 42 / 22%);
@@ -111,8 +111,8 @@ function updateCustomColor(event: Event) {
 .format-button,
 .stroke-button {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   place-items: center;
   padding: 0;
   border: 0;
@@ -131,10 +131,10 @@ function updateCustomColor(event: Event) {
 
 .shape-preview,
 .fill-preview {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   box-sizing: border-box;
-  border: 1.6px solid currentcolor;
+  border: 1.5px solid currentcolor;
 }
 
 .shape-preview-circle {
@@ -147,7 +147,7 @@ function updateCustomColor(event: Event) {
 
 .stroke-preview {
   display: block;
-  width: 18px;
+  width: 16px;
   min-height: 1px;
   border-radius: 999px;
   background: currentcolor;
@@ -155,18 +155,18 @@ function updateCustomColor(event: Event) {
 
 .toolbar-divider {
   width: 1px;
-  height: 20px;
-  margin: 0 2px;
+  height: 16px;
+  margin: 0 1px;
   background: #cbd5e1;
 }
 
 .color-button,
 .custom-color {
   position: relative;
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
   box-sizing: border-box;
-  flex: 0 0 21px;
+  flex: 0 0 18px;
   border: 1px solid rgb(15 23 42 / 28%);
   cursor: pointer;
 }
@@ -181,7 +181,7 @@ function updateCustomColor(event: Event) {
   place-items: center;
   color: #334155;
   background: #fff;
-  font: 700 16px/1 sans-serif;
+  font: 700 14px/1 sans-serif;
 }
 
 .custom-color input {

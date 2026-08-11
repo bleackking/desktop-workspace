@@ -1340,8 +1340,13 @@ function selectTool(tool: ScreenshotAnnotationTool) {
 }
 
 function selectShapeTool(tool: ScreenshotShapeTool) {
+  // 再次点击当前形状工具时回到选择模式，与其他标注工具保持一致。
+  if (activeTool.value === tool) {
+    selectTool('select')
+    return
+  }
   shapeFormatting.value = { ...shapeFormatting.value, tool }
-  if (activeTool.value !== tool) selectTool(tool)
+  selectTool(tool)
 }
 
 function updateShapeFormatting(patch: Partial<ScreenshotShapeFormatting>) {
@@ -2891,7 +2896,7 @@ onBeforeUnmount(() => {
 
 // 公共颜色弹层向下展开时，避开当前工具的第二行配置栏。
 .toolbar-positioner.panel-below.has-config-toolbar :deep(.color-panel) {
-  top: calc(100% + 58px);
+  top: calc(100% + 48px);
 }
 
 .status-message {
