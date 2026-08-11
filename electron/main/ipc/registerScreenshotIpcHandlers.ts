@@ -6,28 +6,12 @@ import type { ScreenshotOutputInput } from '@shared/screenshot'
 import type { ScreenshotService } from '../screenshots/screenshotService'
 
 const idSchema = z.string().uuid()
-const rectangleSchema = z
-  .object({
-    x: z.number().finite().min(0),
-    y: z.number().finite().min(0),
-    width: z.number().finite().min(8),
-    height: z.number().finite().min(8),
-  })
-  .strict()
-const longScreenshotInputSchema = z
-  .object({
-    sessionId: idSchema,
-    displayId: z.string().trim().min(1).max(100),
-    selection: rectangleSchema,
-  })
-  .strict()
 const screenshotOutputMetadataSchema = z
   .object({
     sessionId: idSchema,
     action: z.enum(['copy', 'save', 'pin']),
     format: z.enum(['png', 'jpeg']),
     pixelRatio: z.number().finite().min(0.1).max(10),
-    isLongScreenshot: z.boolean(),
   })
   .strict()
 const pinOpacitySchema = z.number().finite().min(0.1).max(1)
@@ -57,7 +41,6 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
       action: rawInput.action,
       format: rawInput.format,
       pixelRatio: rawInput.pixelRatio,
-      isLongScreenshot: rawInput.isLongScreenshot,
     })
     const bytes = rawInput.bytes
     if (!(bytes instanceof Uint8Array)) throw new Error('截图图像数据无效。')
@@ -68,18 +51,6 @@ export function registerScreenshotIpcHandlers(screenshotService: ScreenshotServi
   })
   ipcMain.handle(IPC_CHANNELS.screenshotCancel, (event, sessionId: unknown) =>
     screenshotService.cancel(event.sender.id, idSchema.parse(sessionId)),
-  )
-  ipcMain.handle(IPC_CHANNELS.screenshotLongBegin, (event, input: unknown) =>
-    screenshotService.beginLongCapture(event.sender.id, longScreenshotInputSchema.parse(input)),
-  )
-  ipcMain.handle(IPC_CHANNELS.screenshotLongFrame, (event, sessionId: unknown) =>
-    screenshotService.captureLongFrame(event.sender.id, idSchema.parse(sessionId)),
-  )
-  ipcMain.handle(IPC_CHANNELS.screenshotLongScroll, (event, sessionId: unknown) =>
-    screenshotService.scrollLongCapture(event.sender.id, idSchema.parse(sessionId)),
-  )
-  ipcMain.handle(IPC_CHANNELS.screenshotLongRestore, (event, sessionId: unknown) =>
-    screenshotService.restoreLongCapture(event.sender.id, idSchema.parse(sessionId)),
   )
   ipcMain.handle(
     IPC_CHANNELS.screenshotColorCopy,

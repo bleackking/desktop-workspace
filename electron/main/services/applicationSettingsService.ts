@@ -182,11 +182,6 @@ function resolveScreenshotPreferences(
     lastAnnotationTool: isScreenshotAnnotationTool(value.lastAnnotationTool)
       ? value.lastAnnotationTool
       : defaults.lastAnnotationTool,
-    longCaptureMode: value.longCaptureMode === 'manual' ? 'manual' : 'automatic-first',
-    longCaptureSpeed:
-      value.longCaptureSpeed === 'slow' || value.longCaptureSpeed === 'fast'
-        ? value.longCaptureSpeed
-        : 'standard',
     hidePinToolbar:
       typeof value.hidePinToolbar === 'boolean'
         ? value.hidePinToolbar

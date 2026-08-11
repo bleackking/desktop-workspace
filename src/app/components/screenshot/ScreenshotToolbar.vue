@@ -65,16 +65,6 @@
     <button
       type="button"
       class="tool-button"
-      title="长截图"
-      aria-label="长截图"
-      :disabled="props.busy"
-      @click="emit('longCapture')"
-    >
-      ⇣
-    </button>
-    <button
-      type="button"
-      class="tool-button"
       title="固定在屏幕"
       aria-label="固定在屏幕"
       :disabled="props.busy"
@@ -135,7 +125,6 @@ const emit = defineEmits<{
   updateColor: [color: string]
   undo: []
   redo: []
-  longCapture: []
   output: [action: ScreenshotOutputAction]
   cancel: []
 }>()

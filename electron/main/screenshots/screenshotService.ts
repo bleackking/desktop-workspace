@@ -2,7 +2,6 @@
  * 截图会话服务。
  * 屏幕来源、文件路径和系统输入全部留在主进程，渲染进程只接触当前会话的数据。
  */
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -24,9 +23,6 @@ import {
 } from 'electron'
 import { IPC_CHANNELS } from '@shared/ipc'
 import type {
-  LongScreenshotFrame,
-  LongScreenshotInput,
-  LongScreenshotStepResult,
   PinnedScreenshotMovePhase,
   PinnedScreenshotView,
   PinnedScreenshotRotation,
@@ -35,7 +31,6 @@ import type {
   ScreenshotOutputInput,
   ScreenshotOutputResult,
   ScreenshotRecognitionTarget,
-  ScreenshotRectangle,
   ScreenshotSessionView,
   ScreenshotStartResult,
 } from '@shared/screenshot'
@@ -63,11 +58,11 @@ interface CapturedDisplay {
 interface ScreenshotSession {
   id: string
   frames: Map<string, CapturedDisplay>
+  framesPromise: Promise<Map<string, CapturedDisplay>>
   overlayWindows: Map<string, BrowserWindow>
   windowDisplayIds: Map<number, string>
   recognitionTargets: Map<string, ScreenshotRecognitionTarget[]>
   activeDisplayId: string
-  longCapture?: LongScreenshotInput
 }
 
 interface PinnedScreenshot {
@@ -120,22 +115,17 @@ export class ScreenshotService {
       const displays = screen.getAllDisplays()
       // 窗口边界探测需要冷启动系统能力，不应阻塞截图画面采集和遮罩窗口加载。
       const recognitionBoundsPromise = detectWindowsTopLevelWindowBounds()
-      const frames = await this.captureDisplays(displays)
-      if (!frames.size) {
-        return { status: 'error', message: '暂时无法读取屏幕画面，请稍后重试。' }
-      }
-
       const activeDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-      const activeDisplayId = frames.has(String(activeDisplay.id))
-        ? String(activeDisplay.id)
-        : (frames.keys().next().value as string)
+      const preferredDisplayId = String(activeDisplay.id)
+      const framesPromise = this.captureDisplays(displays)
       const session: ScreenshotSession = {
         id: randomUUID(),
-        frames,
+        frames: new Map(),
+        framesPromise,
         overlayWindows: new Map(),
         windowDisplayIds: new Map(),
         recognitionTargets: this.createRecognitionTargets(displays, []),
-        activeDisplayId,
+        activeDisplayId: preferredDisplayId,
       }
       this.session = session
 
@@ -143,32 +133,79 @@ export class ScreenshotService {
         this.updateRecognitionTargets(session, displays, windowsRecognitionBounds)
       })
 
-      await Promise.all(
-        [...frames.values()]
-          .sort((left, right) => {
-            const leftPriority = String(left.display.id) === activeDisplayId ? 0 : 1
-            const rightPriority = String(right.display.id) === activeDisplayId ? 0 : 1
-            return leftPriority - rightPriority
-          })
-          .map(async (frame) => {
-            const displayId = String(frame.display.id)
-            const overlayWindow = this.createOverlayWindow(session.id, frame.display)
-            session.overlayWindows.set(displayId, overlayWindow)
-            session.windowDisplayIds.set(overlayWindow.webContents.id, displayId)
-            await this.loadRenderer(overlayWindow, {
-              window: 'screenshot',
-              sessionId: session.id,
-              displayId,
-            })
-            if (overlayWindow.isDestroyed() || this.session?.id !== session.id) return
-            if (displayId === activeDisplayId) {
-              overlayWindow.show()
-              overlayWindow.focus()
-            } else {
-              overlayWindow.showInactive()
-            }
-          }),
-      )
+      const rendererLoads = new Map<string, Promise<boolean>>()
+      const sortedDisplays = [...displays].sort((left, right) => {
+        const leftPriority = String(left.id) === preferredDisplayId ? 0 : 1
+        const rightPriority = String(right.id) === preferredDisplayId ? 0 : 1
+        return leftPriority - rightPriority
+      })
+      for (const display of sortedDisplays) {
+        const displayId = String(display.id)
+        const overlayWindow = this.createOverlayWindow(session.id, display)
+        session.overlayWindows.set(displayId, overlayWindow)
+        session.windowDisplayIds.set(overlayWindow.webContents.id, displayId)
+        // 页面加载与屏幕采集并行，避免每次快捷键截图都串行等待两段冷启动耗时。
+        const rendererLoad = this.loadRenderer(overlayWindow, {
+          window: 'screenshot',
+          sessionId: session.id,
+          displayId,
+        }).then(
+          () => true,
+          () => false,
+        )
+        rendererLoads.set(displayId, rendererLoad)
+      }
+
+      const frames = await framesPromise
+      if (this.session?.id !== session.id) {
+        return { status: 'error', message: '截图会话已结束，请重新开始。' }
+      }
+      session.frames = frames
+      if (!frames.size) {
+        this.closeSessionWindows()
+        return { status: 'error', message: '暂时无法读取屏幕画面，请稍后重试。' }
+      }
+
+      session.activeDisplayId = frames.has(preferredDisplayId)
+        ? preferredDisplayId
+        : (frames.keys().next().value as string)
+      const activeFrame = frames.get(session.activeDisplayId)
+      if (!activeFrame) throw new Error('当前屏幕的截图画面不存在。')
+      // 主屏画面优先编码，利用截图页面尚在加载的时间准备渲染数据。
+      activeFrame.dataUrl ??= activeFrame.image.toDataURL()
+      for (const [displayId, overlayWindow] of session.overlayWindows) {
+        if (frames.has(displayId)) continue
+        session.overlayWindows.delete(displayId)
+        session.windowDisplayIds.delete(overlayWindow.webContents.id)
+        if (!overlayWindow.isDestroyed()) overlayWindow.destroy()
+      }
+
+      const activeWindow = session.overlayWindows.get(session.activeDisplayId)
+      const activeRendererLoad = rendererLoads.get(session.activeDisplayId)
+      if (!activeWindow || !activeRendererLoad || !(await activeRendererLoad)) {
+        throw new Error('当前屏幕的截图界面加载失败。')
+      }
+      if (activeWindow.isDestroyed() || this.session?.id !== session.id) {
+        return { status: 'error', message: '截图会话已结束，请重新开始。' }
+      }
+      activeWindow.show()
+      activeWindow.focus()
+
+      for (const [displayId, overlayWindow] of session.overlayWindows) {
+        if (displayId === session.activeDisplayId) continue
+        const rendererLoad = rendererLoads.get(displayId)
+        if (!rendererLoad) continue
+        void rendererLoad.then((loaded) => {
+          if (
+            !loaded ||
+            overlayWindow.isDestroyed() ||
+            this.session?.id !== session.id
+          ) {
+            return
+          }
+          overlayWindow.showInactive()
+        })
+      }
       return { status: 'success', sessionId: session.id }
     } catch {
       this.closeSessionWindows()
@@ -176,11 +213,16 @@ export class ScreenshotService {
     }
   }
 
-  getSessionView(webContentsId: number, sessionId: string): ScreenshotSessionView {
+  async getSessionView(
+    webContentsId: number,
+    sessionId: string,
+  ): Promise<ScreenshotSessionView> {
     const session = this.requireSession(sessionId)
     const displayId = session.windowDisplayIds.get(webContentsId)
     if (!displayId) throw new Error('当前窗口不属于该截图会话。')
-    const frame = session.frames.get(displayId)
+    const frames = await session.framesPromise
+    this.requireOwnedSession(webContentsId, sessionId)
+    const frame = frames.get(displayId)
     if (!frame) throw new Error('截图画面不存在。')
     const imageSize = frame.image.getSize()
     const displayBounds = frame.display.bounds
@@ -254,11 +296,7 @@ export class ScreenshotService {
           }
         }
         if (preferences.autoCopy) clipboard.writeImage(image)
-        const pinId = this.createPinnedScreenshot(
-          image,
-          input.pixelRatio,
-          input.isLongScreenshot,
-        )
+        const pinId = this.createPinnedScreenshot(image, input.pixelRatio)
         this.completeSession(preferences.playSound)
         return { status: 'success', message: '截图已固定在桌面。', pinId }
       }
@@ -276,90 +314,6 @@ export class ScreenshotService {
   cancel(webContentsId: number, sessionId: string) {
     this.requireOwnedSession(webContentsId, sessionId)
     this.closeSessionWindows()
-  }
-
-  async beginLongCapture(
-    webContentsId: number,
-    input: LongScreenshotInput,
-  ): Promise<LongScreenshotStepResult> {
-    const session = this.requireOwnedSession(webContentsId, input.sessionId)
-    if (session.windowDisplayIds.get(webContentsId) !== input.displayId) {
-      return { status: 'error', message: '当前窗口不能读取其他显示器的截图区域。' }
-    }
-    const frame = session.frames.get(input.displayId)
-    if (!frame || !this.isValidSelection(input.selection, frame.display.bounds)) {
-      return { status: 'error', message: '长截图区域无效，请重新选择。' }
-    }
-    session.longCapture = input
-    for (const overlayWindow of session.overlayWindows.values()) overlayWindow.hide()
-    await new Promise<void>((resolve) => setTimeout(resolve, 220))
-    return { status: 'success' }
-  }
-
-  async captureLongFrame(
-    webContentsId: number,
-    sessionId: string,
-  ): Promise<LongScreenshotFrame> {
-    const session = this.requireOwnedSession(webContentsId, sessionId)
-    const input = session.longCapture
-    if (!input) throw new Error('长截图尚未开始。')
-    const captured = await this.captureDisplay(input.displayId)
-    const sourceSize = captured.image.getSize()
-    const displayBounds = captured.display.bounds
-    const scaleX = sourceSize.width / displayBounds.width
-    const scaleY = sourceSize.height / displayBounds.height
-    const crop = this.toPixelRectangle(input.selection, scaleX, scaleY, sourceSize)
-    const image = captured.image.crop(crop)
-    return { dataUrl: image.toDataURL(), size: image.getSize() }
-  }
-
-  async scrollLongCapture(
-    webContentsId: number,
-    sessionId: string,
-  ): Promise<LongScreenshotStepResult> {
-    const session = this.requireOwnedSession(webContentsId, sessionId)
-    if (!session.longCapture) return { status: 'error', message: '长截图尚未开始。' }
-    const preferences = this.settingsService.getApplicationSettings().screenshotPreferences
-    if (preferences.longCaptureMode === 'manual') {
-      return { status: 'unsupported', message: '请手动滚动目标窗口。' }
-    }
-
-    try {
-      if (process.platform === 'win32') {
-        await this.executeFixedCommand('powershell.exe', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{PGDN}')",
-        ])
-        return { status: 'success' }
-      }
-      if (process.platform === 'darwin') {
-        await this.executeFixedCommand('osascript', [
-          '-e',
-          'tell application "System Events" to key code 121',
-        ])
-        return { status: 'success' }
-      }
-      return {
-        status: 'unsupported',
-        message: '当前系统暂不支持自动滚动，请手动滚动目标窗口。',
-      }
-    } catch {
-      return {
-        status: 'unsupported',
-        message: '无法自动滚动目标窗口，请切换为手动滚动后继续。',
-      }
-    }
-  }
-
-  restoreLongCapture(webContentsId: number, sessionId: string) {
-    const session = this.requireOwnedSession(webContentsId, sessionId)
-    const activeDisplayId = session.longCapture?.displayId ?? session.activeDisplayId
-    session.longCapture = undefined
-    const activeWindow = session.overlayWindows.get(activeDisplayId)
-    activeWindow?.show()
-    activeWindow?.focus()
   }
 
   copyPixelColor(webContentsId: number, sessionId: string, color: string) {
@@ -602,15 +556,6 @@ export class ScreenshotService {
     }
   }
 
-  private async captureDisplay(displayId: string): Promise<CapturedDisplay> {
-    const display = screen.getAllDisplays().find((candidate) => String(candidate.id) === displayId)
-    if (!display) throw new Error('显示器已断开。')
-    const frames = await this.captureDisplays([display])
-    const frame = frames.get(displayId)
-    if (!frame) throw new Error('无法读取显示器画面。')
-    return frame
-  }
-
   private createOverlayWindow(sessionId: string, display: Display) {
     const overlayWindow = new BrowserWindow({
       ...display.bounds,
@@ -642,25 +587,15 @@ export class ScreenshotService {
     return overlayWindow
   }
 
-  private createPinnedScreenshot(
-    image: NativeImage,
-    pixelRatio: number,
-    isLongScreenshot: boolean,
-  ) {
+  private createPinnedScreenshot(image: NativeImage, pixelRatio: number) {
     const preferences = this.settingsService.getApplicationSettings().screenshotPreferences
     const pinId = randomUUID()
     const imageSize = image.getSize()
-    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     const logicalImageWidth = imageSize.width / pixelRatio
     const logicalImageHeight = imageSize.height / pixelRatio
-    const maxWidth = Math.min(720, Math.max(240, display.workArea.width * 0.55))
-    const maxHeight = Math.min(560, Math.max(180, display.workArea.height * 0.55))
-    const scale = isLongScreenshot
-      ? Math.min(1, maxWidth / logicalImageWidth, maxHeight / logicalImageHeight)
-      : 1
     const renderSize = {
-      width: logicalImageWidth * scale,
-      height: logicalImageHeight * scale,
+      width: logicalImageWidth,
+      height: logicalImageHeight,
     }
     const contentWidth = Math.max(1, Math.ceil(renderSize.width))
     const contentHeight = Math.max(1, Math.ceil(renderSize.height))
@@ -705,7 +640,7 @@ export class ScreenshotService {
       moveOutlineWindow,
       aspectRatio,
       scale: 1,
-      baseRenderScale: scale,
+      baseRenderScale: 1,
       renderSize,
       opacity: preferences.pinOpacity,
       hideToolbar: preferences.hidePinToolbar,
@@ -946,33 +881,6 @@ export class ScreenshotService {
     this.isClosingSession = false
   }
 
-  private isValidSelection(selection: ScreenshotRectangle, bounds: ScreenshotRectangle) {
-    return (
-      selection.width >= 8 &&
-      selection.height >= 8 &&
-      selection.x >= 0 &&
-      selection.y >= 0 &&
-      selection.x + selection.width <= bounds.width &&
-      selection.y + selection.height <= bounds.height
-    )
-  }
-
-  private toPixelRectangle(
-    selection: ScreenshotRectangle,
-    scaleX: number,
-    scaleY: number,
-    imageSize: { width: number; height: number },
-  ) {
-    const x = Math.max(0, Math.floor(selection.x * scaleX))
-    const y = Math.max(0, Math.floor(selection.y * scaleY))
-    return {
-      x,
-      y,
-      width: Math.max(1, Math.min(imageSize.width - x, Math.round(selection.width * scaleX))),
-      height: Math.max(1, Math.min(imageSize.height - y, Math.round(selection.height * scaleY))),
-    }
-  }
-
   private createRecognitionTargets(
     displays: Display[],
     windowsRecognitionBounds: WindowsRecognitionBounds[],
@@ -1069,15 +977,6 @@ export class ScreenshotService {
       targetsByDisplay.set(String(display.id), targets)
     }
     return targetsByDisplay
-  }
-
-  private executeFixedCommand(command: string, args: string[]) {
-    return new Promise<void>((resolve, reject) => {
-      execFile(command, args, { timeout: 5_000, windowsHide: true }, (error) => {
-        if (error) reject(error)
-        else resolve()
-      })
-    })
   }
 
   private formatTimestamp() {

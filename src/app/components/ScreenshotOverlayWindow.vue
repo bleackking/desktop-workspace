@@ -38,7 +38,6 @@
       </span>
       <button
         v-for="handle in resizeHandles"
-        v-show="!longScreenshotCanvas"
         :key="handle"
         type="button"
         class="selection-handle"
@@ -53,7 +52,7 @@
       ref="fabricHost"
       class="fabric-host"
       :class="{
-        movable: activeTool === 'select' && !longScreenshotCanvas,
+        movable: activeTool === 'select',
         'text-editing': activeTool === 'text',
       }"
       :style="selectionStyle"
@@ -188,7 +187,6 @@
         @update-color="updateActiveToolColor"
         @undo="undo"
         @redo="redo"
-        @long-capture="startLongCapture"
         @output="outputScreenshot"
         @cancel="cancelScreenshot"
       />
@@ -229,7 +227,7 @@
 </template>
 
 <script setup lang="ts">
-/** 全屏截图遮罩：负责选区、Canvas 底图、Fabric 标注、长截图拼接和输出。 */
+/** 全屏截图遮罩：负责选区、Canvas 底图、Fabric 标注和输出。 */
 import {
   computed,
   nextTick,
@@ -253,10 +251,6 @@ import type {
   ScreenshotRectangle,
   ScreenshotSessionView,
 } from '@shared/screenshot'
-import {
-  loadScreenshotImage,
-  stitchLongScreenshotFrames,
-} from '@/utils/screenshotLongStitch'
 import ScreenshotToolbar from './screenshot/ScreenshotToolbar.vue'
 import ScreenshotMosaicToolbar from './screenshot/ScreenshotMosaicToolbar.vue'
 import ScreenshotShapeToolbar from './screenshot/ScreenshotShapeToolbar.vue'
@@ -379,7 +373,6 @@ const interaction = ref<InteractionState>()
 const isToolbarVisible = computed(() => Boolean(selection.value && !interaction.value))
 const pointerPosition = ref({ x: -1, y: -1 })
 const sourceImage = ref<HTMLImageElement>()
-const longScreenshotCanvas = ref<HTMLCanvasElement>()
 const activeTool = ref<ScreenshotAnnotationTool>('select')
 const defaultAnnotationColor = ref('#ef4444')
 const shapeFormatting = ref<ScreenshotShapeFormatting>({
@@ -444,6 +437,15 @@ const NATIVE_TEXT_INSET_X = 6
 const NATIVE_TEXT_INSET_Y = 4
 // Fabric 对完全空的 IText 不绘制稳定光标，使用不可见空格撑起首次输入区域。
 const TEXT_EDITOR_SENTINEL = '\u00a0'
+
+function loadScreenshotImage(dataUrl: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('截图画面解码失败。'))
+    image.src = dataUrl
+  })
+}
 
 const nativeTextEditorStyle = computed<CSSProperties>(() => {
   const editor = nativeTextEditor.value
@@ -519,12 +521,6 @@ const recognitionStyle = computed<CSSProperties>(() => {
 })
 
 const selectionPixelSize = computed(() => {
-  if (longScreenshotCanvas.value) {
-    return {
-      width: longScreenshotCanvas.value.width,
-      height: longScreenshotCanvas.value.height,
-    }
-  }
   const value = selection.value
   const view = session.value
   if (!value || !view) return { width: 0, height: 0 }
@@ -632,7 +628,6 @@ const isMagnifierVisible = computed(
   () =>
     Boolean(preferences.value?.magnifierEnabled) &&
     !isBusy.value &&
-    !longScreenshotCanvas.value &&
     activeTool.value !== 'text' &&
     pointerPosition.value.x >= 0,
 )
@@ -708,7 +703,7 @@ function isSameRectangle(left: ScreenshotRectangle, right: ScreenshotRectangle) 
 }
 
 function handleSelectionPointerDown(event: PointerEvent) {
-  if (event.button !== 0 || isBusy.value || longScreenshotCanvas.value) return
+  if (event.button !== 0 || isBusy.value) return
   const target = event.target as HTMLElement
   if (target.closest('.screenshot-toolbar, .fabric-host, .selection-handle')) {
     return
@@ -816,12 +811,7 @@ function updateRecognitionTarget(clientX: number, clientY: number) {
 }
 
 function startMoveSelection(event: PointerEvent) {
-  if (
-    event.button !== 0 ||
-    !selection.value ||
-    isBusy.value ||
-    longScreenshotCanvas.value
-  ) {
+  if (event.button !== 0 || !selection.value || isBusy.value) {
     return
   }
   event.preventDefault()
@@ -1175,16 +1165,6 @@ function drawBackground() {
 
   const value = selection.value ?? hoveredRecognitionTarget.value?.bounds
   if (!value) return
-  if (longScreenshotCanvas.value) {
-    context.drawImage(
-      longScreenshotCanvas.value,
-      value.x,
-      value.y,
-      value.width,
-      value.height,
-    )
-    return
-  }
   const sourceX = (value.x / window.innerWidth) * image.naturalWidth
   const sourceY = (value.y / window.innerHeight) * image.naturalHeight
   const sourceWidth = (value.width / window.innerWidth) * image.naturalWidth
@@ -1205,7 +1185,7 @@ function drawBackground() {
 function updateMagnifier(clientX: number, clientY: number) {
   const canvas = magnifierCanvas.value
   const image = sourceImage.value
-  if (!canvas || !image || !preferences.value?.magnifierEnabled || longScreenshotCanvas.value) return
+  if (!canvas || !image || !preferences.value?.magnifierEnabled) return
   const pixelRatio = window.devicePixelRatio || 1
   const width = MAGNIFIER_WIDTH
   const previewHeight = MAGNIFIER_PREVIEW_HEIGHT
@@ -1864,7 +1844,7 @@ function createMosaicSourceCanvas() {
   if (mosaicSourceCanvas) return mosaicSourceCanvas
   const value = selection.value
   const image = sourceImage.value
-  if (!value || (!image && !longScreenshotCanvas.value)) return undefined
+  if (!value || !image) return undefined
   const width = Math.max(1, Math.round(value.width))
   const height = Math.max(1, Math.round(value.height))
   const pixelSize = mosaicFormatting.value.strength * 3
@@ -1874,29 +1854,19 @@ function createMosaicSourceCanvas() {
   const sampleContext = sampleCanvas.getContext('2d')
   if (!sampleContext) return undefined
 
-  if (longScreenshotCanvas.value) {
-    sampleContext.drawImage(
-      longScreenshotCanvas.value,
-      0,
-      0,
-      sampleCanvas.width,
-      sampleCanvas.height,
-    )
-  } else if (image) {
-    const scaleX = image.naturalWidth / window.innerWidth
-    const scaleY = image.naturalHeight / window.innerHeight
-    sampleContext.drawImage(
-      image,
-      value.x * scaleX,
-      value.y * scaleY,
-      value.width * scaleX,
-      value.height * scaleY,
-      0,
-      0,
-      sampleCanvas.width,
-      sampleCanvas.height,
-    )
-  }
+  const scaleX = image.naturalWidth / window.innerWidth
+  const scaleY = image.naturalHeight / window.innerHeight
+  sampleContext.drawImage(
+    image,
+    value.x * scaleX,
+    value.y * scaleY,
+    value.width * scaleX,
+    value.height * scaleY,
+    0,
+    0,
+    sampleCanvas.width,
+    sampleCanvas.height,
+  )
 
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -2423,27 +2393,21 @@ async function composeOutputCanvas() {
   const view = session.value
   if (!value || !image || !view) throw new Error('截图区域尚未准备好。')
   const output = document.createElement('canvas')
-  if (longScreenshotCanvas.value) {
-    output.width = longScreenshotCanvas.value.width
-    output.height = longScreenshotCanvas.value.height
-    output.getContext('2d')?.drawImage(longScreenshotCanvas.value, 0, 0)
-  } else {
-    const scaleX = image.naturalWidth / window.innerWidth
-    const scaleY = image.naturalHeight / window.innerHeight
-    output.width = Math.max(1, Math.round(value.width * scaleX))
-    output.height = Math.max(1, Math.round(value.height * scaleY))
-    output.getContext('2d')?.drawImage(
-      image,
-      value.x * scaleX,
-      value.y * scaleY,
-      output.width,
-      output.height,
-      0,
-      0,
-      output.width,
-      output.height,
-    )
-  }
+  const scaleX = image.naturalWidth / window.innerWidth
+  const scaleY = image.naturalHeight / window.innerHeight
+  output.width = Math.max(1, Math.round(value.width * scaleX))
+  output.height = Math.max(1, Math.round(value.height * scaleY))
+  output.getContext('2d')?.drawImage(
+    image,
+    value.x * scaleX,
+    value.y * scaleY,
+    output.width,
+    output.height,
+    0,
+    0,
+    output.width,
+    output.height,
+  )
 
   if (fabricCanvas && fabricCanvas.getObjects().length) {
     const annotationCanvas = fabricCanvas.toCanvasElement(1)
@@ -2491,7 +2455,6 @@ async function outputScreenshot(action: ScreenshotOutputAction) {
       action,
       format,
       pixelRatio: window.devicePixelRatio || 1,
-      isLongScreenshot: Boolean(longScreenshotCanvas.value),
       bytes: new Uint8Array(await blob.arrayBuffer()),
     })
     if (result.status !== 'success') {
@@ -2500,78 +2463,6 @@ async function outputScreenshot(action: ScreenshotOutputAction) {
     }
   } catch {
     statusMessage.value = '截图处理失败，请重新选择后再试。'
-    isBusy.value = false
-  }
-}
-
-async function startLongCapture() {
-  const value = selection.value
-  const view = session.value
-  if (!value || !view || isBusy.value) return
-  if (fabricCanvas?.getObjects().length) {
-    statusMessage.value = '长截图会重新生成画布，请先撤销或删除当前标注后再开始。'
-    return
-  }
-  isBusy.value = true
-  statusMessage.value = '正在采集长截图，请保持目标窗口内容稳定…'
-  const frameDataUrls: string[] = []
-  try {
-    const beginResult = await window.desktopWorkspace.screenshot.beginLongCapture({
-      sessionId,
-      displayId: view.displayId,
-      selection: value,
-    })
-    if (beginResult.status !== 'success') throw new Error(beginResult.message)
-
-    const delay =
-      preferences.value?.longCaptureSpeed === 'slow'
-        ? 1_100
-        : preferences.value?.longCaptureSpeed === 'fast'
-          ? 480
-          : 720
-    for (let index = 0; index < 20; index += 1) {
-      const frame = await window.desktopWorkspace.screenshot.captureLongFrame(sessionId)
-      const previousFrame = frameDataUrls[frameDataUrls.length - 1]
-      if (previousFrame === frame.dataUrl) break
-      frameDataUrls.push(frame.dataUrl)
-      const scrollResult = await window.desktopWorkspace.screenshot.scrollLongCapture(sessionId)
-      if (
-        scrollResult.status !== 'success' &&
-        preferences.value?.longCaptureMode !== 'manual'
-      ) {
-        throw new Error(scrollResult.message)
-      }
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, scrollResult.status === 'success' ? delay : 1_500),
-      )
-    }
-
-    const stitched = await stitchLongScreenshotFrames(frameDataUrls)
-    longScreenshotCanvas.value = stitched.canvas
-    const availableWidth = window.innerWidth * 0.72
-    const availableHeight = window.innerHeight * 0.68
-    const previewScale = Math.min(
-      availableWidth / stitched.canvas.width,
-      availableHeight / stitched.canvas.height,
-    )
-    const previewWidth = Math.max(1, stitched.canvas.width * previewScale)
-    const previewHeight = Math.max(1, stitched.canvas.height * previewScale)
-    selection.value = {
-      width: previewWidth,
-      height: previewHeight,
-      x: (window.innerWidth - previewWidth) / 2,
-      y: Math.max(28, (window.innerHeight - previewHeight) / 2 - 28),
-    }
-    await window.desktopWorkspace.screenshot.restoreLongCapture(sessionId)
-    disposeFabricCanvas()
-    await nextTick()
-    await initializeFabricCanvas()
-    drawBackground()
-    statusMessage.value = `长截图已拼接 ${stitched.usedFrameCount} 帧，可继续标注或输出。`
-  } catch (error) {
-    await window.desktopWorkspace.screenshot.restoreLongCapture(sessionId).catch(() => undefined)
-    statusMessage.value = error instanceof Error ? error.message : '长截图失败，请稍后重试。'
-  } finally {
     isBusy.value = false
   }
 }
@@ -2594,7 +2485,6 @@ async function selectFullScreen() {
   if (isBusy.value || !sourceImage.value) return
   interaction.value = undefined
   hoveredRecognitionTarget.value = undefined
-  longScreenshotCanvas.value = undefined
   disposeFabricCanvas()
   selectionResetTarget.value = session.value?.recognitionTargets.find(
     (target) => target.kind === 'screen',
@@ -2720,7 +2610,6 @@ function finishCurrentAnnotation() {
 
 async function restoreCompleteRecognitionSelection(target: ScreenshotRecognitionTarget) {
   disposeFabricCanvas()
-  longScreenshotCanvas.value = undefined
   hoveredRecognitionTarget.value = undefined
   selectionResetTarget.value = target
   selection.value = { ...target.bounds }
@@ -2911,7 +2800,6 @@ onBeforeUnmount(() => {
   removeRecognitionTargetsListener?.()
   toolbarResizeObserver?.disconnect()
   disposeFabricCanvas()
-  longScreenshotCanvas.value = undefined
   sourceImage.value = undefined
   if (statusClearTimer !== undefined) window.clearTimeout(statusClearTimer)
 })

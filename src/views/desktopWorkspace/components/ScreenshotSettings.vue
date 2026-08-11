@@ -146,26 +146,6 @@
 
     <div class="setting-card">
       <div>
-        <strong>长截图滚动方式</strong>
-        <span>自动模式会向当前活动窗口发送翻页操作；失败时可改用手动滚动。</span>
-      </div>
-      <div class="inline-controls">
-        <Select
-          :value="preferences.longCaptureMode"
-          :options="longCaptureModeOptions"
-          @change="updatePreferences({ longCaptureMode: $event as ScreenshotLongCaptureMode })"
-        />
-        <Select
-          v-if="preferences.longCaptureMode === 'automatic-first'"
-          :value="preferences.longCaptureSpeed"
-          :options="longCaptureSpeedOptions"
-          @change="updatePreferences({ longCaptureSpeed: $event as ScreenshotLongCaptureSpeed })"
-        />
-      </div>
-    </div>
-
-    <div class="setting-card">
-      <div>
         <strong>贴图默认透明度</strong>
         <span>滚轮可在 10%–1000% 间调整大小，按住 Ctrl 滚动可调整透明度。</span>
       </div>
@@ -185,15 +165,10 @@
 </template>
 
 <script setup lang="ts">
-/** 截图设置项统一维护截图快捷键、输出、标注、长截图与贴图行为。 */
+/** 截图设置项统一维护截图快捷键、输出、标注与贴图行为。 */
 import { computed, ref, watch } from 'vue'
 import { Input, Select, Switch } from 'antdv-next'
-import type {
-  ScreenshotLongCaptureMode,
-  ScreenshotLongCaptureSpeed,
-  ScreenshotPreferences,
-  ScreenshotSaveFormat,
-} from '@shared/screenshot'
+import type { ScreenshotPreferences, ScreenshotSaveFormat } from '@shared/screenshot'
 import { useApplicationStore } from '@/stores/application'
 import { formatElectronShortcut, shortcutModifierCodes } from '@/utils/electronShortcut'
 
@@ -225,15 +200,6 @@ const shortcutDisplayText = computed(
 const saveFormatOptions = [
   { value: 'png', label: 'PNG' },
   { value: 'jpeg', label: 'JPEG' },
-]
-const longCaptureModeOptions = [
-  { value: 'automatic-first', label: '优先自动滚动' },
-  { value: 'manual', label: '手动滚动' },
-]
-const longCaptureSpeedOptions = [
-  { value: 'slow', label: '慢速' },
-  { value: 'standard', label: '标准' },
-  { value: 'fast', label: '快速' },
 ]
 const strokeWidthOptions = [1, 2, 3, 4, 6, 8].map((value) => ({
   value,

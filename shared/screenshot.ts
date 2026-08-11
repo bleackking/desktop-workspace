@@ -1,8 +1,6 @@
 /** 截图功能在主进程、预加载和渲染进程之间共享的受限模型。 */
 
 export type ScreenshotSaveFormat = 'png' | 'jpeg'
-export type ScreenshotLongCaptureMode = 'automatic-first' | 'manual'
-export type ScreenshotLongCaptureSpeed = 'slow' | 'standard' | 'fast'
 export type ScreenshotOutputAction = 'copy' | 'save' | 'pin'
 export type ScreenshotRecognitionTargetKind = 'screen' | 'window' | 'taskbar'
 export type PinnedScreenshotZoomDirection = 'in' | 'out'
@@ -42,8 +40,6 @@ export interface ScreenshotPreferences {
   annotationFontSize: number
   rememberLastTool: boolean
   lastAnnotationTool: ScreenshotAnnotationTool
-  longCaptureMode: ScreenshotLongCaptureMode
-  longCaptureSpeed: ScreenshotLongCaptureSpeed
   hidePinToolbar: boolean
   pinOpacity: number
 }
@@ -63,8 +59,6 @@ export function createDefaultScreenshotPreferences(shortcut: string): Screenshot
     annotationFontSize: 24,
     rememberLastTool: false,
     lastAnnotationTool: 'select',
-    longCaptureMode: 'automatic-first',
-    longCaptureSpeed: 'standard',
     hidePinToolbar: false,
     pinOpacity: 1,
   }
@@ -117,29 +111,12 @@ export interface ScreenshotOutputInput {
   action: ScreenshotOutputAction
   format: ScreenshotSaveFormat
   pixelRatio: number
-  isLongScreenshot: boolean
   bytes: Uint8Array
 }
 
 export type ScreenshotOutputResult =
   | { status: 'success'; message: string; pinId?: string }
   | { status: 'cancelled'; message: string }
-  | { status: 'error'; message: string }
-
-export interface LongScreenshotInput {
-  sessionId: string
-  displayId: string
-  selection: ScreenshotRectangle
-}
-
-export interface LongScreenshotFrame {
-  dataUrl: string
-  size: ScreenshotImageSize
-}
-
-export type LongScreenshotStepResult =
-  | { status: 'success'; message?: string }
-  | { status: 'unsupported'; message: string }
   | { status: 'error'; message: string }
 
 export interface PinnedScreenshotView {

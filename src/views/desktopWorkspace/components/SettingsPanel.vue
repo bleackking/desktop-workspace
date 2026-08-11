@@ -169,7 +169,7 @@
       <template v-else-if="activeGroup === 'screenshot'">
         <header>
           <h1>截图</h1>
-          <p>管理截图快捷键、选区辅助、标注样式、长截图和桌面贴图。</p>
+          <p>管理截图快捷键、选区辅助、标注样式和桌面贴图。</p>
         </header>
 
         <ScreenshotSettings />

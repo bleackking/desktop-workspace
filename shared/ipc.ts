@@ -39,9 +39,6 @@ import type {
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
 import type {
-  LongScreenshotFrame,
-  LongScreenshotInput,
-  LongScreenshotStepResult,
   PinnedScreenshotMovePhase,
   PinnedScreenshotView,
   PinnedScreenshotTransformAction,
@@ -103,10 +100,6 @@ export const IPC_CHANNELS = {
   screenshotRecognitionTargetsChanged: 'screenshot:recognition-targets:changed',
   screenshotFinish: 'screenshot:finish',
   screenshotCancel: 'screenshot:cancel',
-  screenshotLongBegin: 'screenshot:long:begin',
-  screenshotLongFrame: 'screenshot:long:frame',
-  screenshotLongScroll: 'screenshot:long:scroll',
-  screenshotLongRestore: 'screenshot:long:restore',
   screenshotColorCopy: 'screenshot:color:copy',
   screenshotPinGet: 'screenshot:pin:get',
   screenshotPinClose: 'screenshot:pin:close',
@@ -285,10 +278,6 @@ export interface DesktopWorkspaceApi {
     ) => () => void
     finish: (input: ScreenshotOutputInput) => Promise<ScreenshotOutputResult>
     cancel: (sessionId: string) => Promise<void>
-    beginLongCapture: (input: LongScreenshotInput) => Promise<LongScreenshotStepResult>
-    captureLongFrame: (sessionId: string) => Promise<LongScreenshotFrame>
-    scrollLongCapture: (sessionId: string) => Promise<LongScreenshotStepResult>
-    restoreLongCapture: (sessionId: string) => Promise<void>
     copyColor: (sessionId: string, color: string) => Promise<void>
     getPin: (pinId: string) => Promise<PinnedScreenshotView>
     closePin: (pinId: string) => Promise<void>

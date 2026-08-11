@@ -152,8 +152,6 @@ const screenshotPreferencesSchema = z
       'mosaic',
       'serial',
     ]),
-    longCaptureMode: z.enum(['automatic-first', 'manual']),
-    longCaptureSpeed: z.enum(['slow', 'standard', 'fast']),
     hidePinToolbar: z.boolean(),
     pinOpacity: z.number().min(0.4).max(1),
   })
