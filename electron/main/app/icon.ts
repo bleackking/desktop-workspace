@@ -1,18 +1,8 @@
 /**
  * 应用图标路径解析。
- * 开发环境从 public 目录读取，打包后从渲染产物目录读取统一的固定色彩图标。
+ * 窗口与托盘根据平台读取对应的固定图标资源。
  */
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { app } from 'electron'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-
-function resolvePublicAssetPath(fileName: string) {
-  const assetDirectory = app.isPackaged ? '../dist' : '../public'
-  return path.join(__dirname, assetDirectory, fileName)
-}
+import { resolvePublicAssetPath } from './publicAsset'
 
 /** 返回开发与打包环境均可访问的固定应用图标路径。 */
 export function resolveApplicationIconPath() {

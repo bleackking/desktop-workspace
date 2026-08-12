@@ -3,7 +3,7 @@
  * 屏幕来源、文件路径和系统输入全部留在主进程，渲染进程只接触当前会话的数据。
  */
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -14,7 +14,6 @@ import {
   dialog,
   nativeImage,
   screen,
-  shell,
   systemPreferences,
   type Display,
   type NativeImage,
@@ -36,6 +35,7 @@ import type {
 } from '@shared/screenshot'
 import type { ApplicationSettingsService } from '../services/applicationSettingsService'
 import { resolveApplicationIconPath } from '../app/icon'
+import { resolvePublicAssetPath } from '../app/publicAsset'
 import {
   detectWindowsTopLevelWindowBounds,
   type WindowsRecognitionBounds,
@@ -93,6 +93,9 @@ export class ScreenshotService {
   private session: ScreenshotSession | undefined
   private readonly pins = new Map<string, PinnedScreenshot>()
   private isClosingSession = false
+  private completionSoundDataUrl: string | undefined
+  private completionSoundWindow: BrowserWindow | undefined
+  private completionSoundReady: Promise<void> | undefined
 
   constructor(private readonly settingsService: ApplicationSettingsService) {}
 
@@ -100,6 +103,9 @@ export class ScreenshotService {
     if (this.session) {
       return { status: 'busy', message: '已有截图正在进行，请先完成或取消。' }
     }
+    const screenshotPreferences =
+      this.settingsService.getApplicationSettings().screenshotPreferences
+    if (screenshotPreferences.playSound) void this.prepareCompletionSound()
     if (process.platform === 'darwin') {
       const permission = systemPreferences.getMediaAccessStatus('screen')
       if (permission === 'denied' || permission === 'restricted') {
@@ -283,7 +289,7 @@ export class ScreenshotService {
         }
         await writeFile(result.filePath, imageBuffer)
         if (preferences.autoCopy) clipboard.writeImage(image)
-        this.completeSession(preferences.playSound)
+        this.completeSession()
         return { status: 'success', message: '截图已保存。' }
       }
 
@@ -296,12 +302,13 @@ export class ScreenshotService {
         }
         if (preferences.autoCopy) clipboard.writeImage(image)
         const pinId = this.createPinnedScreenshot(image, input.pixelRatio)
-        this.completeSession(preferences.playSound)
+        this.completeSession()
         return { status: 'success', message: '截图已固定在桌面。', pinId }
       }
 
       clipboard.writeImage(image)
-      this.completeSession(preferences.playSound)
+      if (preferences.playSound) void this.playCompletionSound()
+      this.completeSession()
       return { status: 'success', message: '截图已复制到剪贴板。' }
     } catch {
       // 输出失败时保留会话，允许用户改用其他输出方式。
@@ -770,8 +777,94 @@ export class ScreenshotService {
     })
   }
 
-  private completeSession(playSound: boolean) {
-    if (playSound) shell.beep()
+  /** 截图开始时预加载并解码音频，避免确认后再创建播放器造成延迟。 */
+  private prepareCompletionSound() {
+    const soundWindow = this.completionSoundWindow
+    if (soundWindow && !soundWindow.isDestroyed() && this.completionSoundReady) {
+      return this.completionSoundReady
+    }
+
+    const preparation = this.createCompletionSoundPlayer()
+    this.completionSoundReady = preparation.catch(() => {
+      if (this.completionSoundWindow && !this.completionSoundWindow.isDestroyed()) {
+        this.completionSoundWindow.destroy()
+      }
+      this.completionSoundWindow = undefined
+      this.completionSoundReady = undefined
+    })
+    return this.completionSoundReady
+  }
+
+  private async createCompletionSoundPlayer() {
+    if (!this.completionSoundDataUrl) {
+      const sound = await readFile(resolvePublicAssetPath('audio/camera.wav'))
+      this.completionSoundDataUrl = `data:audio/wav;base64,${sound.toString('base64')}`
+    }
+
+    const soundWindow = new BrowserWindow({
+      show: false,
+      width: 80,
+      height: 80,
+      skipTaskbar: true,
+      webPreferences: {
+        autoplayPolicy: 'no-user-gesture-required',
+        backgroundThrottling: false,
+        contextIsolation: true,
+        devTools: false,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+    this.completionSoundWindow = soundWindow
+    soundWindow.once('closed', () => {
+      if (this.completionSoundWindow !== soundWindow) return
+      this.completionSoundWindow = undefined
+      this.completionSoundReady = undefined
+    })
+
+    const documentHtml = `<!doctype html><audio id="completion-sound" preload="auto" src="${this.completionSoundDataUrl}"></audio>`
+    await soundWindow.loadURL(
+      `data:text/html;base64,${Buffer.from(documentHtml).toString('base64')}`,
+    )
+    await soundWindow.webContents.executeJavaScript(`
+      new Promise((resolve, reject) => {
+        const audio = document.querySelector('#completion-sound')
+        if (!audio) {
+          reject(new Error('截图提示音播放器初始化失败。'))
+          return
+        }
+        if (audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+          resolve(undefined)
+          return
+        }
+        audio.addEventListener('canplaythrough', () => resolve(undefined), { once: true })
+        audio.addEventListener('error', () => reject(audio.error), { once: true })
+        audio.load()
+      })
+    `)
+  }
+
+  /** 仅复制确认成功后触发已经预热的相机音效。 */
+  private async playCompletionSound() {
+    try {
+      await this.prepareCompletionSound()
+      const soundWindow = this.completionSoundWindow
+      if (!soundWindow || soundWindow.isDestroyed()) return
+      await soundWindow.webContents.executeJavaScript(`
+        (() => {
+          const audio = document.querySelector('#completion-sound')
+          if (!audio) return
+          audio.pause()
+          audio.currentTime = 0
+          return audio.play()
+        })()
+      `)
+    } catch {
+      // 提示音属于非关键反馈，播放失败时不影响已完成的剪贴板写入。
+    }
+  }
+
+  private completeSession() {
     const sessionId = this.session?.id
     if (!sessionId) return
     for (const overlayWindow of this.session?.overlayWindows.values() ?? []) {

@@ -50,7 +50,7 @@
     <div class="setting-card">
       <div>
         <strong>截图完成提示音</strong>
-        <span>复制、保存或固定成功后播放系统提示音。</span>
+        <span>确认截图并复制到剪贴板后播放相机音效，保存和固定时保持静音。</span>
       </div>
       <Switch
         :checked="preferences.playSound"
