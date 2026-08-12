@@ -96,6 +96,8 @@ export class MemoryDatabase {
       category_id: null,
       is_favorite: 0,
       due_at: null,
+      scheduled_start_at: null,
+      scheduled_end_at: null,
       completed_at: null,
       created_at: now,
       updated_at: now,

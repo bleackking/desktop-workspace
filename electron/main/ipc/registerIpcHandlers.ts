@@ -51,6 +51,8 @@ const createItemSchema = z
     categoryId: idSchema.nullable().optional(),
     tagIds: z.array(idSchema).max(50).optional(),
     dueAt: z.string().datetime().nullable().optional(),
+    scheduledStartAt: z.string().datetime().nullable().optional(),
+    scheduledEndAt: z.string().datetime().nullable().optional(),
   })
   .strict()
 const updateItemSchema = createItemSchema

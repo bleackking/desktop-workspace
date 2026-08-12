@@ -90,6 +90,13 @@ export const useItemStore = defineStore('items', {
       this.itemCache[id] = item
       this.selectedItemId = id
     },
+    async ensureCached(id: string) {
+      if (this.itemCache[id]) return this.itemCache[id]
+      const item = await window.desktopWorkspace.items.get(id)
+      if (!item) return undefined
+      this.itemCache[id] = item
+      return item
+    },
     async create(input: CreateItemInput = {}) {
       const item = await window.desktopWorkspace.items.create(input)
       this.itemCache[item.id] = item

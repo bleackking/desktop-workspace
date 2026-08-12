@@ -19,7 +19,9 @@
         />
         <div class="natural-input-actions">
           <small>支持换行，Ctrl / ⌘ + Enter 解析</small>
-          <Button type="primary" ghost :loading="isParsing" @click="parseReminder">解析</Button>
+          <Button type="primary" size="small" :loading="isParsing" @click="parseReminder">
+            解析
+          </Button>
         </div>
       </div>
       <small>确认候选时间后再创建提醒。</small>
@@ -460,7 +462,11 @@ watch(
 }
 
 .natural-input-actions :deep(.ant-btn) {
+  height: 26px;
   flex: 0 0 auto;
+  padding-inline: 10px;
+  border-radius: 6px;
+  font-size: 12px;
 }
 
 .natural-input :deep(.ant-input),

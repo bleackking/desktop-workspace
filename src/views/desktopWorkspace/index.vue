@@ -17,6 +17,7 @@
     <div
       ref="workspaceContent"
       class="workspace-content"
+      :class="{ 'calendar-layout': activeView === 'calendar' }"
       :style="workspaceGridStyle"
     >
       <WorkspaceSidebar
@@ -29,6 +30,23 @@
         @create="handleCreate"
       />
       <SettingsPanel v-if="activeView === 'settings'" ref="settingsPanel" />
+      <CalendarWorkspace
+        v-else-if="activeView === 'calendar'"
+        :items="itemStore.items"
+        :categories="itemStore.categories"
+        :tags="itemStore.tags"
+        :selected-item="itemStore.selectedItem"
+        :selected-item-id="itemStore.selectedItemId"
+        :save-state="selectedSaveState"
+        @select="handleSelect"
+        @clear-selection="itemStore.selectedItemId = ''"
+        @create="handleCalendarCreate"
+        @update="handleUpdate"
+        @schedule="handleSchedule"
+        @archive="handleArchive"
+        @remove="handleRemove"
+        @reminder-created="refreshTodayReminders"
+      />
       <template v-else>
         <ItemListPane
           :items="itemStore.items"
@@ -78,7 +96,7 @@
         @keydown="handlePanelResizeKeydown('sidebar', $event)"
       />
       <div
-        v-if="activeView !== 'settings'"
+        v-if="activeView !== 'settings' && activeView !== 'calendar'"
         class="panel-resize-handle"
         :class="{ 'is-active': activeResizeTarget === 'list' }"
         :style="listResizeHandleStyle"
@@ -115,6 +133,7 @@ import { useItemAutoSave } from '@/composables/useItemAutoSave'
 import { useApplicationStore } from '@/stores/application'
 import { useItemStore } from '@/stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
+import CalendarWorkspace from './components/CalendarWorkspace.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
 import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
 import PurgeItemConfirmationModal from './components/PurgeItemConfirmationModal.vue'
@@ -169,7 +188,10 @@ const listMaxWidth = computed(() =>
   ),
 )
 const workspaceGridStyle = computed<CSSProperties>(() => ({
-  gridTemplateColumns: `${sidebarWidth.value}px ${listWidth.value}px minmax(0, 1fr)`,
+  gridTemplateColumns:
+    activeView.value === 'calendar'
+      ? `${sidebarWidth.value}px minmax(0, 1fr)`
+      : `${sidebarWidth.value}px ${listWidth.value}px minmax(0, 1fr)`,
 }))
 const sidebarResizeHandleStyle = computed<CSSProperties>(() => ({
   left: `${sidebarWidth.value}px`,
@@ -181,6 +203,7 @@ const viewTitle = computed(
   () =>
     ({
       today: '今天',
+      calendar: '日历',
       all: '全部',
       recent: '最近',
       favorite: '收藏',
@@ -281,6 +304,7 @@ function handlePanelResizeKeydown(target: ResizeTarget, event: KeyboardEvent) {
 
 function buildQuery(): ItemQuery {
   const query: ItemQuery = { search: searchKeyword.value || undefined }
+  if (activeView.value === 'calendar') query.limit = 500
   if (activeView.value === 'archive') query.status = 'archived'
   if (activeView.value === 'trash') query.status = 'deleted'
   if (activeView.value === 'favorite') query.favoriteOnly = true
@@ -385,11 +409,37 @@ async function handleSearch(keyword: string) {
 }
 
 async function handleCreate() {
+  if (activeView.value === 'calendar') {
+    await handleCalendarCreate()
+    return
+  }
   if (activeView.value === 'trash' || activeView.value === 'settings') {
     const changed = await handleViewChange('all')
     if (!changed) return
   }
   await itemStore.create({ type: 'note' })
+}
+
+async function handleCalendarCreate() {
+  const item = await itemStore.create({
+    type: 'todo',
+  })
+  if (item) await itemStore.load(buildQuery())
+}
+
+async function handleSchedule(itemId: string, startAt: string | null, endAt: string | null) {
+  try {
+    const item = await itemStore.ensureCached(itemId)
+    if (!item) throw new Error('日程不存在')
+    autoSave.schedule(itemId, {
+      scheduledStartAt: startAt,
+      scheduledEndAt: endAt,
+    }, 0)
+    await autoSave.flush(itemId)
+    await itemStore.load(buildQuery())
+  } catch {
+    itemStore.errorMessage = '日程调整失败，请检查时间后重试。'
+  }
 }
 
 async function handleSelect(itemId: string) {
@@ -457,6 +507,14 @@ async function handleInstallUpdate() {
 
 function handleRemove() {
   pendingRemoveItem.value = itemStore.selectedItem
+}
+
+async function handleArchive() {
+  const item = itemStore.selectedItem
+  if (!item || item.status !== 'active') return
+  autoSave.schedule(item.id, { status: 'archived' }, 0)
+  await autoSave.flush(item.id)
+  await itemStore.load(buildQuery())
 }
 
 function handlePurge() {
@@ -592,6 +650,10 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.workspace-content.calendar-layout > :deep(.calendar-workspace) {
+  grid-column: 2;
 }
 
 .panel-resize-handle {

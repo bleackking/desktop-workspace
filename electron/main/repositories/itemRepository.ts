@@ -36,6 +36,8 @@ interface ItemRow {
   category_id: string | null
   is_favorite: number
   due_at: string | null
+  scheduled_start_at: string | null
+  scheduled_end_at: string | null
   completed_at: string | null
   created_at: string
   updated_at: string
@@ -145,13 +147,17 @@ export class ItemRepository {
     const id = randomUUID()
     const type = input.type ?? 'note'
     const todoStatus: TodoStatus = type === 'todo' ? 'pending' : null
+    assertScheduleRange(input.scheduledStartAt ?? null, input.scheduledEndAt ?? null)
 
     const createItem = this.database.transaction(() => {
       this.database
         .prepare(
           `
-        INSERT INTO items (id, type, title, content, content_format, status, todo_status, priority, category_id, is_favorite, due_at, completed_at, created_at, updated_at, revision)
-        VALUES (?, ?, ?, ?, 'markdown', 'active', ?, 'none', ?, 0, ?, NULL, ?, ?, 1)
+        INSERT INTO items (
+          id, type, title, content, content_format, status, todo_status, priority,
+          category_id, is_favorite, due_at, scheduled_start_at, scheduled_end_at,
+          completed_at, created_at, updated_at, revision
+        ) VALUES (?, ?, ?, ?, 'markdown', 'active', ?, 'none', ?, 0, ?, ?, ?, NULL, ?, ?, 1)
       `,
         )
         .run(
@@ -162,6 +168,8 @@ export class ItemRepository {
           todoStatus,
           input.categoryId ?? null,
           input.dueAt ?? null,
+          input.scheduledStartAt ?? null,
+          input.scheduledEndAt ?? null,
           now,
           now,
         )
@@ -188,13 +196,21 @@ export class ItemRepository {
     const nextFavorite = input.isFavorite ?? current.isFavorite
     const nextCategoryId = input.categoryId === undefined ? current.categoryId : input.categoryId
     const nextDueAt = input.dueAt === undefined ? current.dueAt : input.dueAt
+    const nextScheduledStartAt =
+      input.scheduledStartAt === undefined ? current.scheduledStartAt : input.scheduledStartAt
+    const nextScheduledEndAt =
+      input.scheduledEndAt === undefined ? current.scheduledEndAt : input.scheduledEndAt
+    assertScheduleRange(nextScheduledStartAt, nextScheduledEndAt)
 
     const updateItem = this.database.transaction(() => {
       this.database
         .prepare(
           `
         UPDATE items
-        SET type = ?, title = ?, content = ?, status = ?, todo_status = ?, priority = ?, category_id = ?, is_favorite = ?, due_at = ?, completed_at = ?, archived_at = ?, updated_at = ?, revision = revision + 1
+        SET type = ?, title = ?, content = ?, status = ?, todo_status = ?, priority = ?,
+            category_id = ?, is_favorite = ?, due_at = ?, scheduled_start_at = ?,
+            scheduled_end_at = ?, completed_at = ?, archived_at = ?, updated_at = ?,
+            revision = revision + 1
         WHERE id = ?
       `,
         )
@@ -208,6 +224,8 @@ export class ItemRepository {
           nextCategoryId,
           nextFavorite ? 1 : 0,
           nextDueAt,
+          nextScheduledStartAt,
+          nextScheduledEndAt,
           nextCompletedAt,
           nextStatus === 'active' ? null : nextArchivedAt,
           now,
@@ -460,6 +478,8 @@ export class ItemRepository {
       categoryId: row.category_id,
       isFavorite: Boolean(row.is_favorite),
       dueAt: row.due_at,
+      scheduledStartAt: row.scheduled_start_at,
+      scheduledEndAt: row.scheduled_end_at,
       completedAt: row.completed_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -537,6 +557,17 @@ function supportsTrigramQuery(keyword: string) {
     .split(/\s+/)
     .filter(Boolean)
     .every((term) => [...term].length >= 3)
+}
+
+/** 排期必须成对存在且结束晚于开始，跨天范围由日历按自然日分段展示。 */
+function assertScheduleRange(startAt: string | null, endAt: string | null) {
+  if (Boolean(startAt) !== Boolean(endAt)) throw new Error('日历排期需要同时设置开始和结束时间。')
+  if (!startAt || !endAt) return
+  const start = new Date(startAt)
+  const end = new Date(endAt)
+  if (end.getTime() <= start.getTime()) {
+    throw new Error('日历排期的结束时间必须晚于开始时间。')
+  }
 }
 
 function createFtsQuery(keyword: string) {

@@ -150,4 +150,15 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 8,
+    description: '为条目增加日历排期时间',
+    migrate(database) {
+      database.exec(`
+        ALTER TABLE items ADD COLUMN scheduled_start_at TEXT;
+        ALTER TABLE items ADD COLUMN scheduled_end_at TEXT;
+        CREATE INDEX idx_items_schedule ON items(scheduled_start_at, scheduled_end_at);
+      `)
+    },
+  },
 ]

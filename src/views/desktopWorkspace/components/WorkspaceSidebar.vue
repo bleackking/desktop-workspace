@@ -97,6 +97,8 @@ import {
   DeleteFilled,
   DeleteOutlined,
   PlusOutlined,
+  ScheduleFilled,
+  ScheduleOutlined,
   SettingOutlined,
   StarFilled,
   StarOutlined,
@@ -108,6 +110,7 @@ import type { Category } from '@shared/items'
 
 export type WorkspaceView =
   | 'today'
+  | 'calendar'
   | 'all'
   | 'recent'
   | 'favorite'
@@ -199,6 +202,7 @@ const navigationItems: {
   activeIcon: Component
 }[] = [
   { id: 'today', label: '今天', icon: CalendarOutlined, activeIcon: CalendarFilled },
+  { id: 'calendar', label: '日历', icon: ScheduleOutlined, activeIcon: ScheduleFilled },
   { id: 'all', label: '全部', icon: AppstoreOutlined, activeIcon: AppstoreFilled },
   { id: 'recent', label: '最近', icon: ClockCircleOutlined, activeIcon: ClockCircleFilled },
   { id: 'favorite', label: '收藏', icon: StarOutlined, activeIcon: StarFilled },

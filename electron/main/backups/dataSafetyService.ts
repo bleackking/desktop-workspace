@@ -66,6 +66,8 @@ const itemRowSchema = z
     category_id: z.string().uuid().nullable(),
     is_favorite: booleanIntegerSchema,
     due_at: nullableIsoDateSchema,
+    scheduled_start_at: nullableIsoDateSchema,
+    scheduled_end_at: nullableIsoDateSchema,
     completed_at: nullableIsoDateSchema,
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),
@@ -284,6 +286,8 @@ export class DataSafetyService {
         `status: ${String(row.status)}`,
         `category: ${JSON.stringify(row.category_name ?? null)}`,
         `tags: ${JSON.stringify(tags)}`,
+        `scheduledStartAt: ${JSON.stringify(row.scheduled_start_at ?? null)}`,
+        `scheduledEndAt: ${JSON.stringify(row.scheduled_end_at ?? null)}`,
         `createdAt: ${JSON.stringify(row.created_at)}`,
         `updatedAt: ${JSON.stringify(row.updated_at)}`,
         '---',
@@ -481,12 +485,13 @@ export class DataSafetyService {
     const insert = this.database.prepare(`
       INSERT INTO items (
         id, type, title, content, content_format, status, todo_status, priority,
-        category_id, is_favorite, due_at, completed_at, created_at, updated_at,
-        archived_at, deleted_at, revision
+        category_id, is_favorite, due_at, scheduled_start_at, scheduled_end_at,
+        completed_at, created_at, updated_at, archived_at, deleted_at, revision
       ) VALUES (
         @id, @type, @title, @content, @content_format, @status, @todo_status,
-        @priority, @category_id, @is_favorite, @due_at, @completed_at,
-        @created_at, @updated_at, @archived_at, @deleted_at, @revision
+        @priority, @category_id, @is_favorite, @due_at, @scheduled_start_at,
+        @scheduled_end_at, @completed_at, @created_at, @updated_at, @archived_at,
+        @deleted_at, @revision
       )
     `)
     document.data.items.forEach((row) => insert.run(row))

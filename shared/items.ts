@@ -40,6 +40,8 @@ export interface ItemDetail {
   categoryId: string | null
   isFavorite: boolean
   dueAt: string | null
+  scheduledStartAt: string | null
+  scheduledEndAt: string | null
   completedAt: string | null
   createdAt: string
   updatedAt: string
@@ -81,6 +83,8 @@ export interface CreateItemInput {
   categoryId?: string | null
   tagIds?: string[]
   dueAt?: string | null
+  scheduledStartAt?: string | null
+  scheduledEndAt?: string | null
 }
 
 export interface UpdateItemInput {
@@ -92,6 +96,8 @@ export interface UpdateItemInput {
   priority?: ItemPriority
   isFavorite?: boolean
   dueAt?: string | null
+  scheduledStartAt?: string | null
+  scheduledEndAt?: string | null
   todoStatus?: TodoStatus
   status?: Exclude<ItemStatus, 'deleted'>
   expectedRevision?: number
