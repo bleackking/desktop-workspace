@@ -79,7 +79,7 @@
                   })
           }}</span>
           <span class="agenda-copy">
-            <span>{{ reminder.title }}</span>
+            <span :title="reminder.title">{{ reminder.title }}</span>
             <small v-if="reminder.recurring">重复</small>
           </span>
         </Button>
@@ -659,8 +659,10 @@ onMounted(async () => {
 
 .reminder-agenda {
   display: grid;
+  min-width: 0;
   gap: 6px;
   margin: 0 0 12px;
+  overflow: hidden;
   padding: 10px;
   border: 1px solid var(--dw-color-warning-border);
   border-radius: 10px;
@@ -676,6 +678,7 @@ onMounted(async () => {
 
 .agenda-row {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -713,6 +716,14 @@ onMounted(async () => {
   min-width: 0;
   align-items: center;
   gap: 6px;
+  overflow: hidden;
+}
+
+.agenda-copy > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agenda-copy small {
@@ -726,6 +737,7 @@ onMounted(async () => {
 
 .agenda-actions {
   display: flex;
+  flex: 0 0 auto;
   gap: 2px;
 }
 
