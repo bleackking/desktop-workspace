@@ -21,14 +21,6 @@ function mixHex(foreground: string, background: string, weight: number) {
   return `#${channels.join('')}`
 }
 
-function resolveOnAccent(color: string) {
-  const channels = [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16) / 255)
-  const luminance = channels
-    .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
-    .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0)
-  return luminance > 0.42 ? '#1a1a1a' : '#ffffff'
-}
-
 function resolveThemeColors(
   preferences: ThemePreferences,
   isDark: boolean,
@@ -43,7 +35,8 @@ function resolveThemeColors(
     ...base,
     primary: accent,
     primaryStrong: mixHex(isDark ? '#ffffff' : '#000000', accent, 0.18),
-    onAccent: resolveOnAccent(accent),
+    // 实色强调背景统一使用白色前景，避免切换强调色后选中态文字颜色不一致。
+    onAccent: '#ffffff',
     text,
     textSecondary: preferences.textColor
       ? mixHex(
