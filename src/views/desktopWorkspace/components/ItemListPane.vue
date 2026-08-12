@@ -104,7 +104,11 @@
         {{ isTrashView ? '回收站是空的。' : '记下一件事，开始你的工作台。' }}
       </p>
     </div>
-    <div v-else v-subtle-scrollbar class="item-list dw-scrollable">
+    <div
+      v-else
+      v-subtle-scrollbar="{ verticalOffset: 10 }"
+      class="item-list dw-scrollable"
+    >
       <Button
         v-for="item in sortedItems"
         :key="item.id"

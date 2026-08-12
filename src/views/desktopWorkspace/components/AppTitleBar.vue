@@ -52,7 +52,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { BorderOutlined, CloseOutlined, MinusOutlined } from '@antdv-next/icons'
 import type { WindowControlAction } from '@shared/ipc'
-import applicationIcon from '@/assets/images/application-icon.png'
+import applicationIcon from '@/assets/images/application-icon-titlebar.png'
 
 const props = defineProps<{
   title?: string
@@ -146,7 +146,6 @@ async function handleWindowControl(action: WindowControlAction) {
   flex: 0 0 28px;
   object-fit: cover;
   border-radius: 7px;
-  box-shadow: 0 5px 12px rgba(29, 84, 229, 0.28);
 }
 .brand-title {
   display: block;

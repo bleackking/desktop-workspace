@@ -4,6 +4,7 @@ type ScrollAxis = 'horizontal' | 'vertical'
 
 interface SubtleScrollbarOptions {
   horizontal?: boolean
+  verticalOffset?: number
 }
 
 interface ScrollbarAxisState {
@@ -15,6 +16,7 @@ interface ScrollbarAxisState {
   scrollStart: number
   pointerStart: number
   thumbSize: number
+  trackOffset: number
   handleThumbEnter: () => void
   handleThumbLeave: () => void
   handlePointerMove: (event: PointerEvent) => void
@@ -78,7 +80,7 @@ function updateScrollbar(element: HTMLElement, scrollbar: ScrollbarAxisState) {
   scrollbar.thumbSize = thumbSize
   if (axis === 'vertical') {
     scrollbar.track.style.top = `${elementRect.top + TRACK_INSET}px`
-    scrollbar.track.style.left = `${elementRect.right - SCROLLBAR_OFFSET}px`
+    scrollbar.track.style.left = `${elementRect.right - SCROLLBAR_OFFSET + scrollbar.trackOffset}px`
     scrollbar.track.style.width = `${SCROLLBAR_THICKNESS}px`
     scrollbar.track.style.height = `${trackSize}px`
     scrollbar.thumb.style.width = '100%'
@@ -120,6 +122,7 @@ function createScrollbarAxis(
   element: HTMLElement,
   state: SubtleScrollbarState,
   axis: ScrollAxis,
+  options?: SubtleScrollbarOptions,
 ): ScrollbarAxisState {
   const track = document.createElement('div')
   const thumb = document.createElement('div')
@@ -139,6 +142,8 @@ function createScrollbarAxis(
   scrollbar.scrollStart = 0
   scrollbar.pointerStart = 0
   scrollbar.thumbSize = MIN_THUMB_SIZE
+  // 纵向滚动条允许按使用场景微调位置，避免遮挡紧贴容器边缘的内容。
+  scrollbar.trackOffset = axis === 'vertical' ? (options?.verticalOffset ?? 0) : 0
   scrollbar.handleThumbEnter = () => {
     scrollbar.isThumbHovered = true
     showScrollbars(state)
@@ -194,7 +199,7 @@ export const subtleScrollbar: Directive<HTMLElement, SubtleScrollbarOptions | un
     const state = {} as SubtleScrollbarState
     const axes: ScrollAxis[] = binding.value?.horizontal ? ['vertical', 'horizontal'] : ['vertical']
 
-    state.scrollbars = axes.map((axis) => createScrollbarAxis(element, state, axis))
+    state.scrollbars = axes.map((axis) => createScrollbarAxis(element, state, axis, binding.value))
     state.isHovered = false
     state.handleMouseEnter = () => {
       state.isHovered = true
