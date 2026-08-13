@@ -87,6 +87,7 @@ import {
 } from '@antdv-next/icons'
 import { Button } from 'antdv-next'
 import type { ReminderAlertPayload } from '@shared/reminders'
+import type { ReminderSoundVoice } from '@shared/settings'
 
 const alertPayload = ref<ReminderAlertPayload | null>(null)
 const errorMessage = ref('')
@@ -94,12 +95,34 @@ const isActing = ref(false)
 const isLeaving = ref(false)
 const isReady = ref(false)
 let removeAlertListener: (() => void) | undefined
+let reminderSound: HTMLAudioElement | undefined
+let playedAlertInstanceId = ''
 
 const EXIT_ANIMATION_DURATION = 340
+const REMINDER_SOUND_SOURCES: Record<ReminderSoundVoice, string> = {
+  'female-1': 'audio/message/女声1.mp3',
+  'female-2': 'audio/message/女声2.mp3',
+  'male-1': 'audio/message/男声1.mp3',
+  'male-2': 'audio/message/男声2.mp3',
+}
+
+/** 每个提醒实例只播放一次语音，避免加载数据与事件通知重复触发。 */
+function playReminderSound(payload: ReminderAlertPayload) {
+  if (!payload.notificationSound || playedAlertInstanceId === payload.instanceId) return
+  playedAlertInstanceId = payload.instanceId
+  reminderSound?.pause()
+  reminderSound = new Audio(
+    new URL(REMINDER_SOUND_SOURCES[payload.notificationSoundVoice], document.baseURI).href,
+  )
+  void reminderSound.play().catch(() => {
+    // 语音属于非关键反馈，资源播放失败时仍正常展示和处理提醒。
+  })
+}
 
 function applyAlert(payload: ReminderAlertPayload) {
   alertPayload.value = payload
   errorMessage.value = ''
+  playReminderSound(payload)
 }
 
 async function performAction(action: (instanceId: string) => Promise<unknown>) {
@@ -174,6 +197,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   removeAlertListener?.()
+  reminderSound?.pause()
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>

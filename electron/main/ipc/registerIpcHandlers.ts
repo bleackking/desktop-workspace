@@ -6,7 +6,10 @@ import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS, type ApplicationHealth } from '@shared/ipc'
 import { categoryIconNames } from '@shared/items'
-import type { ApplicationSettingsSnapshot } from '@shared/settings'
+import {
+  reminderSoundVoices,
+  type ApplicationSettingsSnapshot,
+} from '@shared/settings'
 import { themePreferencesSchema } from '@shared/themeValidation'
 import type { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
 import type { SqliteDatabase } from '../database/sqliteDatabase'
@@ -168,6 +171,7 @@ const applicationSettingsSchema = z
     confirmBeforeClose: z.boolean().optional(),
     happyWorkEffectsEnabled: z.boolean().optional(),
     notificationSound: z.boolean().optional(),
+    notificationSoundVoice: z.enum(reminderSoundVoices).optional(),
     missedReminderPolicy: z.enum(['last-24-hours', 'all', 'ignore']).optional(),
     automaticBackupEnabled: z.boolean().optional(),
     automaticBackupFrequency: z.enum(['daily', 'weekly', 'monthly']).nullable().optional(),
@@ -399,10 +403,13 @@ export function registerIpcHandlers(options: {
     options.reminderService.parse(parseReminderSchema.parse(input)),
   )
   ipcMain.handle(IPC_CHANNELS.reminderCreate, (_event, input: unknown) => {
-    const reminder = options.reminderService.create(createReminderSchema.parse(input))
+    const result = options.reminderService.create(createReminderSchema.parse(input))
+    result.replacedInstanceIds.forEach((instanceId) =>
+      options.windowManager.closeReminderAlertByInstanceId(instanceId),
+    )
     options.reminderScheduler.rescan()
     options.windowManager.broadcastRemindersChanged()
-    return reminder
+    return result.reminder
   })
   ipcMain.handle(IPC_CHANNELS.reminderComplete, (event, instanceId: unknown) => {
     const completedInstanceId = idSchema.parse(instanceId)

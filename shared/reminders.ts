@@ -2,6 +2,8 @@
  * 提醒领域共享模型。
  * 解析结果只是候选草稿，必须经过用户确认后才能创建 ReminderRule。
  */
+import type { ReminderSoundVoice } from './settings'
+
 export type ReminderRuleKind = 'once' | 'recurring'
 export type ReminderRuleStatus = 'active' | 'paused' | 'cancelled' | 'completed'
 export type ReminderInstanceStatus =
@@ -13,6 +15,8 @@ export interface ReminderAlertPayload {
   itemId: string
 
   title: string
+  notificationSound: boolean
+  notificationSoundVoice: ReminderSoundVoice
 }
 
 export interface RecurrenceRule {

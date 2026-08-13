@@ -19,7 +19,10 @@ export class ReminderService {
 
   create(input: CreateReminderInput) {
     return input.recurrence
-      ? this.repository.createRecurring({ ...input, recurrence: input.recurrence })
+      ? {
+        reminder: this.repository.createRecurring({ ...input, recurrence: input.recurrence }),
+        replacedInstanceIds: [],
+      }
       : this.repository.createOnce(input)
   }
 
@@ -32,6 +35,7 @@ export class ReminderService {
   }
 
   recoverMissed(now: string, policy: MissedReminderPolicy) {
+    this.repository.normalizeOnceReminders(now)
     this.repository.ensureRecurringSchedules(now)
     return this.repository.recoverMissed(now, policy)
   }

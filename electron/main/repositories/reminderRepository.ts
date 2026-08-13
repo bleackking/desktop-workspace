@@ -21,15 +21,32 @@ export interface DueReminder extends ReminderInstance {
   title: string
 }
 
+export interface ReminderCreationResult {
+  reminder: ReminderRule
+  replacedInstanceIds: string[]
+}
+
 export class ReminderRepository {
   constructor(private readonly database: Database.Database) {}
 
-  createOnce(input: CreateReminderInput): ReminderRule {
+  createOnce(input: CreateReminderInput): ReminderCreationResult {
     const now = new Date().toISOString()
     const ruleId = randomUUID()
     const instanceId = randomUUID()
     const notificationKey = randomUUID()
     const create = this.database.transaction(() => {
+      // 同一条目只保留最新的一次性提醒，重新设置时替换尚未处理的旧通知。
+      const replacedInstances = this.database
+        .prepare(
+          `SELECT reminder_instances.id
+           FROM reminder_instances
+           INNER JOIN reminder_rules ON reminder_rules.id = reminder_instances.rule_id
+           WHERE reminder_rules.item_id = ? AND reminder_rules.kind = 'once'
+             AND reminder_rules.status <> 'cancelled'
+             AND reminder_instances.status IN ('scheduled', 'fired', 'missed')`,
+        )
+        .all(input.itemId) as Array<{ id: string }>
+      this.cancelOnceReminders(input.itemId, now)
       this.database
         .prepare(
           `INSERT INTO reminder_rules (id,item_id,kind,timezone,scheduled_at,status,source_text,next_trigger_at,created_at,updated_at) VALUES (?,?, 'once', ?, ?, 'active', ?, ?, ?, ?)`,
@@ -49,9 +66,13 @@ export class ReminderRepository {
           `INSERT INTO reminder_instances (id,rule_id,item_id,trigger_at,status,notification_key,created_at,updated_at) VALUES (?,?,?,?,'scheduled',?,?,?)`,
         )
         .run(instanceId, ruleId, input.itemId, input.scheduledAt, notificationKey, now, now)
+      return replacedInstances.map((instance) => instance.id)
     })
-    create()
-    return this.getRule(ruleId) as ReminderRule
+    const replacedInstanceIds = create()
+    return {
+      reminder: this.requireRule(ruleId),
+      replacedInstanceIds,
+    }
   }
 
   createRecurring(input: CreateReminderInput & { recurrence: RecurrenceRule }): ReminderRule {
@@ -120,6 +141,49 @@ export class ReminderRepository {
       status: row.status as ReminderInstanceStatus,
       recurring: row.kind === 'recurring',
     }))
+  }
+
+  /** 清理旧版本可能产生的重复一次性提醒，每个条目保留最后创建的一条。 */
+  normalizeOnceReminders(nowIso: string) {
+    const rules = this.database
+      .prepare(
+        `SELECT reminder_rules.id, reminder_rules.item_id
+         FROM reminder_rules
+         WHERE reminder_rules.kind = 'once' AND reminder_rules.status <> 'cancelled'
+           AND EXISTS (
+             SELECT 1 FROM reminder_instances
+             WHERE reminder_instances.rule_id = reminder_rules.id
+               AND reminder_instances.status IN ('scheduled', 'fired', 'missed')
+           )
+         ORDER BY reminder_rules.item_id, reminder_rules.created_at DESC,
+           reminder_rules.id DESC`,
+      )
+      .all() as Array<{ id: string; item_id: string }>
+    const retainedItemIds = new Set<string>()
+    const obsoleteRuleIds: string[] = []
+    for (const rule of rules) {
+      if (retainedItemIds.has(rule.item_id)) obsoleteRuleIds.push(rule.id)
+      else retainedItemIds.add(rule.item_id)
+    }
+    if (!obsoleteRuleIds.length) return
+
+    const cancel = this.database.transaction(() => {
+      const cancelRule = this.database.prepare(
+        `UPDATE reminder_rules
+         SET status = 'cancelled', next_trigger_at = NULL, updated_at = ?
+         WHERE id = ?`,
+      )
+      const cancelInstances = this.database.prepare(
+        `UPDATE reminder_instances
+         SET status = 'cancelled', handled_at = ?, updated_at = ?
+         WHERE rule_id = ? AND status IN ('scheduled', 'fired', 'missed')`,
+      )
+      for (const ruleId of obsoleteRuleIds) {
+        cancelInstances.run(nowIso, nowIso, ruleId)
+        cancelRule.run(nowIso, ruleId)
+      }
+    })
+    cancel()
   }
 
   listRules(itemId: string): ReminderRule[] {
@@ -407,6 +471,26 @@ export class ReminderRepository {
         WHERE reminder_instances.status = 'cancelled'`,
       )
       .run(randomUUID(), ruleId, itemId, triggerAt, `${ruleId}:${triggerAt}`, nowIso, nowIso)
+  }
+
+  private cancelOnceReminders(itemId: string, nowIso: string) {
+    this.database
+      .prepare(
+        `UPDATE reminder_instances
+         SET status = 'cancelled', handled_at = ?, updated_at = ?
+         WHERE rule_id IN (
+           SELECT id FROM reminder_rules
+           WHERE item_id = ? AND kind = 'once' AND status <> 'cancelled'
+         ) AND status IN ('scheduled', 'fired', 'missed')`,
+      )
+      .run(nowIso, nowIso, itemId)
+    this.database
+      .prepare(
+        `UPDATE reminder_rules
+         SET status = 'cancelled', next_trigger_at = NULL, updated_at = ?
+         WHERE item_id = ? AND kind = 'once' AND status <> 'cancelled'`,
+      )
+      .run(nowIso, itemId)
   }
 
   private requireRule(id: string): ReminderRule {

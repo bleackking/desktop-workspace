@@ -162,6 +162,7 @@ export function startDesktopApplication() {
         confirmBeforeClose: process.platform !== 'darwin',
         happyWorkEffectsEnabled: false,
         notificationSound: true,
+        notificationSoundVoice: 'female-1' as const,
         missedReminderPolicy: 'last-24-hours' as const,
         automaticBackupEnabled: false,
         automaticBackupFrequency: null,

@@ -5,11 +5,13 @@ import {
   type ScreenshotAnnotationTool,
   type ScreenshotPreferences,
 } from '@shared/screenshot'
-import type {
-  ApplicationSettings,
-  QuickCaptureDraft,
-  ShortcutRegistrationStatus,
-  UpdateApplicationSettingsInput,
+import {
+  reminderSoundVoices,
+  type ApplicationSettings,
+  type QuickCaptureDraft,
+  type ReminderSoundVoice,
+  type ShortcutRegistrationStatus,
+  type UpdateApplicationSettingsInput,
 } from '@shared/settings'
 import {
   createDefaultThemePreferences,
@@ -57,6 +59,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isAppearanceMode(value: unknown): value is ThemePreferences['appearanceMode'] {
   return value === 'system' || value === 'light' || value === 'dark'
+}
+
+function isReminderSoundVoice(value: unknown): value is ReminderSoundVoice {
+  return reminderSoundVoices.includes(value as ReminderSoundVoice)
 }
 
 function isScreenshotAnnotationTool(value: unknown): value is ScreenshotAnnotationTool {
@@ -253,6 +259,7 @@ export class ApplicationSettingsService {
       confirmBeforeClose: this.confirmBeforeCloseByDefault,
       happyWorkEffectsEnabled: false,
       notificationSound: true,
+      notificationSoundVoice: 'female-1',
       missedReminderPolicy: 'last-24-hours',
       automaticBackupEnabled: false,
       automaticBackupFrequency: null,
@@ -292,6 +299,9 @@ export class ApplicationSettingsService {
         typeof stored.notificationSound === 'boolean'
           ? stored.notificationSound
           : defaults.notificationSound,
+      notificationSoundVoice: isReminderSoundVoice(stored.notificationSoundVoice)
+        ? stored.notificationSoundVoice
+        : defaults.notificationSoundVoice,
       missedReminderPolicy:
         stored.missedReminderPolicy === 'all' ||
         stored.missedReminderPolicy === 'ignore' ||

@@ -91,21 +91,24 @@
           :options="saveFormatOptions"
           @change="updatePreferences({ saveFormat: $event as ScreenshotSaveFormat })"
         />
-        <label v-if="preferences.saveFormat === 'jpeg'" class="range-control">
-          <span>质量 {{ preferences.jpegQuality }}%</span>
-          <input
-            :value="preferences.jpegQuality"
-            type="range"
-            min="50"
-            max="100"
-            step="5"
-            @change="updatePreferences({ jpegQuality: readRangeValue($event) })"
-          />
-        </label>
+        <div v-if="preferences.saveFormat === 'jpeg'" class="quality-control">
+          <span>质量 {{ jpegQualityPercent }}%</span>
+          <ConfigProvider :theme="sliderTheme">
+            <Slider
+              v-model:value="jpegQualityPercent"
+              :min="50"
+              :max="100"
+              :step="5"
+              :tooltip="{ open: false }"
+              aria-label-for-handle="JPEG 保存质量"
+              @change-complete="saveJpegQuality"
+            />
+          </ConfigProvider>
+        </div>
       </div>
     </div>
 
-    <div class="setting-card">
+    <div class="setting-card annotation-card">
       <div>
         <strong>默认标注样式</strong>
         <span>用于矩形、圆形、直线、箭头、画笔、文字与序号标记。</span>
@@ -151,7 +154,7 @@
       </div>
       <div class="opacity-control">
         <span>{{ pinOpacityPercent }}%</span>
-        <ConfigProvider :theme="opacitySliderTheme">
+        <ConfigProvider :theme="sliderTheme">
           <Slider
             v-model:value="pinOpacityPercent"
             :min="40"
@@ -184,6 +187,7 @@ const isRecordingShortcut = ref(false)
 const isSavingShortcut = ref(false)
 const shortcutCaptureMessage = ref('')
 const shortcutCaptureFailed = ref(false)
+const jpegQualityPercent = ref(85)
 const pinOpacityPercent = ref(100)
 const snapshot = computed(() => applicationStore.settingsSnapshot)
 const preferences = computed(() => snapshot.value?.settings.screenshotPreferences)
@@ -213,7 +217,7 @@ const fontSizeOptions = [16, 20, 24, 30, 36, 48].map((value) => ({
   value,
   label: `文字 ${value}px`,
 }))
-const opacitySliderTheme = {
+const sliderTheme = {
   components: {
     Slider: {
       trackBg: 'var(--dw-color-primary)',
@@ -233,6 +237,14 @@ watch(
 )
 
 watch(
+  () => preferences.value?.jpegQuality,
+  (jpegQuality) => {
+    if (typeof jpegQuality === 'number') jpegQualityPercent.value = jpegQuality
+  },
+  { immediate: true },
+)
+
+watch(
   () => preferences.value?.pinOpacity,
   (pinOpacity) => {
     if (typeof pinOpacity === 'number') {
@@ -241,10 +253,6 @@ watch(
   },
   { immediate: true },
 )
-
-function readRangeValue(event: Event) {
-  return Number((event.target as HTMLInputElement).value)
-}
 
 function readColorValue(event: Event) {
   return (event.target as HTMLInputElement).value
@@ -267,6 +275,14 @@ async function savePinOpacity(value: number | number[]) {
   const nextSnapshot = await updatePreferences({ pinOpacity: value / 100 })
   if (!nextSnapshot) {
     pinOpacityPercent.value = Math.round((preferences.value?.pinOpacity ?? 1) * 100)
+  }
+}
+
+async function saveJpegQuality(value: number | number[]) {
+  if (typeof value !== 'number') return
+  const nextSnapshot = await updatePreferences({ jpegQuality: value })
+  if (!nextSnapshot) {
+    jpegQualityPercent.value = preferences.value?.jpegQuality ?? 85
   }
 }
 
@@ -445,21 +461,31 @@ function handleShortcutBlur() {
   gap: 10px;
 }
 
-.inline-controls :deep(.ant-select),
-.annotation-controls :deep(.ant-select) {
+.inline-controls :deep(.ant-select) {
   min-width: 124px;
   flex: 1 1 0;
 }
 
-.range-control {
+.annotation-controls {
   display: grid;
-  min-width: 130px;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.annotation-controls :deep(.ant-select),
+.annotation-controls .color-control {
+  width: 100%;
+}
+
+.quality-control,
+.opacity-control {
+  display: grid;
+  width: min(240px, 100%);
   gap: 5px;
 }
 
-.range-control input {
-  width: 100%;
-  accent-color: var(--dw-color-primary);
+.quality-control {
+  min-width: 150px;
 }
 
 .color-control {
@@ -485,19 +511,10 @@ function handleShortcutBlur() {
   font-family: Consolas, monospace;
 }
 
-.opacity-control {
-  display: grid;
-  width: min(240px, 100%);
-  gap: 5px;
-}
-
 @media (max-width: 1040px) {
   .setting-card {
     grid-template-columns: minmax(0, 1fr) 250px;
   }
 
-  .annotation-controls {
-    flex-wrap: wrap;
-  }
 }
 </style>

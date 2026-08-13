@@ -192,11 +192,24 @@
         <div class="setting-card">
           <div>
             <strong>提醒声音</strong>
-            <span>关闭后仍显示提醒浮窗，但不会播放提示音。</span>
+            <span>开启后，提醒浮窗会播放所选的内置语音。</span>
           </div>
           <Switch
             :checked="settings?.notificationSound"
             @change="updateSetting({ notificationSound: Boolean($event) })"
+          />
+        </div>
+
+        <div class="setting-card">
+          <div>
+            <strong>提醒语音</strong>
+            <span>选择消息提醒弹窗出现时播放的声音。</span>
+          </div>
+          <Select
+            :value="settings?.notificationSoundVoice"
+            :options="notificationSoundVoiceOptions"
+            :disabled="!settings?.notificationSound"
+            @change="updateSetting({ notificationSoundVoice: $event as ReminderSoundVoice })"
           />
         </div>
 
@@ -308,6 +321,7 @@ import { Alert, Button, Input, Select, Switch } from 'antdv-next'
 import type {
   MainWindowCloseBehavior,
   MissedReminderPolicy,
+  ReminderSoundVoice,
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
 import { useApplicationStore } from '@/stores/application'
@@ -334,6 +348,12 @@ const isRecordingShortcut = ref(false)
 const shortcutCaptureMessage = ref('')
 const shortcutCaptureFailed = ref(false)
 const shortcutRecordingPrompt = '请直接按下新的快捷键组合'
+const notificationSoundVoiceOptions = [
+  { value: 'female-1', label: '女声 1' },
+  { value: 'female-2', label: '女声 2' },
+  { value: 'male-1', label: '男声 1' },
+  { value: 'male-2', label: '男声 2' },
+] satisfies Array<{ value: ReminderSoundVoice; label: string }>
 const isSavingShortcut = ref(false)
 const snapshot = computed(() => applicationStore.settingsSnapshot)
 const settings = computed(() => snapshot.value?.settings)

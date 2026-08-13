@@ -9,6 +9,8 @@ export type ApplicationTheme = ThemeAppearanceMode
 export type MainWindowCloseBehavior = 'tray' | 'quit'
 export type MissedReminderPolicy = 'last-24-hours' | 'all' | 'ignore'
 export type AutomaticBackupFrequency = 'daily' | 'weekly' | 'monthly'
+export const reminderSoundVoices = ['female-1', 'female-2', 'male-1', 'male-2'] as const
+export type ReminderSoundVoice = (typeof reminderSoundVoices)[number]
 
 export interface ApplicationSettings {
   themePreferences: ThemePreferences
@@ -20,6 +22,8 @@ export interface ApplicationSettings {
   /** 开启后，点击按钮播放快乐工作弹跳与彩色粒子特效。 */
   happyWorkEffectsEnabled: boolean
   notificationSound: boolean
+  /** 提醒弹窗使用的内置语音。 */
+  notificationSoundVoice: ReminderSoundVoice
   missedReminderPolicy: MissedReminderPolicy
   automaticBackupEnabled: boolean
   automaticBackupFrequency: AutomaticBackupFrequency | null

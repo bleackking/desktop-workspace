@@ -140,6 +140,15 @@
                 {{ hoverSlot.label }} 放置到这里
               </div>
               <div
+                v-if="isBeforeCalendarDay(day, today)"
+                class="elapsed-time-area"
+              ></div>
+              <div
+                v-else-if="isSameCalendarDay(day, today) && currentTimeTop !== null"
+                class="elapsed-time-area"
+                :style="{ height: `${currentTimeTop}px` }"
+              ></div>
+              <div
                 v-if="isSameCalendarDay(day, today) && currentTimeTop !== null"
                 class="current-time-line"
                 :style="{ top: `${currentTimeTop}px` }"
@@ -1003,6 +1012,10 @@ function isSameCalendarDay(left: Date, right: Date) {
   return dateKey(left) === dateKey(right)
 }
 
+function isBeforeCalendarDay(left: Date, right: Date) {
+  return startOfLocalDay(left).getTime() < startOfLocalDay(right).getTime()
+}
+
 function dateKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
 }
@@ -1284,6 +1297,16 @@ function formatTime(value: string | null) {
 
 .timeline-day-column.is-drop-target {
   background-color: color-mix(in srgb, var(--dw-color-primary) 4%, transparent);
+}
+
+.elapsed-time-area {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: color-mix(in srgb, var(--dw-color-text-secondary) 6%, transparent);
+  pointer-events: none;
 }
 
 .drop-slot {
