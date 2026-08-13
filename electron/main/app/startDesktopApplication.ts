@@ -2,7 +2,7 @@
  * Electron 应用启动编排。
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
-import { app, dialog, type Tray } from 'electron'
+import { app, dialog, shell, type Tray } from 'electron'
 import { createDefaultScreenshotPreferences } from '@shared/screenshot'
 import { createDefaultThemePreferences } from '@shared/theme'
 import { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
@@ -67,9 +67,26 @@ export function startDesktopApplication() {
   let isQuitting = false
 
   const requestScreenshot = () => {
-    void screenshotService?.start().then((result) => {
-      if (result.status === 'success') return
-      void dialog.showMessageBox({
+    void screenshotService?.start().then(async (result) => {
+      if (result.status === 'success' || result.status === 'busy') return
+      if (process.platform === 'darwin' && result.status === 'permission-denied') {
+        const response = await dialog.showMessageBox({
+          type: 'warning',
+          title: '需要屏幕录制权限',
+          message: result.message,
+          detail: '桌面工作台只在你主动截图时读取屏幕图像，不会录制系统音频。',
+          buttons: ['打开系统设置', '取消'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        if (response.response === 0) {
+          await shell.openExternal(
+            'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+          )
+        }
+        return
+      }
+      await dialog.showMessageBox({
         type: result.status === 'busy' ? 'info' : 'warning',
         title: '无法开始截图',
         message: result.message,

@@ -91,6 +91,7 @@ interface PinnedScreenshot {
 
 export class ScreenshotService {
   private session: ScreenshotSession | undefined
+  private isStarting = false
   private readonly pins = new Map<string, PinnedScreenshot>()
   private isClosingSession = false
   private completionSoundDataUrl: string | undefined
@@ -100,32 +101,43 @@ export class ScreenshotService {
   constructor(private readonly settingsService: ApplicationSettingsService) {}
 
   async start(): Promise<ScreenshotStartResult> {
-    if (this.session) {
+    if (this.session || this.isStarting) {
       return { status: 'busy', message: '已有截图正在进行，请先完成或取消。' }
     }
-    const screenshotPreferences =
-      this.settingsService.getApplicationSettings().screenshotPreferences
-    if (screenshotPreferences.playSound) void this.prepareCompletionSound()
-    if (process.platform === 'darwin') {
-      const permission = systemPreferences.getMediaAccessStatus('screen')
-      if (permission === 'denied' || permission === 'restricted') {
-        return {
-          status: 'permission-denied',
-          message: '请在系统设置中允许桌面工作台录制屏幕，然后重新截图。',
-        }
-      }
-    }
+    this.isStarting = true
 
     try {
+      if (process.platform === 'darwin') {
+        const permission = systemPreferences.getMediaAccessStatus('screen')
+        if (permission === 'denied' || permission === 'restricted') {
+          return this.createMacOSPermissionDeniedResult()
+        }
+        if (permission !== 'granted') {
+          // 首次采集会由 macOS 显示系统授权框，先激活应用以保证弹窗可见。
+          app.focus({ steal: true })
+        }
+      }
+
       const displays = screen.getAllDisplays()
       // 窗口边界探测需要冷启动系统能力，不应阻塞截图画面采集和遮罩窗口加载。
       const recognitionBoundsPromise = detectWindowsTopLevelWindowBounds()
       const activeDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
       const preferredDisplayId = String(activeDisplay.id)
       const framesPromise = this.captureDisplays(displays)
+      // macOS 必须先完成系统授权和画面采集，再创建全屏置顶遮罩，避免遮挡授权窗口。
+      const prefetchedFrames = process.platform === 'darwin' ? await framesPromise : undefined
+      if (prefetchedFrames && !prefetchedFrames.size) {
+        const permission = systemPreferences.getMediaAccessStatus('screen')
+        if (permission !== 'granted') return this.createMacOSPermissionDeniedResult()
+        return { status: 'error', message: '暂时无法读取屏幕画面，请稍后重试。' }
+      }
+
+      const screenshotPreferences =
+        this.settingsService.getApplicationSettings().screenshotPreferences
+      if (screenshotPreferences.playSound) void this.prepareCompletionSound()
       const session: ScreenshotSession = {
         id: randomUUID(),
-        frames: new Map(),
+        frames: prefetchedFrames ?? new Map(),
         framesPromise,
         overlayWindows: new Map(),
         windowDisplayIds: new Map(),
@@ -161,7 +173,7 @@ export class ScreenshotService {
         rendererLoads.set(displayId, rendererLoad)
       }
 
-      const frames = await framesPromise
+      const frames = prefetchedFrames ?? await framesPromise
       if (this.session?.id !== session.id) {
         return { status: 'error', message: '截图会话已结束，请重新开始。' }
       }
@@ -214,7 +226,22 @@ export class ScreenshotService {
       return { status: 'success', sessionId: session.id }
     } catch {
       this.closeSessionWindows()
+      if (
+        process.platform === 'darwin' &&
+        systemPreferences.getMediaAccessStatus('screen') !== 'granted'
+      ) {
+        return this.createMacOSPermissionDeniedResult()
+      }
       return { status: 'error', message: '截图启动失败，请检查屏幕录制权限后重试。' }
+    } finally {
+      this.isStarting = false
+    }
+  }
+
+  private createMacOSPermissionDeniedResult(): ScreenshotStartResult {
+    return {
+      status: 'permission-denied',
+      message: '请在系统设置中允许桌面工作台录制屏幕，完成后重新启动应用。',
     }
   }
 

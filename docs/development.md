@@ -1,6 +1,6 @@
 # Desktop Workspace 开发指南
 
-本文面向维护 Desktop Workspace `1.6.0` 的开发者。
+本文面向维护 Desktop Workspace `1.6.1` 的开发者。
 
 ## 环境准备
 

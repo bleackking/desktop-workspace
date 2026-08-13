@@ -2,7 +2,7 @@
   "name": "desktop-workspace",
   "description": "本地优先的桌面记录、提醒与便签工作台",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -53,6 +53,10 @@
       "identity": null,
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "用于在您主动启动截图时读取屏幕画面。",
+        "NSAudioCaptureUsageDescription": "截图功能不录制系统音频，此说明用于兼容 macOS 屏幕捕获接口。"
+      },
       "publish": [
         {
           "provider": "generic",
