@@ -43,11 +43,12 @@ import {
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-const screenshotRendererEntry = path.join(__dirname, '../dist/screenshot.html')
+const rendererEntry = path.join(__dirname, '../dist/index.html')
 const MAX_OUTPUT_BYTES = 200 * 1024 * 1024
 const MAX_PIN_COUNT = 12
 const PIN_SHADOW_MARGIN = 8
 const PIN_SHADOW_SIZE = PIN_SHADOW_MARGIN * 2
+const RENDERER_READY_TIMEOUT_MS = 8_000
 
 interface CapturedDisplay {
   display: Display
@@ -61,8 +62,14 @@ interface ScreenshotSession {
   framesPromise: Promise<Map<string, CapturedDisplay>>
   overlayWindows: Map<string, BrowserWindow>
   windowDisplayIds: Map<number, string>
+  rendererReadiness: Map<number, ScreenshotRendererReadiness>
   recognitionTargets: Map<string, ScreenshotRecognitionTarget[]>
   activeDisplayId: string
+}
+
+interface ScreenshotRendererReadiness {
+  promise: Promise<boolean>
+  settle: (isReady: boolean) => void
 }
 
 interface PinnedScreenshot {
@@ -86,6 +93,25 @@ interface PinnedScreenshot {
   dragState?: {
     cursor: Point
     bounds: Rectangle
+  }
+}
+
+/**
+ * 截图页面在完成 IPC 握手前不显示全屏遮罩，避免资源加载失败时拦截整个桌面。
+ */
+function createScreenshotRendererReadiness(): ScreenshotRendererReadiness {
+  let isSettled = false
+  let resolve: (isReady: boolean) => void = () => undefined
+  const promise = new Promise<boolean>((nextResolve) => {
+    resolve = nextResolve
+  })
+  return {
+    promise,
+    settle: (isReady) => {
+      if (isSettled) return
+      isSettled = true
+      resolve(isReady)
+    },
   }
 }
 
@@ -141,6 +167,7 @@ export class ScreenshotService {
         framesPromise,
         overlayWindows: new Map(),
         windowDisplayIds: new Map(),
+        rendererReadiness: new Map(),
         recognitionTargets: this.createRecognitionTargets(displays, []),
         activeDisplayId: preferredDisplayId,
       }
@@ -161,6 +188,10 @@ export class ScreenshotService {
         const overlayWindow = this.createOverlayWindow(session.id, display)
         session.overlayWindows.set(displayId, overlayWindow)
         session.windowDisplayIds.set(overlayWindow.webContents.id, displayId)
+        session.rendererReadiness.set(
+          overlayWindow.webContents.id,
+          createScreenshotRendererReadiness(),
+        )
         // 页面加载与屏幕采集并行，避免每次快捷键截图都串行等待两段冷启动耗时。
         const rendererLoad = this.loadRenderer(overlayWindow, {
           window: 'screenshot',
@@ -199,7 +230,16 @@ export class ScreenshotService {
 
       const activeWindow = session.overlayWindows.get(session.activeDisplayId)
       const activeRendererLoad = rendererLoads.get(session.activeDisplayId)
-      if (!activeWindow || !activeRendererLoad || !(await activeRendererLoad)) {
+      const activeRendererReadiness = activeWindow
+        ? session.rendererReadiness.get(activeWindow.webContents.id)
+        : undefined
+      if (
+        !activeWindow ||
+        !activeRendererLoad ||
+        !activeRendererReadiness ||
+        !(await activeRendererLoad) ||
+        !(await this.waitForRendererReady(activeRendererReadiness))
+      ) {
         throw new Error('当前屏幕的截图界面加载失败。')
       }
       if (activeWindow.isDestroyed() || this.session?.id !== session.id) {
@@ -211,10 +251,15 @@ export class ScreenshotService {
       for (const [displayId, overlayWindow] of session.overlayWindows) {
         if (displayId === session.activeDisplayId) continue
         const rendererLoad = rendererLoads.get(displayId)
-        if (!rendererLoad) continue
-        void rendererLoad.then((loaded) => {
+        const rendererReadiness = session.rendererReadiness.get(overlayWindow.webContents.id)
+        if (!rendererLoad || !rendererReadiness) continue
+        void Promise.all([
+          rendererLoad,
+          this.waitForRendererReady(rendererReadiness),
+        ]).then(([loaded, isReady]) => {
           if (
             !loaded ||
+            !isReady ||
             overlayWindow.isDestroyed() ||
             this.session?.id !== session.id
           ) {
@@ -260,6 +305,7 @@ export class ScreenshotService {
     const displayBounds = frame.display.bounds
     const displayWorkArea = frame.display.workArea
     frame.dataUrl ??= frame.image.toDataURL()
+    session.rendererReadiness.get(webContentsId)?.settle(true)
     return {
       sessionId,
       displayId,
@@ -612,6 +658,9 @@ export class ScreenshotService {
     overlayWindow.on('closed', () => {
       if (!this.isClosingSession && this.session?.id === sessionId) this.closeSessionWindows()
     })
+    overlayWindow.webContents.once('render-process-gone', () => {
+      if (!this.isClosingSession && this.session?.id === sessionId) this.closeSessionWindows()
+    })
     return overlayWindow
   }
 
@@ -679,9 +728,15 @@ export class ScreenshotService {
     pinnedWindow.on('closed', () => {
       this.pins.delete(pinId)
     })
-    void this.loadRenderer(pinnedWindow, { window: 'screenshot-pin', pinId }).then(() => {
-      if (!pinnedWindow.isDestroyed()) pinnedWindow.show()
-    })
+    void this.loadRenderer(pinnedWindow, { window: 'screenshot-pin', pinId }).then(
+      () => {
+        if (!pinnedWindow.isDestroyed()) pinnedWindow.show()
+      },
+      () => {
+        // 贴图页面未能加载时立即销毁窗口，避免返回成功却没有可见贴图。
+        if (!pinnedWindow.isDestroyed()) pinnedWindow.destroy()
+      },
+    )
     return pinId
   }
 
@@ -722,11 +777,22 @@ export class ScreenshotService {
   private loadRenderer(window: BrowserWindow, query: Record<string, string>) {
     const devServerUrl = process.env.VITE_DEV_SERVER_URL
     if (devServerUrl) {
-      const url = new URL('screenshot.html', devServerUrl)
+      const url = new URL(devServerUrl)
       Object.entries(query).forEach(([key, value]) => url.searchParams.set(key, value))
       return window.loadURL(url.toString())
     }
-    return window.loadFile(screenshotRendererEntry, { query })
+    // 截图窗口复用主渲染入口，避免独立页面在安装包内加载失败后留下全屏遮罩。
+    return window.loadFile(rendererEntry, { query })
+  }
+
+  private waitForRendererReady(rendererReadiness: ScreenshotRendererReadiness) {
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => resolve(false), RENDERER_READY_TIMEOUT_MS)
+      void rendererReadiness.promise.then((isReady) => {
+        clearTimeout(timeout)
+        resolve(isReady)
+      })
+    })
   }
 
   private requireSession(sessionId: string) {
@@ -913,6 +979,10 @@ export class ScreenshotService {
     session.frames.clear()
     session.overlayWindows.clear()
     session.windowDisplayIds.clear()
+    for (const rendererReadiness of session.rendererReadiness.values()) {
+      rendererReadiness.settle(false)
+    }
+    session.rendererReadiness.clear()
     session.recognitionTargets.clear()
     this.session = undefined
     this.isClosingSession = false
