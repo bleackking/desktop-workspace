@@ -1,6 +1,11 @@
 /** 负责应用设置持久化、登录项与全局快捷键注册。 */
 import { app, globalShortcut } from 'electron'
 import {
+  createDefaultDesktopPetSettings,
+  normalizeDesktopPetSettings,
+  type DesktopPetWindowState,
+} from '@shared/desktopPet'
+import {
   createDefaultScreenshotPreferences,
   type ScreenshotAnnotationTool,
   type ScreenshotPreferences,
@@ -28,6 +33,7 @@ const KEYS = {
   application: 'application',
   background: 'theme-background',
   main: 'main-window',
+  petWindow: 'desktop-pet-window',
   capture: 'quick-capture-draft',
   closeHint: 'close-to-tray-hint-shown',
 } as const
@@ -265,6 +271,7 @@ export class ApplicationSettingsService {
       automaticBackupFrequency: null,
       automaticBackupRetention: null,
       screenshotPreferences: screenshotDefaults,
+      desktopPet: createDefaultDesktopPetSettings(),
     }
     const stored = this.repository.get(KEYS.application)
     if (!isRecord(stored)) return defaults
@@ -328,6 +335,7 @@ export class ApplicationSettingsService {
         stored.screenshotPreferences,
         screenshotDefaults,
       ),
+      desktopPet: normalizeDesktopPetSettings(stored.desktopPet, defaults.desktopPet),
     }
   }
 
@@ -339,6 +347,12 @@ export class ApplicationSettingsService {
           current.screenshotPreferences,
         )
       : current.screenshotPreferences
+    const nextDesktopPet = input.desktopPet
+      ? normalizeDesktopPetSettings(
+          { ...current.desktopPet, ...input.desktopPet },
+          current.desktopPet,
+        )
+      : current.desktopPet
     const next: ApplicationSettings = {
       ...current,
       ...input,
@@ -346,6 +360,7 @@ export class ApplicationSettingsService {
         ? themePreferencesSchema.parse(input.themePreferences)
         : current.themePreferences,
       screenshotPreferences: nextScreenshotPreferences,
+      desktopPet: nextDesktopPet,
     }
 
     if (
@@ -465,6 +480,28 @@ export class ApplicationSettingsService {
 
   saveMainWindowState(state: MainWindowState) {
     this.repository.set(KEYS.main, state)
+  }
+
+  getDesktopPetWindowState(): DesktopPetWindowState | null {
+    const value = this.repository.get(KEYS.petWindow)
+    if (
+      !isRecord(value) ||
+      !Number.isInteger(value.x) ||
+      !Number.isInteger(value.y) ||
+      (value.displayId !== null && typeof value.displayId !== 'string')
+    ) {
+      return null
+    }
+    return {
+      x: Number(value.x),
+      y: Number(value.y),
+      displayId: value.displayId as string | null,
+    }
+  }
+
+  /** 宠物坐标仅由主进程在拖动结束后写入，防止渲染层保存任意屏幕位置。 */
+  saveDesktopPetWindowState(state: DesktopPetWindowState) {
+    this.repository.set(KEYS.petWindow, state)
   }
 
   getQuickCaptureDraft(): QuickCaptureDraft {

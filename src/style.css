@@ -17,6 +17,14 @@ html[data-window-mode='reminder-alert'] body #app {
   background: transparent;
 }
 
+/* 桌面宠物仅渲染透明素材和短提示气泡，不能继承工作台或主题背景。 */
+html[data-window-mode='desktop-pet'],
+html[data-window-mode='desktop-pet'] body,
+html[data-window-mode='desktop-pet'] body #app {
+  overflow: hidden;
+  background: transparent;
+}
+
 /* 截图遮罩与贴图窗口由各自组件绘制，窗口根节点必须保持透明。 */
 html[data-window-mode='screenshot'],
 html[data-window-mode='screenshot'] body,

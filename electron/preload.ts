@@ -180,6 +180,20 @@ const desktopWorkspaceApi: DesktopWorkspaceApi = {
     setPinClickThrough: (pinId, enabled) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotPinClickThrough, pinId, enabled),
   },
+  desktopPet: {
+    move: (phase) => ipcRenderer.invoke(IPC_CHANNELS.desktopPetMove, phase),
+    openToday: () => ipcRenderer.invoke(IPC_CHANNELS.desktopPetOpenToday),
+    openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.desktopPetOpenSettings),
+    previewAction: (action) => ipcRenderer.invoke(IPC_CHANNELS.desktopPetPreview, action),
+    onAction: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        action: Parameters<typeof listener>[0],
+      ) => listener(action)
+      ipcRenderer.on(IPC_CHANNELS.desktopPetActionChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.desktopPetActionChanged, handler)
+    },
+  },
   windows: {
     control: (action: WindowControlAction) =>
       ipcRenderer.invoke(IPC_CHANNELS.windowControl, action),

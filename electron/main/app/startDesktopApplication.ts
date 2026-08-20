@@ -2,7 +2,8 @@
  * Electron 应用启动编排。
  * 在业务窗口创建前完成单实例、数据库迁移和系统入口的初始化。
  */
-import { app, dialog, shell, type Tray } from 'electron'
+import { app, dialog, shell } from 'electron'
+import { createDefaultDesktopPetSettings } from '@shared/desktopPet'
 import { createDefaultScreenshotPreferences } from '@shared/screenshot'
 import { createDefaultThemePreferences } from '@shared/theme'
 import { AutomaticBackupScheduler } from '../backups/automaticBackupScheduler'
@@ -30,7 +31,7 @@ import { ApplicationUpdateService } from '../updater/applicationUpdateService'
 import { WindowManager } from '../windows/windowManager'
 import { APPLICATION_NAME, WINDOWS_APP_USER_MODEL_ID } from './applicationIdentity'
 import { configureMacOSApplicationMenus } from './applicationMenu'
-import { createTray } from './tray'
+import { createTray, type TrayController } from './tray'
 
 const DEFAULT_QUICK_CAPTURE_SHORTCUT =
   process.platform === 'darwin' ? 'Command+Option+Space' : 'Control+Alt+Space'
@@ -38,7 +39,7 @@ const DEFAULT_SCREENSHOT_SHORTCUT =
   process.platform === 'darwin' ? 'Command+Shift+X' : 'Control+Shift+X'
 
 /** 保持托盘实例的强引用，避免被垃圾回收后从系统通知区域消失。 */
-let tray: Tray | undefined
+let tray: TrayController | undefined
 
 export function startDesktopApplication() {
   const lockAcquired = app.requestSingleInstanceLock()
@@ -144,7 +145,20 @@ export function startDesktopApplication() {
       logger,
       process.platform !== 'darwin',
     )
-    windowManager = new WindowManager(settingsService, stickyWindowService, () => app.quit())
+    windowManager = new WindowManager(
+      settingsService,
+      stickyWindowService,
+      () => app.quit(),
+      (input) => {
+        const nextSettings = settingsService?.updateApplicationSettings({
+          desktopPet: input,
+        })
+        if (!nextSettings) return undefined
+        windowManager?.broadcastSettingsChanged(getSettingsSnapshot())
+        return nextSettings.desktopPet
+      },
+      () => tray?.refresh(),
+    )
     screenshotService = new ScreenshotService(settingsService)
     windowManager.registerDisplayListeners()
     updateService = new ApplicationUpdateService(
@@ -169,37 +183,42 @@ export function startDesktopApplication() {
       () => settingsService?.getApplicationSettings().missedReminderPolicy ?? 'last-24-hours',
       logger,
     )
-    const getSettingsSnapshot = () => ({
-      settings: settingsService?.getApplicationSettings() ?? {
-        themePreferences: createDefaultThemePreferences(),
-        translucentSidebar: false,
-        quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
-        launchAtLogin: true,
-        closeBehavior: 'tray' as const,
-        confirmBeforeClose: process.platform !== 'darwin',
-        happyWorkEffectsEnabled: false,
-        notificationSound: true,
-        notificationSoundVoice: 'female-1' as const,
-        missedReminderPolicy: 'last-24-hours' as const,
-        automaticBackupEnabled: false,
-        automaticBackupFrequency: null,
-        automaticBackupRetention: null,
-        screenshotPreferences: createDefaultScreenshotPreferences(DEFAULT_SCREENSHOT_SHORTCUT),
-      },
-      shortcut: settingsService?.getShortcutStatus() ?? {
-        accelerator: DEFAULT_QUICK_CAPTURE_SHORTCUT,
-        registered: false,
-        errorMessage: '全局快捷键尚未初始化。',
-      },
-      screenshotShortcut: settingsService?.getScreenshotShortcutStatus() ?? {
-        accelerator: DEFAULT_SCREENSHOT_SHORTCUT,
-        registered: false,
-        errorMessage: '全局快捷键尚未初始化。',
-      },
-      notificationAvailable: true,
-      applicationVersion: app.getVersion(),
-      databasePath: database.getHealth().path,
-    })
+    function getSettingsSnapshot() {
+      return {
+        settings: settingsService?.getApplicationSettings() ?? {
+          themePreferences: createDefaultThemePreferences(),
+          translucentSidebar: false,
+          quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+          launchAtLogin: true,
+          closeBehavior: 'tray' as const,
+          confirmBeforeClose: process.platform !== 'darwin',
+          happyWorkEffectsEnabled: false,
+          notificationSound: true,
+          notificationSoundVoice: 'female-1' as const,
+          missedReminderPolicy: 'last-24-hours' as const,
+          automaticBackupEnabled: false,
+          automaticBackupFrequency: null,
+          automaticBackupRetention: null,
+          screenshotPreferences: createDefaultScreenshotPreferences(
+            DEFAULT_SCREENSHOT_SHORTCUT,
+          ),
+          desktopPet: createDefaultDesktopPetSettings(),
+        },
+        shortcut: settingsService?.getShortcutStatus() ?? {
+          accelerator: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+          registered: false,
+          errorMessage: '全局快捷键尚未初始化。',
+        },
+        screenshotShortcut: settingsService?.getScreenshotShortcutStatus() ?? {
+          accelerator: DEFAULT_SCREENSHOT_SHORTCUT,
+          registered: false,
+          errorMessage: '全局快捷键尚未初始化。',
+        },
+        notificationAvailable: true,
+        applicationVersion: app.getVersion(),
+        databasePath: database.getHealth().path,
+      }
+    }
 
     const databaseHealth = database.getHealth()
     const dataSafetyService = new DataSafetyService(
@@ -277,6 +296,7 @@ export function startDesktopApplication() {
     trashPurgeScheduler.start()
     windowManager.createMainWindow()
     windowManager.restoreStickyWindows()
+    windowManager.synchronizeDesktopPet(settingsService.getApplicationSettings().desktopPet)
     updateService.start()
   })
 
@@ -285,7 +305,7 @@ export function startDesktopApplication() {
   })
 
   app.on('will-quit', () => {
-    tray?.destroy()
+    tray?.instance.destroy()
     tray = undefined
     settingsService?.dispose()
     screenshotService?.dispose()

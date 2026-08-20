@@ -2,7 +2,15 @@
  * 主窗口与辅助窗口管理。
  * 所有窗口都通过该模块创建，确保导航限制、安全参数与状态恢复保持一致。
  */
-import { app, BrowserWindow, nativeTheme, screen, type Rectangle } from 'electron'
+import { app, BrowserWindow, Menu, nativeTheme, screen, type Rectangle } from 'electron'
+import {
+  desktopPetActionLabels,
+  desktopPetInteractiveActions,
+  resolveDesktopPetBounds,
+  type DesktopPetAction,
+  type DesktopPetMovePhase,
+  type DesktopPetSettings,
+} from '@shared/desktopPet'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -57,6 +65,15 @@ interface WindowDisplayState {
   focusWhenShown: boolean
 }
 
+interface DesktopPetDragState {
+  cursor: { x: number; y: number }
+  bounds: Rectangle
+}
+
+type UpdateDesktopPetSettings = (
+  input: Partial<DesktopPetSettings>,
+) => DesktopPetSettings | undefined
+
 function intersectsVisibleArea(bounds: Rectangle, workArea: Rectangle) {
   const intersectionWidth = Math.max(
     0,
@@ -75,11 +92,15 @@ export class WindowManager {
   private mainWindow: BrowserWindow | undefined
   private quickCaptureWindow: BrowserWindow | undefined
   private categoryManagerWindow: BrowserWindow | undefined
+  private desktopPetWindow: BrowserWindow | undefined
   private readonly stickyWindows = new Map<string, BrowserWindow>()
   private readonly reminderAlertWindows = new Map<string, ReminderAlertWindow>()
   private readonly windowDisplayStates = new Map<number, WindowDisplayState>()
   private readonly stickySaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private mainWindowSaveTimer: ReturnType<typeof setTimeout> | undefined
+  private desktopPetSaveTimer: ReturnType<typeof setTimeout> | undefined
+  private desktopPetDragState: DesktopPetDragState | undefined
+  private pendingDesktopPetAction: DesktopPetAction | undefined
   private isCloseConfirmationPending = false
   private isQuitting = false
 
@@ -87,6 +108,8 @@ export class WindowManager {
     private readonly settingsService: ApplicationSettingsService,
     private readonly stickyWindowService: StickyWindowService,
     private readonly quitApplication: () => void,
+    private readonly updateDesktopPetSettings: UpdateDesktopPetSettings,
+    private readonly refreshTrayMenu: () => void,
   ) {}
 
   registerDisplayListeners() {
@@ -233,7 +256,10 @@ export class WindowManager {
     const targetWindow = BrowserWindow.getAllWindows().find(
       (window) => window.webContents.id === webContentsId,
     )
-    if (targetWindow) this.showWindowIfReady(targetWindow, displayState)
+    if (targetWindow) {
+      this.showWindowIfReady(targetWindow, displayState)
+      if (targetWindow === this.desktopPetWindow) this.flushDesktopPetAction()
+    }
   }
 
   async controlWindow(
@@ -242,6 +268,8 @@ export class WindowManager {
   ) {
     const targetWindow = this.getWindowByWebContentsId(webContentsId)
     if (!targetWindow || targetWindow.isDestroyed()) return
+    // 宠物窗口没有标题栏控制入口，关闭与隐藏必须走持久化设置链路。
+    if (targetWindow === this.desktopPetWindow) return
     if (action === 'minimize') targetWindow.minimize()
     if (action === 'close') targetWindow.close()
     if (action === 'toggle-maximize') {
@@ -291,6 +319,222 @@ export class WindowManager {
 
   hideQuickCapture() {
     if (this.quickCaptureWindow) this.requestWindowHide(this.quickCaptureWindow)
+  }
+
+  getDesktopPetSettings() {
+    return this.settingsService.getApplicationSettings().desktopPet
+  }
+
+  toggleDesktopPet() {
+    const settings = this.getDesktopPetSettings()
+    this.persistDesktopPetSettings({ enabled: !settings.enabled })
+  }
+
+  restoreDesktopPetInteraction() {
+    if (!this.getDesktopPetSettings().clickThrough) return
+    this.persistDesktopPetSettings({ clickThrough: false })
+  }
+
+  /** 按当前设置创建或恢复桌面宠物；宠物关闭主窗口后仍可继续在桌面运行。 */
+  openDesktopPet() {
+    const settings = this.getDesktopPetSettings()
+    if (!settings.enabled) return
+
+    const existingWindow = this.desktopPetWindow
+    if (existingWindow && !existingWindow.isDestroyed()) {
+      this.applyDesktopPetWindowPreferences(existingWindow, settings)
+      this.requestWindowShow(existingWindow)
+      return
+    }
+
+    const desktopPetWindow = this.createWindow(
+      {
+        ...this.resolveDesktopPetWindowBounds(settings),
+        minWidth: settings.size,
+        minHeight: settings.size,
+        maxWidth: settings.size,
+        maxHeight: settings.size,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+      },
+      false,
+      true,
+    )
+    desktopPetWindow.setAlwaysOnTop(true, 'floating')
+    this.desktopPetWindow = desktopPetWindow
+    this.applyDesktopPetWindowPreferences(desktopPetWindow, settings)
+    void this.loadRenderer(desktopPetWindow, { window: 'desktop-pet' })
+    desktopPetWindow.webContents.on('context-menu', (event) => {
+      event.preventDefault()
+      if (this.desktopPetWindow === desktopPetWindow) {
+        this.showDesktopPetContextMenu(desktopPetWindow)
+      }
+    })
+    desktopPetWindow.on('move', () => this.scheduleDesktopPetStateSave(desktopPetWindow))
+    desktopPetWindow.on('closed', () => {
+      if (this.desktopPetWindow === desktopPetWindow) {
+        this.desktopPetWindow = undefined
+        this.desktopPetDragState = undefined
+      }
+    })
+  }
+
+  synchronizeDesktopPet(settings: DesktopPetSettings) {
+    if (!settings.enabled) {
+      this.desktopPetDragState = undefined
+      this.pendingDesktopPetAction = undefined
+      const desktopPetWindow = this.desktopPetWindow
+      if (desktopPetWindow && !desktopPetWindow.isDestroyed()) desktopPetWindow.close()
+      this.refreshTrayMenu()
+      return
+    }
+
+    this.openDesktopPet()
+    const desktopPetWindow = this.desktopPetWindow
+    if (desktopPetWindow && !desktopPetWindow.isDestroyed()) {
+      this.applyDesktopPetWindowPreferences(desktopPetWindow, settings)
+    }
+    this.refreshTrayMenu()
+  }
+
+  moveDesktopPet(webContentsId: number, phase: DesktopPetMovePhase) {
+    const desktopPetWindow = this.requireDesktopPetWindow(webContentsId)
+    const cursor = screen.getCursorScreenPoint()
+    if (phase === 'start') {
+      this.desktopPetDragState = {
+        cursor,
+        bounds: desktopPetWindow.getBounds(),
+      }
+      return
+    }
+
+    const dragState = this.desktopPetDragState
+    if (!dragState) return
+    const nextBounds = {
+      x: dragState.bounds.x + cursor.x - dragState.cursor.x,
+      y: dragState.bounds.y + cursor.y - dragState.cursor.y,
+      width: dragState.bounds.width,
+      height: dragState.bounds.height,
+    }
+    desktopPetWindow.setBounds(nextBounds)
+    if (phase === 'end') {
+      this.desktopPetDragState = undefined
+      this.saveDesktopPetWindowState(desktopPetWindow)
+    }
+  }
+
+  openDesktopPetToday(webContentsId: number) {
+    this.requireDesktopPetWindow(webContentsId)
+    this.dispatchApplicationMenuAction('show-today')
+  }
+
+  openDesktopPetSettings(webContentsId: number) {
+    this.requireDesktopPetWindow(webContentsId)
+    this.dispatchApplicationMenuAction('show-desktop-pet-settings')
+  }
+
+  /** 仅主窗口设置页可请求预览动作，宠物窗口只接收主进程下发的播放事件。 */
+  previewDesktopPetAction(webContentsId: number, action: DesktopPetAction) {
+    if (
+      !this.mainWindow ||
+      this.mainWindow.isDestroyed() ||
+      this.mainWindow.webContents.id !== webContentsId
+    ) {
+      throw new Error('当前窗口无权预览桌面宠物动作。')
+    }
+    this.playDesktopPetAction(action)
+  }
+
+  private showDesktopPetContextMenu(desktopPetWindow: BrowserWindow) {
+    const actionMenu = (
+      actions: readonly DesktopPetAction[],
+    ): Electron.MenuItemConstructorOptions[] =>
+      actions.map((action) => ({
+        label: desktopPetActionLabels[action],
+        click: () => this.playDesktopPetAction(action),
+      }))
+    const settings = this.getDesktopPetSettings()
+    const menuItems: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: '随机互动',
+        click: () => this.playDesktopPetAction(this.resolveRandomInteractiveAction()),
+      },
+      {
+        label: '播放动作',
+        submenu: [
+          {
+            label: '日常',
+            submenu: actionMenu([
+              'idle',
+              'walk',
+              'run',
+              'jump',
+              'sleep',
+              'wake',
+              'think',
+              'work',
+              'sleepy',
+            ]),
+          },
+          {
+            label: '互动',
+            submenu: actionMenu([
+              'happy',
+              'eat-fish',
+              'drink-water',
+              'play-yarn',
+              'stretch',
+              'wave',
+              'roll',
+              'clap',
+            ]),
+          },
+          {
+            label: '情绪与提示',
+            submenu: actionMenu(['notify', 'angry', 'shy']),
+          },
+        ],
+      },
+      { type: 'separator' },
+      {
+        label: settings.clickThrough ? '恢复鼠标交互' : '开启鼠标穿透',
+        click: () =>
+          this.persistDesktopPetSettings({ clickThrough: !settings.clickThrough }),
+      },
+      {
+        label: '打开今天',
+        click: () => this.dispatchApplicationMenuAction('show-today'),
+      },
+      {
+        label: '桌面宠物设置',
+        click: () => this.dispatchApplicationMenuAction('show-desktop-pet-settings'),
+      },
+      { type: 'separator' },
+      {
+        label: '隐藏桌面宠物',
+        click: () => this.persistDesktopPetSettings({ enabled: false }),
+      },
+    ]
+    const menu = Menu.buildFromTemplate(menuItems)
+    menu.popup({ window: desktopPetWindow })
+  }
+
+  playDesktopPetAction(action: DesktopPetAction) {
+    const desktopPetWindow = this.desktopPetWindow
+    if (!desktopPetWindow || desktopPetWindow.isDestroyed()) return
+    const displayState = this.windowDisplayStates.get(desktopPetWindow.webContents.id)
+    if (desktopPetWindow.webContents.isLoading() || !displayState?.isAppearanceReady) {
+      this.pendingDesktopPetAction = action
+      return
+    }
+    desktopPetWindow.webContents.send(IPC_CHANNELS.desktopPetActionChanged, action)
   }
 
   openCategoryManager() {
@@ -533,10 +777,18 @@ export class WindowManager {
       if (!alert.window.isDestroyed()) alert.window.destroy()
     }
     this.reminderAlertWindows.clear()
+    if (this.desktopPetSaveTimer) clearTimeout(this.desktopPetSaveTimer)
+    this.desktopPetSaveTimer = undefined
+    this.desktopPetDragState = undefined
+    if (this.desktopPetWindow && !this.desktopPetWindow.isDestroyed()) {
+      this.desktopPetWindow.destroy()
+    }
+    this.desktopPetWindow = undefined
     this.applyApplicationAppearance(snapshot.settings)
     this.broadcastSettingsChanged(snapshot)
     this.broadcast(IPC_CHANNELS.applicationDataRestored, null)
     this.restoreStickyWindows()
+    this.synchronizeDesktopPet(snapshot.settings.desktopPet)
   }
 
   setQuitting() {
@@ -545,6 +797,9 @@ export class WindowManager {
     for (const [itemId, stickyWindow] of this.stickyWindows) {
       this.saveStickyWindowState(itemId, stickyWindow, true)
     }
+    if (this.desktopPetWindow && !this.desktopPetWindow.isDestroyed()) {
+      this.saveDesktopPetWindowState(this.desktopPetWindow)
+    }
   }
 
   dispose() {
@@ -552,6 +807,9 @@ export class WindowManager {
     screen.removeListener('display-metrics-changed', this.handleDisplayChange)
     nativeTheme.removeListener('updated', this.handleNativeThemeUpdated)
     if (this.mainWindowSaveTimer) clearTimeout(this.mainWindowSaveTimer)
+    if (this.desktopPetSaveTimer) clearTimeout(this.desktopPetSaveTimer)
+    this.desktopPetSaveTimer = undefined
+    this.desktopPetDragState = undefined
     for (const timer of this.stickySaveTimers.values()) clearTimeout(timer)
     this.stickySaveTimers.clear()
     this.windowDisplayStates.clear()
@@ -578,6 +836,101 @@ export class WindowManager {
     return BrowserWindow.getAllWindows().find(
       (window) => window.webContents.id === webContentsId,
     )
+  }
+
+  /** 宠物菜单操作统一复用设置保存链路，确保托盘和设置页立即得到同步。 */
+  private persistDesktopPetSettings(input: Partial<DesktopPetSettings>) {
+    const settings = this.updateDesktopPetSettings(input)
+    if (settings) this.synchronizeDesktopPet(settings)
+  }
+
+  private resolveDesktopPetWindowBounds(settings: DesktopPetSettings) {
+    const state = this.settingsService.getDesktopPetWindowState()
+    const requestedBounds = state
+      ? {
+          x: state.x,
+          y: state.y,
+          width: settings.size,
+          height: settings.size,
+        }
+      : null
+    return resolveDesktopPetBounds(
+      requestedBounds,
+      screen.getAllDisplays().map((display) => display.workArea),
+      screen.getPrimaryDisplay().workArea,
+      settings.size,
+    )
+  }
+
+  /** 外观变更不会重置用户位置，只调整尺寸、透明度和原生鼠标穿透状态。 */
+  private applyDesktopPetWindowPreferences(
+    desktopPetWindow: BrowserWindow,
+    settings: DesktopPetSettings,
+  ) {
+    if (desktopPetWindow.isDestroyed()) return
+    const currentBounds = desktopPetWindow.getBounds()
+    const nextBounds = resolveDesktopPetBounds(
+      currentBounds,
+      screen.getAllDisplays().map((display) => display.workArea),
+      screen.getPrimaryDisplay().workArea,
+      settings.size,
+    )
+    desktopPetWindow.setMinimumSize(settings.size, settings.size)
+    desktopPetWindow.setMaximumSize(settings.size, settings.size)
+    desktopPetWindow.setBounds(nextBounds)
+    desktopPetWindow.setOpacity(settings.opacity)
+    desktopPetWindow.setIgnoreMouseEvents(
+      settings.clickThrough,
+      settings.clickThrough ? { forward: true } : undefined,
+    )
+    desktopPetWindow.setAlwaysOnTop(true, 'floating')
+  }
+
+  private requireDesktopPetWindow(webContentsId: number) {
+    const desktopPetWindow = this.desktopPetWindow
+    if (
+      !desktopPetWindow ||
+      desktopPetWindow.isDestroyed() ||
+      desktopPetWindow.webContents.id !== webContentsId
+    ) {
+      throw new Error('桌面宠物窗口不可用。')
+    }
+    return desktopPetWindow
+  }
+
+  /** 等宠物渲染进程完成首帧初始化后再派发动作，避免丢失启动期提醒。 */
+  private flushDesktopPetAction() {
+    const action = this.pendingDesktopPetAction
+    const desktopPetWindow = this.desktopPetWindow
+    if (!action || !desktopPetWindow || desktopPetWindow.isDestroyed()) return
+    const displayState = this.windowDisplayStates.get(desktopPetWindow.webContents.id)
+    if (!displayState?.isAppearanceReady || desktopPetWindow.webContents.isLoading()) return
+    this.pendingDesktopPetAction = undefined
+    desktopPetWindow.webContents.send(IPC_CHANNELS.desktopPetActionChanged, action)
+  }
+
+  private resolveRandomInteractiveAction(): DesktopPetAction {
+    const index = Math.floor(Math.random() * desktopPetInteractiveActions.length)
+    return desktopPetInteractiveActions[index] ?? 'happy'
+  }
+
+  private scheduleDesktopPetStateSave(desktopPetWindow: BrowserWindow) {
+    if (this.desktopPetSaveTimer) clearTimeout(this.desktopPetSaveTimer)
+    this.desktopPetSaveTimer = setTimeout(() => {
+      this.desktopPetSaveTimer = undefined
+      this.saveDesktopPetWindowState(desktopPetWindow)
+    }, 250)
+  }
+
+  private saveDesktopPetWindowState(desktopPetWindow: BrowserWindow) {
+    if (desktopPetWindow.isDestroyed()) return
+    const bounds = desktopPetWindow.getBounds()
+    const display = screen.getDisplayMatching(bounds)
+    this.settingsService.saveDesktopPetWindowState({
+      x: bounds.x,
+      y: bounds.y,
+      displayId: String(display.id),
+    })
   }
 
   private readonly scheduleMainWindowStateSave = () => {
@@ -657,6 +1010,26 @@ export class WindowManager {
       ) {
         stickyWindow.setBounds(nextBounds)
         this.saveStickyWindowState(itemId, stickyWindow, true)
+      }
+    }
+    const desktopPetWindow = this.desktopPetWindow
+    if (desktopPetWindow && !desktopPetWindow.isDestroyed()) {
+      const settings = this.getDesktopPetSettings()
+      const currentBounds = desktopPetWindow.getBounds()
+      const nextBounds = resolveDesktopPetBounds(
+        currentBounds,
+        screen.getAllDisplays().map((display) => display.workArea),
+        screen.getPrimaryDisplay().workArea,
+        settings.size,
+      )
+      if (
+        nextBounds.x !== currentBounds.x ||
+        nextBounds.y !== currentBounds.y ||
+        nextBounds.width !== currentBounds.width ||
+        nextBounds.height !== currentBounds.height
+      ) {
+        desktopPetWindow.setBounds(nextBounds)
+        this.saveDesktopPetWindowState(desktopPetWindow)
       }
     }
     this.repositionReminderAlerts()

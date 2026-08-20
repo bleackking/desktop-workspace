@@ -4,6 +4,7 @@
  */
 import type { ThemeAppearanceMode, ThemePreferences } from './theme'
 import type { ScreenshotPreferences } from './screenshot'
+import type { DesktopPetSettings } from './desktopPet'
 
 export type ApplicationTheme = ThemeAppearanceMode
 export type MainWindowCloseBehavior = 'tray' | 'quit'
@@ -29,9 +30,13 @@ export interface ApplicationSettings {
   automaticBackupFrequency: AutomaticBackupFrequency | null
   automaticBackupRetention: number | null
   screenshotPreferences: ScreenshotPreferences
+  desktopPet: DesktopPetSettings
 }
 
-export type UpdateApplicationSettingsInput = Partial<ApplicationSettings>
+export interface UpdateApplicationSettingsInput
+  extends Omit<Partial<ApplicationSettings>, 'desktopPet'> {
+  desktopPet?: Partial<DesktopPetSettings>
+}
 
 export interface ShortcutRegistrationStatus {
   accelerator: string

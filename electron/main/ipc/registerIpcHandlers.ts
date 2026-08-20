@@ -5,6 +5,13 @@
 import { ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS, type ApplicationHealth } from '@shared/ipc'
+import {
+  DESKTOP_PET_MAX_OPACITY,
+  DESKTOP_PET_MAX_SIZE,
+  DESKTOP_PET_MIN_OPACITY,
+  DESKTOP_PET_MIN_SIZE,
+  desktopPetActionValues,
+} from '@shared/desktopPet'
 import { categoryIconNames } from '@shared/items'
 import {
   reminderSoundVoices,
@@ -161,6 +168,25 @@ const screenshotPreferencesSchema = z
     pinOpacity: z.number().min(0.4).max(1),
   })
   .strict()
+const desktopPetSettingsSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    size: z
+      .number()
+      .int()
+      .min(DESKTOP_PET_MIN_SIZE)
+      .max(DESKTOP_PET_MAX_SIZE)
+      .optional(),
+    opacity: z
+      .number()
+      .min(DESKTOP_PET_MIN_OPACITY)
+      .max(DESKTOP_PET_MAX_OPACITY)
+      .optional(),
+    clickThrough: z.boolean().optional(),
+  })
+  .strict()
+const desktopPetActionSchema = z.enum(desktopPetActionValues)
+const desktopPetMovePhaseSchema = z.enum(['start', 'update', 'end'])
 const applicationSettingsSchema = z
   .object({
     themePreferences: themePreferencesSchema.optional(),
@@ -177,6 +203,7 @@ const applicationSettingsSchema = z
     automaticBackupFrequency: z.enum(['daily', 'weekly', 'monthly']).nullable().optional(),
     automaticBackupRetention: z.number().int().min(1).max(100).nullable().optional(),
     screenshotPreferences: screenshotPreferencesSchema.optional(),
+    desktopPet: desktopPetSettingsSchema.optional(),
   })
   .strict()
 const quickCaptureDraftSchema = z
@@ -237,6 +264,7 @@ export function registerIpcHandlers(options: {
     options.automaticBackupScheduler.refresh()
     const snapshot = options.getSettingsSnapshot()
     options.windowManager.applyApplicationAppearance(snapshot.settings)
+    options.windowManager.synchronizeDesktopPet(snapshot.settings.desktopPet)
     options.windowManager.broadcastSettingsChanged(snapshot)
     return snapshot
   })
@@ -265,6 +293,21 @@ export function registerIpcHandlers(options: {
     options.windowManager.resolveMainWindowClose(decision.action)
   })
   ipcMain.handle(IPC_CHANNELS.quickCaptureHide, () => options.windowManager.hideQuickCapture())
+  ipcMain.handle(IPC_CHANNELS.desktopPetMove, (event, phase: unknown) =>
+    options.windowManager.moveDesktopPet(event.sender.id, desktopPetMovePhaseSchema.parse(phase)),
+  )
+  ipcMain.handle(IPC_CHANNELS.desktopPetOpenToday, (event) =>
+    options.windowManager.openDesktopPetToday(event.sender.id),
+  )
+  ipcMain.handle(IPC_CHANNELS.desktopPetOpenSettings, (event) =>
+    options.windowManager.openDesktopPetSettings(event.sender.id),
+  )
+  ipcMain.handle(IPC_CHANNELS.desktopPetPreview, (event, action: unknown) =>
+    options.windowManager.previewDesktopPetAction(
+      event.sender.id,
+      desktopPetActionSchema.parse(action),
+    ),
+  )
   ipcMain.handle(IPC_CHANNELS.quickCaptureDraftGet, () =>
     options.settingsService.getQuickCaptureDraft(),
   )

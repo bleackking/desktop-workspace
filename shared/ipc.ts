@@ -38,6 +38,7 @@ import type {
   QuickCaptureDraft,
   UpdateApplicationSettingsInput,
 } from '@shared/settings'
+import type { DesktopPetAction, DesktopPetMovePhase } from '@shared/desktopPet'
 import type {
   PinnedScreenshotMovePhase,
   PinnedScreenshotView,
@@ -109,6 +110,11 @@ export const IPC_CHANNELS = {
   screenshotPinMove: 'screenshot:pin:move',
   screenshotPinTransform: 'screenshot:pin:transform',
   screenshotPinClickThrough: 'screenshot:pin:click-through',
+  desktopPetMove: 'desktop-pet:move',
+  desktopPetOpenToday: 'desktop-pet:open-today',
+  desktopPetOpenSettings: 'desktop-pet:open-settings',
+  desktopPetPreview: 'desktop-pet:preview',
+  desktopPetActionChanged: 'desktop-pet:action:changed',
   itemList: 'items:list',
   itemGet: 'items:get',
   itemCreate: 'items:create',
@@ -142,7 +148,11 @@ export const IPC_CHANNELS = {
 
 export type MainWindowCloseAction = MainWindowCloseBehavior | 'cancel'
 export type DesktopPlatform = 'windows' | 'macos' | 'linux'
-export type ApplicationMenuAction = 'create-item' | 'show-settings' | 'show-today'
+export type ApplicationMenuAction =
+  | 'create-item'
+  | 'show-settings'
+  | 'show-desktop-pet-settings'
+  | 'show-today'
 
 export interface MainWindowCloseDecision {
   action: MainWindowCloseAction
@@ -293,6 +303,13 @@ export interface DesktopWorkspaceApi {
       action: PinnedScreenshotTransformAction,
     ) => Promise<PinnedScreenshotView>
     setPinClickThrough: (pinId: string, enabled: boolean) => Promise<PinnedScreenshotView>
+  }
+  desktopPet: {
+    move: (phase: DesktopPetMovePhase) => Promise<void>
+    openToday: () => Promise<void>
+    openSettings: () => Promise<void>
+    previewAction: (action: DesktopPetAction) => Promise<void>
+    onAction: (listener: (action: DesktopPetAction) => void) => () => void
   }
   windows: {
     control: (action: WindowControlAction) => Promise<boolean | void>

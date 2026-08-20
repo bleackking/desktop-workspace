@@ -4,6 +4,7 @@
     <QuickCaptureWindow v-else-if="windowMode === 'quick-capture'" />
     <StickyNoteWindow v-else-if="windowMode === 'sticky'" />
     <CategoryManagerWindow v-else-if="windowMode === 'category-manager'" />
+    <DesktopPetWindow v-else-if="windowMode === 'desktop-pet'" />
     <ScreenshotOverlayWindow v-else-if="windowMode === 'screenshot'" />
     <PinnedScreenshotWindow v-else-if="windowMode === 'screenshot-pin'" />
     <DesktopWorkspace v-else />
@@ -29,6 +30,7 @@ import ReminderAlertWindow from './app/components/ReminderAlertWindow.vue'
 import CategoryManagerWindow from './app/components/CategoryManagerWindow.vue'
 import QuickCaptureWindow from './app/components/QuickCaptureWindow.vue'
 import StickyNoteWindow from './app/components/StickyNoteWindow.vue'
+import DesktopPetWindow from './app/components/DesktopPetWindow.vue'
 import { useApplicationStore } from './stores/application'
 import { applyThemeCssVariables, createAntdvThemeConfig, createThemeCssVariables } from './theme/themeAdapters'
 import { installGlobalButtonBurstEffect } from './utils/buttonBurstEffect'
@@ -49,6 +51,7 @@ const interfaceFontFamily = desktopPlatform === 'macos'
   : "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif"
 const windowMode = new URLSearchParams(window.location.search).get('window')
 const isStickyWindow = windowMode === 'sticky'
+const isDesktopPetWindow = windowMode === 'desktop-pet'
 const isScreenshotUtilityWindow =
   windowMode === 'screenshot' || windowMode === 'screenshot-pin'
 const systemPrefersDark = ref(window.matchMedia('(prefers-color-scheme: dark)').matches)
@@ -56,7 +59,11 @@ const preferences = computed(() => applicationStore.settingsSnapshot?.settings.t
 const isDark = computed(() => !isStickyWindow && (preferences.value.appearanceMode === 'dark' || (preferences.value.appearanceMode === 'system' && systemPrefersDark.value)))
 const themeBackgroundUrl = computed(() => applicationStore.themeBackgroundUrl)
 const hasThemeBackground = computed(
-  () => !isStickyWindow && !isScreenshotUtilityWindow && Boolean(themeBackgroundUrl.value),
+  () =>
+    !isStickyWindow &&
+    !isDesktopPetWindow &&
+    !isScreenshotUtilityWindow &&
+    Boolean(themeBackgroundUrl.value),
 )
 const themeConfig = computed(() => createAntdvThemeConfig(
   preferences.value,
@@ -81,7 +88,7 @@ function clearBackground() {
 /** 将全局状态中已加载的图片应用到主工作台。 */
 function applyBackground(dataUrl: string | null) {
   clearBackground()
-  if (!dataUrl || isStickyWindow || isScreenshotUtilityWindow) return
+  if (!dataUrl || isStickyWindow || isDesktopPetWindow || isScreenshotUtilityWindow) return
 
   const root = document.documentElement
   root.style.setProperty('--dw-app-background-image', `url("${dataUrl}")`)
@@ -109,10 +116,12 @@ async function notifyAppearanceReady() { await nextTick(); await new Promise<voi
 dayjs.locale('zh-cn')
 onMounted(async () => {
   if (isScreenshotUtilityWindow) return
-  removeButtonBurstEffect = installGlobalButtonBurstEffect({
-    isEnabled: () =>
-      applicationStore.settingsSnapshot?.settings.happyWorkEffectsEnabled === true,
-  })
+  if (!isDesktopPetWindow) {
+    removeButtonBurstEffect = installGlobalButtonBurstEffect({
+      isEnabled: () =>
+        applicationStore.settingsSnapshot?.settings.happyWorkEffectsEnabled === true,
+    })
+  }
   removeSettingsListener = window.desktopWorkspace.app.onSettingsChanged((snapshot) =>
     applicationStore.applySettingsSnapshot(snapshot),
   )

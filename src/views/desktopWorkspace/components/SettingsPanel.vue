@@ -20,6 +20,14 @@
       </Button>
       <Button
         type="text"
+        :class="{ active: activeGroup === 'desktop-pet' }"
+        @click="handleGroupChange('desktop-pet')"
+      >
+        <SmileOutlined />
+        桌面宠物
+      </Button>
+      <Button
+        type="text"
         :class="{ active: activeGroup === 'screenshot' }"
         @click="handleGroupChange('screenshot')"
       >
@@ -164,6 +172,15 @@
           :error-message="applicationStore.settingsError"
           :save-settings="saveThemeSettings"
         />
+      </template>
+
+      <template v-else-if="activeGroup === 'desktop-pet'">
+        <header>
+          <h1>桌面宠物</h1>
+          <p>管理原创三花猫的显示方式、交互状态与动作预览。</p>
+        </header>
+
+        <DesktopPetSettings />
       </template>
 
       <template v-else-if="activeGroup === 'screenshot'">
@@ -316,6 +333,7 @@ import {
   ScissorOutlined,
   SettingOutlined,
   SkinOutlined,
+  SmileOutlined,
 } from '@antdv-next/icons'
 import { Alert, Button, Input, Select, Switch } from 'antdv-next'
 import type {
@@ -327,12 +345,14 @@ import type {
 import { useApplicationStore } from '@/stores/application'
 import { formatElectronShortcut, shortcutModifierCodes } from '@/utils/electronShortcut'
 import DataSafetySettings from './DataSafetySettings.vue'
+import DesktopPetSettings from './DesktopPetSettings.vue'
 import ScreenshotSettings from './ScreenshotSettings.vue'
 import ThemeSettings from './theme/ThemeSettings.vue'
 
 type SettingsGroup =
   | 'general'
   | 'appearance'
+  | 'desktop-pet'
   | 'screenshot'
   | 'notifications'
   | 'data'
@@ -376,6 +396,11 @@ watch(
 
 /** 切换设置分组。轻量主题不再保留待确认草稿，因此可直接离开外观页。 */
 function handleGroupChange(group: SettingsGroup) {
+  activeGroup.value = group
+}
+
+/** 供托盘与宠物入口直接定位到对应设置分组。 */
+function openGroup(group: SettingsGroup) {
   activeGroup.value = group
 }
 
@@ -485,7 +510,7 @@ async function requestLeave() {
   return true
 }
 
-defineExpose({ requestLeave })
+defineExpose({ requestLeave, openGroup })
 </script>
 
 <style scoped lang="scss">

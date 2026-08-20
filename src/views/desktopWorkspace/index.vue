@@ -121,6 +121,7 @@
  */
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -143,7 +144,10 @@ import ItemListPane, { type ListTypeFilter } from './components/ItemListPane.vue
 import SettingsPanel from './components/SettingsPanel.vue'
 import WorkspaceSidebar, { type WorkspaceView } from './components/WorkspaceSidebar.vue'
 
-type SettingsPanelExpose = { requestLeave: () => Promise<boolean> }
+type SettingsPanelExpose = {
+  requestLeave: () => Promise<boolean>
+  openGroup: (group: 'desktop-pet') => void
+}
 type ResizeTarget = 'sidebar' | 'list'
 
 const SIDEBAR_MIN_WIDTH = 180
@@ -366,6 +370,14 @@ async function handleTypeFilterChange(filter: ListTypeFilter) {
 async function handleApplicationMenuAction(action: ApplicationMenuAction) {
   if (action === 'show-settings') {
     await handleViewChange('settings')
+    return
+  }
+  if (action === 'show-desktop-pet-settings') {
+    const changed = await handleViewChange('settings')
+    if (changed) {
+      await nextTick()
+      settingsPanel.value?.openGroup('desktop-pet')
+    }
     return
   }
   if (action === 'show-today') {

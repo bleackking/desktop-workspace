@@ -18,6 +18,8 @@ export function createReminderNotifier(
       notificationSound: settings.notificationSound,
       notificationSoundVoice: settings.notificationSoundVoice,
     })
+    // 宠物只收到通用动作事件，不接收事项标题、条目 ID 或其他提醒正文。
+    windowManager.playDesktopPetAction('notify')
     // 提醒触发后实例状态已变为 fired，同步通知主窗口刷新“今日提醒”。
     windowManager.broadcastRemindersChanged()
   }
