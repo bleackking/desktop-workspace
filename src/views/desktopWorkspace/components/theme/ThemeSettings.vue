@@ -318,37 +318,10 @@ async function removeBackground() {
   background: none;
 }
 .theme-card.translucent-row {
-  padding: 18px 20px;
-}
-.theme-card.translucent-row {
-  border-top: 1px solid var(--dw-color-border);
-}
-.theme-card.translucent-row {
-  border-bottom: 1px solid var(--dw-color-border);
-}
-.theme-card.translucent-row {
-  border-left: 1px solid var(--dw-color-border);
-}
-.theme-card.translucent-row {
-  border-right: 1px solid var(--dw-color-border);
-}
-.theme-card.translucent-row {
-  gap: 20px;
-}
-.theme-card.translucent-row {
-  align-items: center;
-}
-.theme-card.translucent-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.theme-card.translucent-row {
   display: grid;
-}
-.theme-card.translucent-row {
-  padding-block: 18px;
-}
-.theme-card.translucent-row {
-  padding-inline: 20px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+  padding: 18px 20px;
 }
 @media (max-width: 700px) {
   .section-heading,

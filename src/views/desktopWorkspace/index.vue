@@ -3,13 +3,15 @@
     <div v-if="themeBackgroundUrl" class="workspace-background" :style="workspaceBackgroundStyle" />
     <CloseConfirmationModal />
     <UpdateDialog @install="handleInstallUpdate" />
-    <DeleteItemConfirmationModal
+    <ItemRemovalConfirmationModal
       :item="pendingRemoveItem"
+      mode="trash"
       @confirm="handleConfirmRemove"
       @cancel="pendingRemoveItem = undefined"
     />
-    <PurgeItemConfirmationModal
+    <ItemRemovalConfirmationModal
       :item="pendingPurgeItem"
+      mode="purge"
       @confirm="handleConfirmPurge"
       @cancel="pendingPurgeItem = undefined"
     />
@@ -136,8 +138,7 @@ import { useItemStore } from '@/stores/items'
 import AppTitleBar from './components/AppTitleBar.vue'
 import CalendarWorkspace from './components/CalendarWorkspace.vue'
 import CloseConfirmationModal from './components/CloseConfirmationModal.vue'
-import DeleteItemConfirmationModal from './components/DeleteItemConfirmationModal.vue'
-import PurgeItemConfirmationModal from './components/PurgeItemConfirmationModal.vue'
+import ItemRemovalConfirmationModal from './components/ItemRemovalConfirmationModal.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import ItemEditorPane from './components/ItemEditorPane.vue'
 import ItemListPane, { type ListTypeFilter } from './components/ItemListPane.vue'
@@ -145,7 +146,6 @@ import SettingsPanel from './components/SettingsPanel.vue'
 import WorkspaceSidebar, { type WorkspaceView } from './components/WorkspaceSidebar.vue'
 
 type SettingsPanelExpose = {
-  requestLeave: () => Promise<boolean>
   openGroup: (group: 'desktop-pet') => void
 }
 type ResizeTarget = 'sidebar' | 'list'
@@ -350,16 +350,10 @@ async function refreshItems() {
 }
 
 async function handleViewChange(view: WorkspaceView) {
-  if (activeView.value === 'settings' && view !== 'settings') {
-    const canLeave = (await settingsPanel.value?.requestLeave()) ?? true
-    if (!canLeave) return false
-  }
-
   activeView.value = view
   activeCategoryId.value = ''
   listTypeFilter.value = 'all'
   if (view !== 'settings') await refreshItems()
-  return true
 }
 
 async function handleTypeFilterChange(filter: ListTypeFilter) {
@@ -373,11 +367,9 @@ async function handleApplicationMenuAction(action: ApplicationMenuAction) {
     return
   }
   if (action === 'show-desktop-pet-settings') {
-    const changed = await handleViewChange('settings')
-    if (changed) {
-      await nextTick()
-      settingsPanel.value?.openGroup('desktop-pet')
-    }
+    await handleViewChange('settings')
+    await nextTick()
+    settingsPanel.value?.openGroup('desktop-pet')
     return
   }
   if (action === 'show-today') {
@@ -385,8 +377,8 @@ async function handleApplicationMenuAction(action: ApplicationMenuAction) {
     return
   }
 
-  const changed = await handleViewChange('all')
-  if (changed) await handleCreate()
+  await handleViewChange('all')
+  await handleCreate()
 }
 
 async function handleOpenCategoryManager() {
@@ -404,11 +396,6 @@ function handleCategoriesChanged(categories: Category[]) {
   }
 }
 async function handleCategoryChange(categoryId: string) {
-  if (activeView.value === 'settings') {
-    const canLeave = (await settingsPanel.value?.requestLeave()) ?? true
-    if (!canLeave) return
-  }
-
   activeCategoryId.value = categoryId
   activeView.value = 'all'
   listTypeFilter.value = 'all'

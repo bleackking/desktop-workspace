@@ -8,7 +8,7 @@ import {
   type ThemePreferences,
 } from '@shared/theme'
 
-export type ThemeCssVariables = Record<`--dw-${string}`, string>
+type ThemeCssVariables = Record<`--dw-${string}`, string>
 
 function mixHex(foreground: string, background: string, weight: number) {
   const source = foreground.slice(1)
@@ -80,7 +80,6 @@ export function createThemeCssVariables(
     '--dw-color-error': isDark ? '#ff7a7a' : '#e25a5a',
     '--dw-color-error-soft': isDark ? '#ff7a7a24' : '#e25a5a1a',
     '--dw-color-info': isDark ? '#6c97ff' : '#3978f6',
-    '--dw-color-info-soft': isDark ? '#6c97ff24' : '#3978f61a',
     '--dw-color-canvas': colors.canvas,
     '--dw-color-surface': colors.surface,
     '--dw-color-surface-muted': colors.surfaceMuted,

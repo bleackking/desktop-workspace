@@ -7,6 +7,7 @@ import {
 } from '@shared/desktopPet'
 import {
   createDefaultScreenshotPreferences,
+  screenshotAnnotationTools,
   type ScreenshotAnnotationTool,
   type ScreenshotPreferences,
 } from '@shared/screenshot'
@@ -35,7 +36,6 @@ const KEYS = {
   main: 'main-window',
   petWindow: 'desktop-pet-window',
   capture: 'quick-capture-draft',
-  closeHint: 'close-to-tray-hint-shown',
 } as const
 
 const EMPTY_QUICK_CAPTURE_DRAFT: QuickCaptureDraft = {
@@ -72,17 +72,7 @@ function isReminderSoundVoice(value: unknown): value is ReminderSoundVoice {
 }
 
 function isScreenshotAnnotationTool(value: unknown): value is ScreenshotAnnotationTool {
-  return [
-    'select',
-    'rectangle',
-    'circle',
-    'arrow',
-    'line',
-    'pen',
-    'text',
-    'mosaic',
-    'serial',
-  ].includes(String(value))
+  return screenshotAnnotationTools.includes(value as ScreenshotAnnotationTool)
 }
 
 function resolveLegacyTheme(value: Record<string, unknown>): ThemePreferences {
@@ -519,14 +509,6 @@ export class ApplicationSettingsService {
 
   saveQuickCaptureDraft(draft: QuickCaptureDraft) {
     this.repository.set(KEYS.capture, draft)
-  }
-
-  hasShownCloseToTrayHint() {
-    return this.repository.get(KEYS.closeHint) === true
-  }
-
-  markCloseToTrayHintShown() {
-    this.repository.set(KEYS.closeHint, true)
   }
 
   private createPendingShortcutStatus(accelerator: string): ShortcutRegistrationStatus {

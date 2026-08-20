@@ -24,7 +24,7 @@ import walkSpriteSheet from '../../../assets/images/desktop-pet-aligned/walk.png
 import waveSpriteSheet from '../../../assets/images/desktop-pet-aligned/wave.png'
 import workSpriteSheet from '../../../assets/images/desktop-pet-aligned/work.png'
 
-export interface DesktopPetAnimation {
+interface DesktopPetAnimation {
   source: string
   frameCount: 6 | 8
   /** 按图集布局保存完整播放顺序。 */

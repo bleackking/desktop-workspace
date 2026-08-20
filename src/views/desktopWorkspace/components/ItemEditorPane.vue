@@ -94,7 +94,7 @@
           v-else
           class="markdown-preview"
           aria-label="Markdown 预览"
-          @click="handleMarkdownLink"
+          @click="openMarkdownExternalLink"
           v-html="renderedContent"
         ></article>
       </section>
@@ -258,7 +258,7 @@ import type { Category, ItemDetail, Tag, UpdateItemInput } from '@shared/items'
 import type { SaveState } from '@/composables/useItemAutoSave'
 import emptyEditorIllustration from '@/assets/images/empty_02.svg'
 import ReminderConfirmPanel from './ReminderConfirmPanel.vue'
-import { isSafeExternalUrl, renderMarkdown } from '@/utils/markdown'
+import { openMarkdownExternalLink, renderMarkdown } from '@/utils/markdown'
 
 const props = defineProps<{
   item: ItemDetail | undefined
@@ -371,17 +371,6 @@ function handleCreateTag() {
   if (!name) return
   emit('createTag', name)
   newTagName.value = ''
-}
-
-async function handleMarkdownLink(event: MouseEvent) {
-  const target = event.target as HTMLElement
-  const anchor = target.closest('a')
-  const href = anchor?.getAttribute('href') ?? ''
-  if (!anchor) return
-  event.preventDefault()
-  if (isSafeExternalUrl(href)) {
-    await window.desktopWorkspace.app.openExternal(href)
-  }
 }
 
 async function exportCurrentMarkdown() {

@@ -15,16 +15,18 @@ export type PinnedScreenshotTransformAction =
 /** 贴图窗口拖动阶段，由主进程读取系统鼠标坐标。 */
 export type PinnedScreenshotMovePhase = 'start' | 'update' | 'end'
 
-export type ScreenshotAnnotationTool =
-  | 'select'
-  | 'rectangle'
-  | 'circle'
-  | 'arrow'
-  | 'line'
-  | 'pen'
-  | 'text'
-  | 'mosaic'
-  | 'serial'
+export const screenshotAnnotationTools = [
+  'select',
+  'rectangle',
+  'circle',
+  'arrow',
+  'line',
+  'pen',
+  'text',
+  'mosaic',
+  'serial',
+] as const
+export type ScreenshotAnnotationTool = (typeof screenshotAnnotationTools)[number]
 
 export interface ScreenshotPreferences {
   shortcutEnabled: boolean

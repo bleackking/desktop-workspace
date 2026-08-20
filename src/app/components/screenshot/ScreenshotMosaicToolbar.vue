@@ -1,5 +1,5 @@
 <template>
-  <div class="mosaic-toolbar" role="toolbar" aria-label="马赛克格式工具栏">
+  <div class="screenshot-format-toolbar" role="toolbar" aria-label="马赛克格式工具栏">
     <button
       type="button"
       class="mode-button"
@@ -86,19 +86,6 @@ function updateStrength(event: Event) {
 </script>
 
 <style scoped lang="scss">
-.mosaic-toolbar {
-  display: flex;
-  width: max-content;
-  min-width: max-content;
-  align-items: center;
-  gap: 3px;
-  margin-top: 2px;
-  padding: 3px 5px;
-  border: 1px solid rgb(203 213 225 / 95%);
-  background: rgb(255 255 255 / 98%);
-  box-shadow: 0 8px 22px rgb(15 23 42 / 22%);
-}
-
 .range-control {
   display: flex;
   height: 24px;
@@ -175,13 +162,6 @@ function updateStrength(event: Event) {
     #cbd5e1 3px 6px
   );
   transform: rotate(-35deg);
-}
-
-.toolbar-divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 1px;
-  background: #cbd5e1;
 }
 
 input[type='range'] {

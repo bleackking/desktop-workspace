@@ -264,6 +264,7 @@ import type {
   ScreenshotStrokeFormatting,
   ScreenshotTextFormatting,
 } from './screenshot/types'
+import './screenshot/formatToolbar.css'
 
 type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 type SelectionInteraction = 'create' | 'move' | 'resize'
@@ -1591,51 +1592,6 @@ function editCommittedTextObject(text: IText) {
   focusNativeTextInput()
 }
 
-function configureTextEditor(text: IText, runtime: FabricRuntime) {
-  text.hasBorders = true
-  text.hasControls = true
-  text.evented = true
-  text.borderColor = '#2f7df4'
-  text.cornerColor = '#ffffff'
-  text.cornerStrokeColor = '#2f7df4'
-  text.cornerStyle = 'circle'
-  text.cornerSize = 11
-  text.transparentCorners = false
-  text.padding = 5
-  text.setControlsVisibility({ ml: false, mt: false, mr: false, mb: false })
-  text.controls.close = new runtime.Control({
-    x: 0.5,
-    y: -0.5,
-    offsetX: 18,
-    offsetY: -18,
-    sizeX: 18,
-    sizeY: 18,
-    cursorStyle: 'pointer',
-    mouseUpHandler: (_eventData, transform) => {
-      removeTextObject(transform.target as IText)
-      return true
-    },
-    render: (context, left, top) => {
-      context.save()
-      context.translate(left, top)
-      context.beginPath()
-      context.arc(0, 0, 9, 0, Math.PI * 2)
-      context.fillStyle = '#ef4444'
-      context.fill()
-      context.strokeStyle = '#ffffff'
-      context.lineWidth = 1.5
-      context.beginPath()
-      context.moveTo(-3, -3)
-      context.lineTo(3, 3)
-      context.moveTo(3, -3)
-      context.lineTo(-3, 3)
-      context.stroke()
-      context.restore()
-    },
-  })
-  text.setCoords()
-}
-
 function enterTextEditing(text: IText) {
   text.enterEditing()
   if (text.text === TEXT_EDITOR_SENTINEL) {
@@ -1644,19 +1600,6 @@ function enterTextEditing(text: IText) {
   }
   text.hiddenTextarea?.focus()
   text.setCoords()
-}
-
-function isTextEditorEmpty(text: IText) {
-  return text.text.replaceAll(TEXT_EDITOR_SENTINEL, '').length === 0
-}
-
-function removeTextObject(text: IText) {
-  text.exitEditing()
-  if (activeTextEditor.value === text) activeTextEditor.value = undefined
-  fabricCanvas?.remove(text)
-  fabricCanvas?.discardActiveObject()
-  fabricCanvas?.requestRenderAll()
-  recordHistory()
 }
 
 function resolveTextOutlineColor(color: string) {

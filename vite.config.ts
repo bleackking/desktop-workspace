@@ -20,7 +20,7 @@ export default defineConfig({
   },
   plugins: [
     vue(),
-    Components({ resolvers: [AntdvNextResolver()] }),
+    Components({ dts: false, resolvers: [AntdvNextResolver()] }),
     electron({
       main: {
         entry: 'electron/main.ts',

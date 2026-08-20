@@ -235,7 +235,6 @@ html[data-translucent-sidebar='true'] body #app .settings-content {
 
 .workspace-shell.has-theme-background .theme-card,
 .workspace-shell.has-theme-background .status-grid > div,
-.workspace-shell.has-theme-background .type-row,
 .workspace-shell.has-theme-background .properties {
   background-color: color-mix(in srgb, var(--dw-color-surface) 30%, transparent);
 }

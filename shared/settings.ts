@@ -2,11 +2,10 @@
  * 桌面应用设置的共享模型。
  * 用户可见设置统一通过 SettingService 读写，渲染进程不直接接触设置键名。
  */
-import type { ThemeAppearanceMode, ThemePreferences } from './theme'
+import type { ThemePreferences } from './theme'
 import type { ScreenshotPreferences } from './screenshot'
 import type { DesktopPetSettings } from './desktopPet'
 
-export type ApplicationTheme = ThemeAppearanceMode
 export type MainWindowCloseBehavior = 'tray' | 'quit'
 export type MissedReminderPolicy = 'last-24-hours' | 'all' | 'ignore'
 export type AutomaticBackupFrequency = 'daily' | 'weekly' | 'monthly'

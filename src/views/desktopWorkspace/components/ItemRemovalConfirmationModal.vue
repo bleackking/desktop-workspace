@@ -1,7 +1,7 @@
 <template>
   <Modal
     :open="Boolean(props.item)"
-    title="删除笔记"
+    :title="copy.title"
     centered
     :width="440"
     :mask="{ enabled: true, blur: false }"
@@ -9,40 +9,72 @@
     :styles="modalStyles"
     @cancel="emit('cancel')"
   >
-    <div class="delete-confirmation">
-      <div class="delete-icon" aria-hidden="true">
+    <div class="removal-confirmation">
+      <div class="removal-icon" aria-hidden="true">
         <DeleteOutlined />
       </div>
       <div>
-        <h2>移至回收站？</h2>
-        <p>删除后可在回收站恢复；超过 7 天将按进入顺序自动彻底删除。</p>
-        <div class="item-title">{{ props.item?.title || '无标题笔记' }}</div>
+        <h2>{{ copy.heading }}</h2>
+        <p>{{ copy.description }}</p>
+        <div class="item-title">{{ props.item?.title || copy.fallbackTitle }}</div>
       </div>
     </div>
 
     <template #footer>
       <div class="confirmation-actions">
         <Button size="large" @click="emit('cancel')">取消</Button>
-        <Button danger type="primary" size="large" @click="emit('confirm')"> 移至回收站 </Button>
+        <Button danger type="primary" size="large" @click="emit('confirm')">
+          {{ copy.confirmText }}
+        </Button>
       </div>
     </template>
   </Modal>
 </template>
 
 <script setup lang="ts">
-/** 条目删除确认弹窗：使用应用内样式提示回收站操作，避免系统原生确认框割裂视觉。 */
+/** 统一承载移至回收站与彻底删除确认，避免两套弹窗样式和交互产生偏差。 */
+import { computed } from 'vue'
 import { DeleteOutlined } from '@antdv-next/icons'
 import { Button, Modal, type ModalProps } from 'antdv-next'
 import type { ItemDetail } from '@shared/items'
 
+type RemovalMode = 'trash' | 'purge'
+
+interface RemovalCopy {
+  title: string
+  heading: string
+  description: string
+  fallbackTitle: string
+  confirmText: string
+}
+
 const props = defineProps<{
   item: ItemDetail | undefined
+  mode: RemovalMode
 }>()
 const emit = defineEmits<{
   confirm: []
   cancel: []
 }>()
 
+const removalCopy = {
+  trash: {
+    title: '删除笔记',
+    heading: '移至回收站？',
+    description: '删除后可在回收站恢复；超过 7 天将按进入顺序自动彻底删除。',
+    fallbackTitle: '无标题笔记',
+    confirmText: '移至回收站',
+  },
+  purge: {
+    title: '彻底删除',
+    heading: '彻底删除？',
+    description: '此操作不可恢复，条目将从本机永久清除。',
+    fallbackTitle: '无标题条目',
+    confirmText: '彻底删除',
+  },
+} as const satisfies Record<RemovalMode, RemovalCopy>
+
+const copy = computed(() => removalCopy[props.mode])
 const modalStyles: ModalProps['styles'] = {
   mask: {
     background: 'var(--dw-color-overlay)',
@@ -73,13 +105,13 @@ const modalStyles: ModalProps['styles'] = {
 </script>
 
 <style scoped lang="scss">
-.delete-confirmation {
+.removal-confirmation {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 16px;
 }
 
-.delete-icon {
+.removal-icon {
   display: grid;
   width: 44px;
   height: 44px;
@@ -90,14 +122,14 @@ const modalStyles: ModalProps['styles'] = {
   font-size: 19px;
 }
 
-.delete-confirmation h2 {
+.removal-confirmation h2 {
   margin: 1px 0 6px;
   color: var(--dw-color-text);
   font-size: 18px;
   font-weight: 650;
 }
 
-.delete-confirmation p {
+.removal-confirmation p {
   margin: 0;
   color: var(--dw-color-text-secondary);
   font-size: 13px;

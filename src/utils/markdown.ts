@@ -26,11 +26,24 @@ export function renderMarkdown(source: string) {
   return markdown.render(source)
 }
 
-export function isSafeExternalUrl(value: string) {
+function isSafeExternalUrl(value: string) {
   try {
     const protocol = new URL(value).protocol
     return protocol === 'https:' || protocol === 'http:' || protocol === 'mailto:'
   } catch {
     return false
   }
+}
+
+/** 拦截 Markdown 预览中的链接，并通过受限桌面接口打开安全的外部地址。 */
+export async function openMarkdownExternalLink(event: MouseEvent) {
+  const target = event.target
+  if (!(target instanceof Element)) return
+
+  const anchor = target.closest('a')
+  if (!anchor) return
+
+  event.preventDefault()
+  const href = anchor.getAttribute('href') ?? ''
+  if (isSafeExternalUrl(href)) await window.desktopWorkspace.app.openExternal(href)
 }

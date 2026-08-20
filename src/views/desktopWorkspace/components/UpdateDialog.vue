@@ -44,7 +44,7 @@
         <article
           class="release-notes-content"
           aria-label="本次更新内容"
-          @click="handleReleaseNotesLink"
+          @click="openMarkdownExternalLink"
           v-html="renderedReleaseNotes"
         ></article>
       </section>
@@ -104,7 +104,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CheckCircleFilled, CloudDownloadOutlined } from '@antdv-next/icons'
 import { Button, Modal, Progress, type ModalProps } from 'antdv-next'
 import type { ApplicationUpdateStatus } from '@shared/ipc'
-import { isSafeExternalUrl, renderMarkdown } from '@/utils/markdown'
+import { openMarkdownExternalLink, renderMarkdown } from '@/utils/markdown'
 
 const updateStatus = ref<ApplicationUpdateStatus>({
   phase: 'idle',
@@ -199,17 +199,6 @@ function applyUpdateStatus(status: ApplicationUpdateStatus) {
 function handleStatusChanged(status: ApplicationUpdateStatus) {
   hasReceivedUpdateStatusEvent = true
   applyUpdateStatus(status)
-}
-
-async function handleReleaseNotesLink(event: MouseEvent) {
-  const target = event.target as HTMLElement
-  const anchor = target.closest('a')
-  const href = anchor?.getAttribute('href') ?? ''
-  if (!anchor) return
-  event.preventDefault()
-  if (isSafeExternalUrl(href)) {
-    await window.desktopWorkspace.app.openExternal(href)
-  }
 }
 
 function handleDismiss() {

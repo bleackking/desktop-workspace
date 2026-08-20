@@ -82,7 +82,7 @@ function shouldReduceMotion() {
  * @param clientX 点击的页面 X 坐标
  * @param clientY 点击的页面 Y 坐标
  */
-export function playButtonBurstEffect(clientX: number, clientY: number) {
+function playButtonBurstEffect(clientX: number, clientY: number) {
   if (shouldReduceMotion()) return
 
   const container = document.createElement('div')

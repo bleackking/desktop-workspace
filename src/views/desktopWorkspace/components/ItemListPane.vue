@@ -211,7 +211,7 @@ import emptyListIllustration from '@/assets/images/empty_01.svg'
 import type { WorkspaceView } from './WorkspaceSidebar.vue'
 
 export type ListTypeFilter = 'all' | 'note' | 'todo' | 'completed'
-export type ListSortOrder = 'desc' | 'asc'
+type ListSortOrder = 'desc' | 'asc'
 
 const TRASH_RETENTION_DAYS = 7
 

@@ -505,12 +505,7 @@ function handleShortcutBlur() {
   if (shortcutCaptureMessage.value === shortcutRecordingPrompt) shortcutCaptureMessage.value = ''
 }
 
-/** 供工作台导航在离开设置页前确认主题草稿。 */
-async function requestLeave() {
-  return true
-}
-
-defineExpose({ requestLeave, openGroup })
+defineExpose({ openGroup })
 </script>
 
 <style scoped lang="scss">

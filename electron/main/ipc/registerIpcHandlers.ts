@@ -13,6 +13,7 @@ import {
   desktopPetActionValues,
 } from '@shared/desktopPet'
 import { categoryIconNames } from '@shared/items'
+import { screenshotAnnotationTools } from '@shared/screenshot'
 import {
   reminderSoundVoices,
   type ApplicationSettingsSnapshot,
@@ -153,17 +154,7 @@ const screenshotPreferencesSchema = z
     annotationStrokeWidth: z.number().min(1).max(16),
     annotationFontSize: z.number().min(12).max(72),
     rememberLastTool: z.boolean(),
-    lastAnnotationTool: z.enum([
-      'select',
-      'rectangle',
-      'circle',
-      'arrow',
-      'line',
-      'pen',
-      'text',
-      'mosaic',
-      'serial',
-    ]),
+    lastAnnotationTool: z.enum(screenshotAnnotationTools),
     hidePinToolbar: z.boolean(),
     pinOpacity: z.number().min(0.4).max(1),
   })
