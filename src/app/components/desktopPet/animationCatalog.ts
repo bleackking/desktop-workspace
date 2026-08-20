@@ -47,8 +47,8 @@ function createAnimation(source: string, action: DesktopPetAction): DesktopPetAn
     frameOrder: createFrameOrder(frameCount),
     columns: frameCount === 8 ? 4 : 3,
     rows: 2,
-    // 待机持续循环，其他动作完整播放两轮后回到待机。
-    repeatCount: action === 'idle' ? Number.POSITIVE_INFINITY : 2,
+    // 待机持续循环，其他动作完整播放一轮后回到待机。
+    repeatCount: action === 'idle' ? Number.POSITIVE_INFINITY : 1,
   }
 }
 

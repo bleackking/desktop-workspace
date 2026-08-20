@@ -76,7 +76,10 @@ export const desktopPetActionFrameCounts: Record<DesktopPetAction, 6 | 8> = {
   sleepy: 6,
 }
 
-/** 这些动作会在用户未操作时低频播放，提醒和负面情绪不会被自动触发。 */
+/**
+ * 这些动作会在用户未操作时低频播放，避免自动触发互动幅度较大的动作。
+ * 提醒和负面情绪始终只由对应事件或用户主动操作触发。
+ */
 export const desktopPetAmbientActions = [
   'think',
   'sleep',
@@ -85,11 +88,6 @@ export const desktopPetAmbientActions = [
   'drink-water',
   'play-yarn',
   'stretch',
-  'happy',
-  'shy',
-  'wave',
-  'roll',
-  'clap',
   'sleepy',
 ] as const satisfies readonly DesktopPetAction[]
 

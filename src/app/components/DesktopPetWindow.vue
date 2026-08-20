@@ -46,12 +46,11 @@ import {
 } from '@shared/desktopPet'
 import { desktopPetAnimations } from './desktopPet/animationCatalog'
 
-/** 受控帧序列以较慢节奏播放，避免生成素材的姿态差异造成跳变。 */
-const FRAME_DURATION = 280
+/** 受控帧序列以舒缓节奏播放，避免生成素材的姿态差异造成跳变。 */
+const FRAME_DURATION = 360
 const FRAME_CROSSFADE_DURATION = 90
 const DRAG_THRESHOLD = 8
-const AMBIENT_MIN_DELAY = 2 * 60 * 1000
-const AMBIENT_DELAY_RANGE = 3 * 60 * 1000
+const AMBIENT_DELAY = 2 * 60 * 1000
 const AMBIENT_RETRY_DELAY = 30 * 1000
 const REMINDER_BUBBLE_DURATION = 8 * 1000
 
@@ -88,6 +87,8 @@ let isPetMoveInFlight = false
 let pendingMovePhase: 'update' | 'end' | undefined
 let removeActionListener: (() => void) | undefined
 let lastAmbientAction: DesktopPetAction | undefined
+let ambientActionQueue: DesktopPetAction[] = []
+let activeRepeatCount = desktopPetAnimations.idle.repeatCount
 
 function createSpriteStyle(action: DesktopPetAction, index: number): CSSProperties {
   const animation = desktopPetAnimations[action]
@@ -130,7 +131,7 @@ function clearFrameTransition() {
   isFrameTransitioning.value = false
 }
 
-/** 保留上一帧并短暂淡出，减弱不同姿态图之间的突变感。 */
+/** 按需保留上一帧并短暂淡出，仅用于动作切换，避免相邻姿态叠加。 */
 function transitionToFrame(action: DesktopPetAction, index: number, shouldCrossfade: boolean) {
   const currentFrame: PetFrame = {
     action: activeAction.value,
@@ -164,20 +165,50 @@ function resolveRandomAction(actions: readonly DesktopPetAction[]) {
   return actions[index] ?? 'idle'
 }
 
-/** 连续两次环境动作不重复，让长时间驻留时的表现更自然。 */
+/**
+ * 每轮随机打乱日常动作，并避免与上一轮末尾动作重复，
+ * 让长期驻留时能轮换不同的轻缓动作。
+ */
+function createAmbientActionQueue() {
+  const actions = [...desktopPetAmbientActions]
+  for (let currentIndex = actions.length - 1; currentIndex > 0; currentIndex -= 1) {
+    const randomIndex = Math.floor(Math.random() * (currentIndex + 1))
+    const currentAction = actions[currentIndex]
+    const randomAction = actions[randomIndex]
+    if (!currentAction || !randomAction) continue
+    actions[currentIndex] = randomAction
+    actions[randomIndex] = currentAction
+  }
+  if (actions.length > 1 && actions[0] === lastAmbientAction) {
+    const firstAction = actions[0]
+    const nextAction = actions[1]
+    if (firstAction && nextAction) {
+      actions[0] = nextAction
+      actions[1] = firstAction
+    }
+  }
+  return actions
+}
+
+/** 日常动作按打乱后的队列依次播放，避免短时间内反复看到同一动作。 */
 function resolveAmbientAction() {
-  const candidates = desktopPetAmbientActions.filter(
-    (action) => action !== lastAmbientAction,
-  )
-  const action = resolveRandomAction(candidates)
+  if (ambientActionQueue.length === 0) ambientActionQueue = createAmbientActionQueue()
+  const action = ambientActionQueue.shift() ?? 'idle'
   lastAmbientAction = action
   return action
 }
 
 /** 非待机动作播放完毕后回到待机，防止桌面宠物长期停留在临时状态。 */
-function playAction(action: DesktopPetAction) {
+function playAction(
+  action: DesktopPetAction,
+  repeatCount = desktopPetAnimations[action].repeatCount,
+) {
   clearFrameTimer()
+  if (action !== 'idle') clearAmbientTimer()
   const nextAction = prefersReducedMotion.value ? 'idle' : action
+  activeRepeatCount = prefersReducedMotion.value
+    ? desktopPetAnimations.idle.repeatCount
+    : repeatCount
   const firstFrame = desktopPetAnimations[nextAction].frameOrder[0] ?? 0
   transitionToFrame(
     nextAction,
@@ -193,17 +224,20 @@ function scheduleNextFrame(renderedFrameCount: number) {
   const animation = activeAnimation.value
   frameTimer = window.setTimeout(() => {
     const nextFrameCount = renderedFrameCount + 1
-    const totalFrameCount = animation.frameOrder.length * animation.repeatCount
+    const totalFrameCount = animation.frameOrder.length * activeRepeatCount
     if (nextFrameCount >= totalFrameCount) {
-      if (activeAction.value !== 'idle') playAction('idle')
+      if (activeAction.value !== 'idle') {
+        playAction('idle')
+        scheduleAmbientAction()
+      }
       else {
-        transitionToFrame('idle', 0, true)
+        transitionToFrame('idle', 0, false)
         scheduleNextFrame(0)
       }
       return
     }
     const nextFrame = animation.frameOrder[nextFrameCount % animation.frameOrder.length] ?? 0
-    transitionToFrame(activeAction.value, nextFrame, true)
+    transitionToFrame(activeAction.value, nextFrame, false)
     scheduleNextFrame(nextFrameCount)
   }, FRAME_DURATION)
 }
@@ -211,16 +245,15 @@ function scheduleNextFrame(renderedFrameCount: number) {
 function scheduleAmbientAction(retryDelay?: number) {
   clearAmbientTimer()
   if (prefersReducedMotion.value) return
-  const delay =
-    retryDelay ?? AMBIENT_MIN_DELAY + Math.floor(Math.random() * AMBIENT_DELAY_RANGE)
+  const delay = retryDelay ?? AMBIENT_DELAY
   ambientTimer = window.setTimeout(() => {
     ambientTimer = undefined
     if (activeAction.value !== 'idle' || isDragging.value || isReminderVisible.value) {
       scheduleAmbientAction(AMBIENT_RETRY_DELAY)
       return
     }
-    playAction(resolveAmbientAction())
-    scheduleAmbientAction()
+    // 日常动作只播放一轮，缩短动作持续时间并更快回到安静待机。
+    playAction(resolveAmbientAction(), 1)
   }, delay)
 }
 
@@ -338,7 +371,10 @@ function handleMotionPreferenceChange(event: MediaQueryListEvent) {
 onMounted(() => {
   removeActionListener = window.desktopWorkspace.desktopPet.onAction((action) => {
     if (action === 'notify') showReminder()
-    else playAction(action)
+    else {
+      playAction(action)
+      if (action === 'idle') scheduleAmbientAction()
+    }
   })
   reducedMotionQuery.addEventListener('change', handleMotionPreferenceChange)
   playAction('idle')
@@ -392,7 +428,7 @@ onBeforeUnmount(() => {
 .pet-sprite-previous {
   z-index: 2;
   opacity: 1;
-  transition: opacity 90ms ease-out;
+  transition: opacity 90ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 
