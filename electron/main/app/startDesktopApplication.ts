@@ -31,12 +31,33 @@ import { ApplicationUpdateService } from '../updater/applicationUpdateService'
 import { WindowManager } from '../windows/windowManager'
 import { APPLICATION_NAME, WINDOWS_APP_USER_MODEL_ID } from './applicationIdentity'
 import { configureMacOSApplicationMenus } from './applicationMenu'
+import { createStartupFeedback, type StartupFeedbackController } from './startupFeedback'
 import { createTray, type TrayController } from './tray'
 
 const DEFAULT_QUICK_CAPTURE_SHORTCUT =
   process.platform === 'darwin' ? 'Command+Option+Space' : 'Control+Alt+Space'
 const DEFAULT_SCREENSHOT_SHORTCUT =
   process.platform === 'darwin' ? 'Command+Shift+X' : 'Control+Shift+X'
+
+const STARTUP_PROGRESS = {
+  feedbackCreated: 0.05,
+  databaseStart: 0.05,
+  databaseEnd: 0.76,
+  coreServicesReady: 0.82,
+  systemEntryReady: 0.87,
+  ipcReady: 0.93,
+  mainWindowRequested: 0.96,
+  mainWindowVisible: 1,
+} as const
+
+function mapDatabaseProgress(progress: number): number {
+  if (!Number.isFinite(progress)) return STARTUP_PROGRESS.databaseStart
+  const normalizedProgress = Math.min(1, Math.max(0, progress))
+  return (
+    STARTUP_PROGRESS.databaseStart +
+    normalizedProgress * (STARTUP_PROGRESS.databaseEnd - STARTUP_PROGRESS.databaseStart)
+  )
+}
 
 /** 保持托盘实例的强引用，避免被垃圾回收后从系统通知区域消失。 */
 let tray: TrayController | undefined
@@ -65,6 +86,8 @@ export function startDesktopApplication() {
   let screenshotService: ScreenshotService | undefined
   let updateService: ApplicationUpdateService | undefined
   let windowManager: WindowManager | undefined
+  let startupFeedback: StartupFeedbackController | undefined
+  let isMainWindowCreated = false
   let isQuitting = false
 
   const requestScreenshot = () => {
@@ -113,16 +136,44 @@ export function startDesktopApplication() {
   process.on('uncaughtExceptionMonitor', handleUncaughtException)
   process.on('unhandledRejection', handleUnhandledRejection)
 
-  app.on('second-instance', () => windowManager?.showMainWindow())
+  /** 主窗口正式创建前只能唤起启动反馈，避免重复实例打断数据库初始化顺序。 */
+  const showMainWindowWhenReady = () => {
+    if (!isMainWindowCreated) {
+      // 唤起请求只更新提示语，不覆盖当前真实进度。
+      startupFeedback?.update({ message: '正在完成启动，请稍候…' })
+      startupFeedback?.focus()
+      return
+    }
+    windowManager?.showMainWindow()
+  }
+
+  app.on('second-instance', showMainWindowWhenReady)
 
   app.whenReady().then(async () => {
     try {
-      await database.initialize(userDataPath)
+      startupFeedback = createStartupFeedback()
+      startupFeedback.update({
+        message: '正在准备本地数据…',
+        progress: STARTUP_PROGRESS.feedbackCreated,
+      })
+    } catch (error) {
+      // 启动提示创建失败时继续使用主窗口，不能阻断数据库迁移。
+      logger.error('application.startup-feedback.initialization.failed', error)
+    }
+    try {
+      await database.initialize(userDataPath, ({ message, progress }) =>
+        startupFeedback?.update({
+          message,
+          progress: mapDatabaseProgress(progress),
+        }),
+      )
       logger.info('database.initialized', {
         schemaVersion: database.getHealth().schemaVersion,
       })
     } catch (error) {
       // 迁移失败时不打开业务窗口，避免未知结构继续被写入。
+      startupFeedback?.close()
+      startupFeedback = undefined
       logger.error('database.initialization.failed', error)
       dialog.showErrorBox(
         '本地数据库启动失败',
@@ -168,6 +219,10 @@ export function startDesktopApplication() {
       },
       prepareForShutdown,
     )
+    startupFeedback?.update({
+      message: '正在准备核心服务…',
+      progress: STARTUP_PROGRESS.coreServicesReady,
+    })
     configureMacOSApplicationMenus(
       windowManager,
       requestScreenshot,
@@ -175,6 +230,10 @@ export function startDesktopApplication() {
     )
     settingsService.initializeShortcuts()
     settingsService.initializeLaunchAtLogin()
+    startupFeedback?.update({
+      message: '正在准备系统入口…',
+      progress: STARTUP_PROGRESS.systemEntryReady,
+    })
 
     const notify = createReminderNotifier(windowManager, settingsService)
     reminderScheduler = new ReminderScheduler(
@@ -285,19 +344,69 @@ export function startDesktopApplication() {
         app.quit()
       },
     })
-    reminderScheduler.start()
-    tray = createTray(
-      windowManager,
-      requestScreenshot,
-      () => screenshotService?.restoreAllPins(),
-      () => app.quit(),
-    )
-    automaticBackupScheduler.start()
-    trashPurgeScheduler.start()
-    windowManager.createMainWindow()
-    windowManager.restoreStickyWindows()
-    windowManager.synchronizeDesktopPet(settingsService.getApplicationSettings().desktopPet)
-    updateService.start()
+    startupFeedback?.update({
+      message: '正在连接工作台…',
+      progress: STARTUP_PROGRESS.ipcReady,
+    })
+    let deferredServicesStarted = false
+    const startDeferredServices = () => {
+      if (deferredServicesStarted || isQuitting) return
+      deferredServicesStarted = true
+
+      try {
+        tray = createTray(
+          windowManager,
+          requestScreenshot,
+          () => screenshotService?.restoreAllPins(),
+          () => app.quit(),
+        )
+      } catch (error) {
+        logger.error('application.tray.initialization.failed', error)
+      }
+      try {
+        reminderScheduler.start()
+      } catch (error) {
+        logger.error('application.reminder-scheduler.initialization.failed', error)
+      }
+      try {
+        automaticBackupScheduler.start()
+      } catch (error) {
+        logger.error('application.automatic-backup.initialization.failed', error)
+      }
+      try {
+        trashPurgeScheduler.start()
+      } catch (error) {
+        logger.error('application.trash-purge.initialization.failed', error)
+      }
+      try {
+        windowManager.restoreStickyWindows()
+        windowManager.synchronizeDesktopPet(settingsService.getApplicationSettings().desktopPet)
+      } catch (error) {
+        logger.error('application.auxiliary-windows.initialization.failed', error)
+      }
+      try {
+        updateService.start()
+      } catch (error) {
+        logger.error('application-update.initialization.failed', error)
+      }
+    }
+
+    const mainWindow = windowManager.createMainWindow()
+    isMainWindowCreated = true
+    startupFeedback?.update({
+      message: '正在加载工作台…',
+      progress: STARTUP_PROGRESS.mainWindowRequested,
+    })
+    mainWindow.once('show', () => {
+      startupFeedback?.update({
+        message: '启动完成',
+        progress: STARTUP_PROGRESS.mainWindowVisible,
+      })
+      startupFeedback?.close()
+      startupFeedback = undefined
+      // 让首帧先完成绘制，再启动可能访问磁盘或网络的后台服务。
+      setImmediate(startDeferredServices)
+    })
   })
 
   app.on('before-quit', () => {
@@ -305,6 +414,8 @@ export function startDesktopApplication() {
   })
 
   app.on('will-quit', () => {
+    startupFeedback?.close()
+    startupFeedback = undefined
     tray?.instance.destroy()
     tray = undefined
     settingsService?.dispose()
@@ -320,5 +431,5 @@ export function startDesktopApplication() {
     if (!isQuitting) event.preventDefault()
   })
 
-  app.on('activate', () => windowManager?.showMainWindow())
+  app.on('activate', showMainWindowWhenReady)
 }

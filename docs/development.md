@@ -1,6 +1,6 @@
 # Desktop Workspace 开发指南
 
-本文面向维护 Desktop Workspace `1.6.2` 的开发者。
+本文面向维护 Desktop Workspace `1.7.0` 的开发者。
 
 ## 环境准备
 
@@ -19,16 +19,16 @@ pnpm rebuild:native
 
 ## 命令
 
-| 命令 | 说明 |
-| --- | --- |
-| `pnpm dev` | 启动 Vite 开发服务与 Electron |
-| `pnpm test` | 以单次模式运行 Vitest |
-| `pnpm build` | 执行 TypeScript 检查并生成生产构建 |
-| `pnpm preview` | 预览 Vite 构建结果 |
-| `pnpm electron:build` | 生成当前平台安装包 |
-| `pnpm electron:build:win` | 生成 Windows NSIS 安装包，不发布 |
+| 命令                      | 说明                                        |
+| ------------------------- | ------------------------------------------- |
+| `pnpm dev`                | 启动 Vite 开发服务与 Electron               |
+| `pnpm test`               | 以单次模式运行 Vitest                       |
+| `pnpm build`              | 执行 TypeScript 检查并生成生产构建          |
+| `pnpm preview`            | 预览 Vite 构建结果                          |
+| `pnpm electron:build`     | 生成当前平台安装包                          |
+| `pnpm electron:build:win` | 生成 Windows NSIS 安装包，不发布            |
 | `pnpm electron:build:mac` | 生成 macOS x64、arm64 的 DMG 与 ZIP，不发布 |
-| `pnpm rebuild:native` | 按 Electron 版本重建原生依赖 |
+| `pnpm rebuild:native`     | 按 Electron 版本重建原生依赖                |
 
 构建产物默认位于 `dist/`、`dist-electron/` 和 `release/`。这些目录不是业务源码入口。
 
@@ -99,6 +99,7 @@ Fabric.js 是浏览器渲染依赖。其可选 Node `canvas` 原生模块未启�
 桌面宠物通过独立的透明渲染窗口显示，窗口生命周期、拖动位置、可见区域恢复、鼠标穿透和托盘操作全部保留在主进程。用户可调设置保存在应用设置对象中；坐标与显示器 ID 使用主进程私有设置键保存，渲染进程不能提交任意桌面位置。
 
 宠物渲染进程只拥有拖动、打开“今天”、打开宠物设置和订阅动作事件的最小 API；右键菜单由主进程直接附着在宠物窗口上。提醒触发时主进程仅发送 `notify` 动作，不把标题、条目 ID 或提醒内容传入宠物窗口。动画图集作为打包资源随应用分发，运行时不下载远程素材。
+
 ## 数据与迁移
 
 - SQLite 数据库结构由迁移管理，当前结构版本为 `8`。
@@ -108,6 +109,8 @@ Fabric.js 是浏览器渲染依赖。其可选 Node `canvas` 原生模块未启�
 - 恢复只接受与当前数据库结构版本完全一致的 Desktop Workspace JSON 备份。
 - 更改数据目录时，数据库通过 SQLite 在线备份迁移；原目录不会自动删除。
 - 不要绕过服务层直接写表，也不要把 WAL、SHM 或数据库文件当作普通配置文件复制。
+
+启动时会先显示轻量反馈窗口，再在业务窗口创建前完成数据库迁移和升级前快照；该安全边界不能后移。主窗口基础设置加载完成后即可显示，背景图作为非首屏资源异步跟进。自动备份、提醒恢复、回收站清理、便签恢复、桌面宠物和更新检查等非关键初始化在主窗口显示后启动，避免磁盘或网络操作阻塞首屏。
 
 修改数据结构时，需要同步更新：
 

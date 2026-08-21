@@ -32,7 +32,8 @@ export const useApplicationStore = defineStore('application', {
         this.health = health
         this.settingsSnapshot = settingsSnapshot
         this.appearanceCapabilities = appearanceCapabilities
-        await this.loadThemeBackground(settingsSnapshot.settings.themePreferences.background)
+        // 背景图属于非首屏资源，基础设置就绪后异步读取，避免更新重启时阻塞主窗口显示。
+        void this.loadThemeBackground(settingsSnapshot.settings.themePreferences.background)
         this.healthError = ''
         this.settingsError = ''
       } catch {
